@@ -245,7 +245,7 @@ test.each([false, true])(
           etag: '"7"',
           status: new Map(),
           presentation: { objects: [], trajectory },
-          trajectoryPinId: "a",
+          trajectoryOwner: { key: "proposal-a", pinIds: ["a"] },
           before: null,
           rendered: false,
         },

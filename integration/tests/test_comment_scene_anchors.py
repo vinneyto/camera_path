@@ -91,11 +91,14 @@ def test_agent_proposes_anchors_without_writing_until_editor_apply(editor, provi
     result = cli(editor, config, "replaceCommentSceneDiff", *args, "--json", str(body))
     assert result.returncode == 0, result.stderr
     draft = p.get(diff)
+    proposal_id = draft.json()["proposal_id"]
+    assert proposal_id and proposal_id != pin
     assert (
         draft.json()
         == json.loads(result.stdout)
         == {
             "state": "draft",
+            "proposal_id": proposal_id,
             "revision": 1,
             "operations": commands,
             "receipt": None,
@@ -104,7 +107,7 @@ def test_agent_proposes_anchors_without_writing_until_editor_apply(editor, provi
     result = cli(editor, config, "getCommentSceneDiff", *args)
     assert result.returncode == 0 and json.loads(result.stdout) == draft.json()
     public = editor.request("GET", p.path + PUBLIC, auth=False).json()
-    assert public["proposals"] == [{"pin_id": pin, **draft.json()}]
+    assert public["proposals"] == [{"pin_id": pin, "pin_ids": [pin], **draft.json()}]
     assert public["preview_assets"] == []
     assert_unchanged(p, anchors, scene, draft, diff)
 
@@ -128,6 +131,7 @@ def test_agent_proposes_anchors_without_writing_until_editor_apply(editor, provi
     receipt = editor.request("POST", apply, headers={"If-Match": tag}, json={"revision": 1})
     assert p.get(diff).json() == {
         "state": "applied",
+        "proposal_id": proposal_id,
         "revision": 1,
         "operations": [],
         "receipt": receipt.json(),
@@ -302,6 +306,7 @@ def test_anchor_proposal_browser(editor, case):
         "applyPath": p.path + diff + "/apply",
         "etag": anchors.headers["etag"],
         "revision": draft.json()["revision"],
+        "proposalId": draft.json()["proposal_id"],
         "anchorBody": anchors.text,
     }
     subprocess.run(

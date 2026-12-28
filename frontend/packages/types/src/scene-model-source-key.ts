@@ -1,4 +1,4 @@
-import type { SceneObject } from "@camera-path/types/api";
+import type { SceneObject } from "./api";
 
 export function sceneModelSourceKey(model: SceneObject) {
   return JSON.stringify([

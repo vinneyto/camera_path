@@ -16,6 +16,12 @@ export default defineConfig({
           name: "orvalFetch",
         },
         operations: {
+          createCommentSceneProposal: {
+            mutator: {
+              path: "packages/api/src/client/orval-fetch.ts",
+              name: "orvalFetchProposalOnly",
+            },
+          },
           applyCommentSceneDiff: {
             mutator: {
               path: "packages/api/src/client/orval-fetch.ts",

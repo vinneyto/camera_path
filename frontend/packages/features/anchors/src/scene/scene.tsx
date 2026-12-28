@@ -43,6 +43,12 @@ export function AnchorsScene() {
   // Keep the DOM button's pointer handling, but give held anchors no edit lease.
   const editRevision = heldOverlay ? null : anchorRevision;
   const drafts = services.reviewAfter?.draftAnchors;
+  const visibleCommentProposals = new Set(
+    Array.from(
+      services.reviewAfter?.commentSurfaces?.values() ?? [],
+      ({ proposalId }) => proposalId,
+    ),
+  );
   const overlayDrafts = heldOverlay ? heldOverlay.draftAnchors : drafts;
   const pinRevision = pins?.headers.get("ETag");
   // Lists are refreshed independently. If one response includes the other
@@ -125,8 +131,18 @@ export function AnchorsScene() {
             deletionPending={deletion.isPending}
           />
         )}
-      <DesktopCommentsScene drag={drag} hiddenIds={hiddenPins} />
-      <MobilePointsScene drag={drag} hiddenIds={hiddenPins} />
+      <DesktopCommentsScene
+        drag={drag}
+        hiddenIds={hiddenPins}
+        visibleCommentProposals={visibleCommentProposals}
+        previewPresentation={services.reviewAfter}
+      />
+      <MobilePointsScene
+        drag={drag}
+        hiddenIds={hiddenPins}
+        visibleCommentProposals={visibleCommentProposals}
+        previewPresentation={services.reviewAfter}
+      />
       {/* Only the guarded renderer sees the provisional successor. The held
           labels and reference colliders stay with the last acknowledged draw. */}
       {orbit && successorAnchors && (

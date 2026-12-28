@@ -58,6 +58,7 @@ export function SceneFrameCapture({
   onReviewFrame?: (
     after: ScenePresentation,
     trajectory: NonNullable<ScenePresentation["trajectory"]> | null,
+    rendererCurrent: () => boolean,
   ) => void;
   readyHandoff?: ScenePresentation;
   onHandoffFrame?: (successor: ScenePresentation, displayed: boolean) => void;
@@ -83,8 +84,11 @@ export function SceneFrameCapture({
     readyHandoff?: ScenePresentation;
   }>(undefined);
   const reportReviewFrame = useEffectEvent(
-    (stamp: ScenePresentation, drawnTrajectory: typeof trajectory) =>
-      onReviewFrame?.(stamp, drawnTrajectory),
+    (
+      stamp: ScenePresentation,
+      drawnTrajectory: typeof trajectory,
+      rendererCurrent: () => boolean,
+    ) => onReviewFrame?.(stamp, drawnTrajectory, rendererCurrent),
   );
   const canCopy = useEffectEvent(
     (ready: ReadyPixels, drawnTrajectory: typeof trajectory) =>
@@ -156,12 +160,13 @@ export function SceneFrameCapture({
       },
       (selection) => readComment(selection),
     );
-    rendererUsable.current = () => {
+    const rendererCurrent = () => {
       if (!frameCapture.ownsRenderer(disconnect) || get().gl !== gl)
         return false;
       frameCapture.checkRenderer();
       return !frameCapture.error;
     };
+    rendererUsable.current = rendererCurrent;
     const loseContext = () => frameCapture.fail(lossError);
     const restoreContext = () => frameCapture.restore();
     const stopObserving = webGpuRenderer
@@ -199,7 +204,11 @@ export function SceneFrameCapture({
       // not need canonical pixels, while a historical review is isolated.
       if (!presented.readOnlyReview) frameCapture.recordView(view);
       if (view && presented.after)
-        reportReviewFrame(presented.after, presented.trajectory);
+        reportReviewFrame(
+          presented.after,
+          presented.trajectory,
+          rendererCurrent,
+        );
       if (view && presented.readyHandoff)
         reportHandoffFrame(
           presented.readyHandoff,

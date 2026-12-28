@@ -487,6 +487,20 @@
       "ApplyCommentSceneDiff": {
         "additionalProperties": false,
         "properties": {
+          "proposal_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The stable reviewed proposal ID. Older clients may omit it.",
+            "title": "Proposal Id"
+          },
           "revision": {
             "description": "The exact reviewed proposal revision.",
             "exclusiveMinimum": 0.0,
@@ -1986,6 +2000,18 @@
             "title": "Position",
             "type": "array"
           },
+          "preview_proposal_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Shared proposal whose After geometry was hit; omitted for ordinary pins, including ordinary pins linked to a proposal.",
+            "title": "Preview Proposal Id"
+          },
           "scene_object_id": {
             "anyOf": [
               {
@@ -2105,6 +2131,28 @@
           }
         },
         "title": "CommentPinUpdate",
+        "type": "object"
+      },
+      "CommentPreviewHit": {
+        "additionalProperties": false,
+        "properties": {
+          "proposal_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Proposal Id",
+            "type": "string"
+          },
+          "revision": {
+            "exclusiveMinimum": 0.0,
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "proposal_id",
+          "revision"
+        ],
+        "title": "CommentPreviewHit",
         "type": "object"
       },
       "CommentProjectLink": {
@@ -2238,6 +2286,18 @@
               }
             ],
             "description": "Server-resolved After delta for structural proposals. Omitted on ordinary drafts; null on a structural draft that no longer matches the saved graph or files."
+          },
+          "proposal_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Omitted for unlinked pins.",
+            "title": "Proposal Id"
           },
           "receipt": {
             "anyOf": [
@@ -2409,8 +2469,17 @@
             "type": "array"
           },
           "pin_id": {
+            "description": "First active linked pin, for compatibility only.",
             "title": "Pin Id",
             "type": "string"
+          },
+          "pin_ids": {
+            "description": "All active peer pins, sorted by pin ID.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Pin Ids",
+            "type": "array"
           },
           "projection": {
             "anyOf": [
@@ -2422,6 +2491,10 @@
               }
             ],
             "description": "Server-resolved After delta for structural proposals. Omitted on ordinary drafts; null on a structural draft that no longer matches the saved graph or files."
+          },
+          "proposal_id": {
+            "title": "Proposal Id",
+            "type": "string"
           },
           "receipt": {
             "anyOf": [
@@ -2451,10 +2524,12 @@
         },
         "required": [
           "state",
+          "proposal_id",
           "revision",
           "operations",
           "receipt",
-          "pin_id"
+          "pin_id",
+          "pin_ids"
         ],
         "title": "CommentSceneProposal",
         "type": "object"
@@ -2664,6 +2739,17 @@
             ],
             "title": "Position",
             "type": "array"
+          },
+          "preview_hit": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CommentPreviewHit"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Exact shared draft shown at the After hit. The world position is stored as given; the server derives any original scene object association."
           },
           "scene_object_id": {
             "anyOf": [
@@ -3313,6 +3399,120 @@
           "upload_ids"
         ],
         "title": "CompletionAsset",
+        "type": "object"
+      },
+      "CreateCommentSceneProposal": {
+        "additionalProperties": false,
+        "properties": {
+          "operations": {
+            "items": {
+              "discriminator": {
+                "mapping": {
+                  "add_keyframe": "#/components/schemas/SceneDiffAddKeyframe",
+                  "add_timeline": "#/components/schemas/SceneDiffAddTimeline",
+                  "create_anchor": "#/components/schemas/SceneDiffCreateAnchor",
+                  "create_light": "#/components/schemas/SceneDiffCreateLight",
+                  "create_model": "#/components/schemas/SceneDiffCreateModel",
+                  "decompose_glb": "#/components/schemas/SceneDiffDecomposeGlb",
+                  "delete_light": "#/components/schemas/SceneDiffDeleteLight",
+                  "delete_model": "#/components/schemas/SceneDiffDeleteModel",
+                  "group_objects": "#/components/schemas/SceneDiffGroupObjects",
+                  "remove_keyframe": "#/components/schemas/SceneDiffRemoveKeyframe",
+                  "remove_timeline": "#/components/schemas/SceneDiffRemoveTimeline",
+                  "set_pipeline_draft": "#/components/schemas/SceneDiffSetPipelineDraft",
+                  "set_skybox": "#/components/schemas/SceneDiffSetSkybox",
+                  "set_trajectory": "#/components/schemas/SceneDiffSetTrajectory",
+                  "set_viewport_background": "#/components/schemas/SceneDiffSetViewportBackground",
+                  "set_viewport_vignette": "#/components/schemas/SceneDiffSetViewportVignette",
+                  "ungroup_objects": "#/components/schemas/SceneDiffUngroupObjects",
+                  "update_light": "#/components/schemas/SceneDiffUpdateLight",
+                  "update_model": "#/components/schemas/SceneDiffUpdateModel"
+                },
+                "propertyName": "op"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/SceneDiffCreateModel"
+                },
+                {
+                  "$ref": "#/components/schemas/SceneDiffUpdateModel"
+                },
+                {
+                  "$ref": "#/components/schemas/SceneDiffDeleteModel"
+                },
+                {
+                  "$ref": "#/components/schemas/SceneDiffCreateLight"
+                },
+                {
+                  "$ref": "#/components/schemas/SceneDiffUpdateLight"
+                },
+                {
+                  "$ref": "#/components/schemas/SceneDiffDeleteLight"
+                },
+                {
+                  "$ref": "#/components/schemas/SceneDiffSetSkybox"
+                },
+                {
+                  "$ref": "#/components/schemas/SceneDiffSetViewportBackground"
+                },
+                {
+                  "$ref": "#/components/schemas/SceneDiffSetViewportVignette"
+                },
+                {
+                  "$ref": "#/components/schemas/SceneDiffGroupObjects"
+                },
+                {
+                  "$ref": "#/components/schemas/SceneDiffUngroupObjects"
+                },
+                {
+                  "$ref": "#/components/schemas/SceneDiffDecomposeGlb"
+                },
+                {
+                  "$ref": "#/components/schemas/SceneDiffCreateAnchor"
+                },
+                {
+                  "$ref": "#/components/schemas/SceneDiffSetTrajectory"
+                },
+                {
+                  "$ref": "#/components/schemas/SceneDiffSetPipelineDraft"
+                },
+                {
+                  "$ref": "#/components/schemas/SceneDiffAddTimeline"
+                },
+                {
+                  "$ref": "#/components/schemas/SceneDiffRemoveTimeline"
+                },
+                {
+                  "$ref": "#/components/schemas/SceneDiffAddKeyframe"
+                },
+                {
+                  "$ref": "#/components/schemas/SceneDiffRemoveKeyframe"
+                }
+              ]
+            },
+            "maxItems": 64,
+            "minItems": 1,
+            "title": "Operations",
+            "type": "array"
+          },
+          "pin_ids": {
+            "description": "Distinct existing active pins in this project.",
+            "items": {
+              "maxLength": 128,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 64,
+            "minItems": 1,
+            "title": "Pin Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "operations",
+          "pin_ids"
+        ],
+        "title": "CreateCommentSceneProposal",
         "type": "object"
       },
       "CubicBezier3D": {
@@ -7641,8 +7841,8 @@
           }
         },
         "required": [
-          "revision",
-          "operations"
+          "operations",
+          "revision"
         ],
         "title": "ReplaceCommentSceneDiff",
         "type": "object"
@@ -18099,7 +18299,7 @@
     },
     "/api/v1/projects/{project_id}/comment-pins/thread": {
       "post": {
-        "description": "Create a pin, its first message, optional private original files, and optional screenshot and project reference atomically. Retry the identical body with the same client_message_id and original or current If-Match to get the stored IDs and current state without a second write.",
+        "description": "Create a pin, its first message, optional private original files, and optional screenshot and project reference atomically. For an After preview hit, link the exact matching shared draft and derive the original scene object if unambiguous. The submitted world position is unchanged. Retry the identical body with the same client_message_id and original or current If-Match to get the stored IDs and current state without a second write.",
         "operationId": "createCommentThread",
         "parameters": [
           {
@@ -19471,7 +19671,7 @@
     },
     "/api/v1/projects/{project_id}/comment-pins/{pin_id}/thread/scene-diff": {
       "get": {
-        "description": "Read the thread's one private draft or its terminal Apply receipt. A pin without a proposal returns state none and revision 0. No project ETag is returned.",
+        "description": "Read the linked private draft or shared terminal Apply receipt through an active peer pin. A pin without a proposal returns state none and revision 0. No project ETag is returned.",
         "operationId": "getCommentSceneDiff",
         "parameters": [
           {
@@ -19550,7 +19750,7 @@
         "x-camera-path-auth": "self-issued-local-client"
       },
       "put": {
-        "description": "Replace the whole ordered draft using its current proposal revision in the body (0 to create). No project If-Match or canonical write. Structural drafts resolve the ordered commands and exact Library references before publishing the After delta. GLB decomposition atomically publishes one managed Library item with the draft. Use one create_anchor operation per new anchor. Its data is the standalone anchor create payload; only editor Apply creates saved anchors and assigns their IDs. Ordinary drafts still validate references at Apply. An applied draft cannot be replaced.",
+        "description": "Replace the shared ordered draft using its current proposal revision in the body (0 to create). No project If-Match or canonical write. Structural drafts resolve the ordered commands and exact Library references before publishing the After delta. GLB decomposition atomically publishes one managed Library item with the draft. Use one create_anchor operation per new anchor. Its data is the standalone anchor create payload; only editor Apply creates saved anchors and assigns their IDs. Ordinary drafts still validate references at Apply. An applied draft cannot be replaced.",
         "operationId": "replaceCommentSceneDiff",
         "parameters": [
           {
@@ -19640,7 +19840,7 @@
     },
     "/api/v1/projects/{project_id}/comment-pins/{pin_id}/thread/scene-diff/apply": {
       "post": {
-        "description": "Explicit editor-session-only Apply using the ETag of the reviewed canonical scene and exact proposal revision in the body. The ordered operations and terminal marker commit together. An identical retry returns the original receipt and applied ETag without a write. Refetch canonical state separately; it can advance after the receipt.",
+        "description": "Explicit editor-session-only Apply through any active linked pin, using the ETag of the reviewed canonical scene and exact proposal revision in the body. Supply the reviewed proposal ID to also verify identity. The ordered operations and shared terminal receipt commit together. An identical retry returns the original receipt and ETag without a write. Refetch canonical state separately; it can advance after the receipt.",
         "operationId": "applyCommentSceneDiff",
         "parameters": [
           {
@@ -19907,7 +20107,7 @@
     },
     "/api/v1/projects/{project_id}/comment-scene-diffs": {
       "get": {
-        "description": "Read only active, unapplied drafts in ascending pin ID order, without reading thread history. The scene revision was observed with the list; use the canonical scene response's strong ETag for Apply. Structural drafts include their server-resolved After delta or null if its dependencies changed. Proposal replacement does not change the scene revision, so this response has no ETag and is not cacheable.",
+        "description": "Read one row per active, unapplied proposal, ordered by its first active pin ID, with its stable proposal ID and all active peer pins, without reading thread history. The scene revision was observed with the list; use the canonical scene response's strong ETag for Apply. Structural drafts include their server-resolved After delta or null if its dependencies changed. Proposal replacement does not change the scene revision, so this response has no ETag and is not cacheable.",
         "operationId": "listPendingCommentSceneDiffs",
         "parameters": [
           {
@@ -19974,6 +20174,85 @@
         "tags": [
           "Comment pins"
         ]
+      },
+      "post": {
+        "description": "Atomically create an unapplied proposal and link it to 1\u201364 distinct active pins in this project. A missing, foreign, or suspended pin rejects the whole request; an already-linked pin conflicts. Pins retain their positions and saved object associations. Uses existing private comment authoring credentials and does not change the canonical scene or require a project ETag.",
+        "operationId": "createCommentSceneProposal",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateCommentSceneProposal"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommentSceneDiff"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Valid editor session or self-issued local client API key required."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The requested resource was not found."
+          },
+          "409": {
+            "description": "A pin already has a proposal or a structural dependency conflicts."
+          },
+          "413": {
+            "description": "The request exceeds 64 KiB."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid request or trajectory geometry."
+          },
+          "503": {
+            "description": "GLB or panorama storage is unavailable; no proposal is created."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create one scene proposal for existing comment pins",
+        "tags": [
+          "Comment pins"
+        ],
+        "x-camera-path-auth": "self-issued-local-client"
       }
     },
     "/api/v1/projects/{project_id}/cover": {
@@ -21328,7 +21607,7 @@
     },
     "/api/v1/projects/{project_id}/public-comment-scene-diffs": {
       "get": {
-        "description": "Return active unapplied proposals in pin ID order at the observed scene revision, and only the exact ready model or panorama dependencies for read-only rendering. This response does not write or authorize applying anything.",
+        "description": "Return active unapplied proposals once per stable proposal ID, with active peer pins, at the observed scene revision, and only the exact ready model or panorama dependencies for read-only rendering. This response does not write or authorize applying anything.",
         "operationId": "listPublicPendingScenePreviews",
         "parameters": [
           {

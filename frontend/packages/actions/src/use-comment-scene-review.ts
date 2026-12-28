@@ -12,6 +12,8 @@ import {
   getCommentSceneDiff,
   getLibraryAsset,
   getGetJobQueryKey,
+  getGetCommentThreadQueryKey,
+  getGetPublicCommentThreadQueryKey,
   getListJobsQueryKey,
   getListCommentPinsQueryKey,
   getListSceneObjectsQueryKey,
@@ -25,6 +27,8 @@ import { collectProposedAnchors } from "./collect-proposed-anchors";
 import { foldCommentSceneDiff } from "./fold-comment-scene-diff";
 import { isTimelineProposalOperation } from "./is-timeline-proposal-operation";
 import { matchesReviewedScene } from "./matches-reviewed-scene";
+import { readReviewedProposalResult } from "./read-reviewed-proposal-result";
+import { commentSceneProposalKey } from "./comment-scene-proposal-key";
 import { foldViewportAppearance } from "./fold-viewport-appearance";
 import { sameViewportAppearance } from "@camera-path/types/same-viewport-appearance";
 
@@ -76,6 +80,7 @@ export function useCommentSceneReview() {
         );
       if (
         proposal.state !== "draft" ||
+        proposal.proposal_id === null ||
         !Number.isSafeInteger(proposal.revision) ||
         proposal.revision < 1 ||
         !proposal.operations.length
@@ -136,7 +141,11 @@ export function useCommentSceneReview() {
       }
       const exact = await getProposal(projectId, selection.id, signal);
       if (!permission() || signal.aborted) return;
-      if (exact.state !== "draft" || exact.revision !== proposal.revision)
+      if (
+        exact.state !== "draft" ||
+        exact.revision !== proposal.revision ||
+        exact.proposal_id !== proposal.proposal_id
+      )
         throw new Error("The scene proposal changed. Start a fresh review.");
       const base = await canonical.publish({ retainMountedScene: true });
       if (!permission() || signal.aborted) return;
@@ -155,7 +164,15 @@ export function useCommentSceneReview() {
         base,
         objects,
         proposal.revision,
-        collectProposedAnchors(selection.id, proposal),
+        collectProposedAnchors(
+          commentSceneProposalKey(
+            projectId,
+            selection.id,
+            proposal.proposal_id,
+          ),
+          proposal,
+        ),
+        proposal.proposal_id,
         foldViewportAppearance(base.appearance, proposal.operations),
       );
     } catch (error) {
@@ -185,199 +202,247 @@ export function useCommentSceneReview() {
           : null;
     };
     const pair = currentPair();
-    if (!access || !pair || pair.projectId !== projectId) return;
-    const permission = access.isCurrent;
-    const signal = legacy?.intent.signal ?? access.signal;
-    function refreshPending() {
-      return Promise.all([
-        client.invalidateQueries({
-          queryKey: getListSceneObjectsQueryKey(projectId),
-          exact: true,
-        }),
-        client.invalidateQueries({
-          queryKey: getListCommentPinsQueryKey(projectId),
-          exact: true,
-        }),
-      ]);
-    }
-    function rejected(text: string, conflict: boolean) {
-      if (legacy) actions.setSceneReviewNotice(legacy.intent, text);
-      else if (pair) {
-        actions.reportPendingApplyCheck(pair, text, conflict);
-        void refreshPending();
-      }
-    }
-    let diff: CommentSceneDiff;
+    const selected = selection ?? legacy?.intent.selection;
+    if (!access || !pair || !selected || pair.projectId !== projectId) return;
+    const check = actions.reserveSceneApplyCheck(
+      pair,
+      access,
+      selected,
+      after,
+      mayDispatch,
+    );
+    if (!check) return;
     try {
-      diff = await getProposal(pair.projectId, pair.pinId, signal);
-    } catch (error) {
-      if (permission() && currentPair())
-        rejected(
-          error instanceof Error
-            ? error.message
-            : "Could not verify the current scene proposal.",
-          false,
-        );
-      return;
+      await confirmReviewed(pair, access, check.isCurrent);
+    } finally {
+      check.release();
     }
-    if (!permission() || !currentPair()) return;
-    if (diff.state !== "draft" || diff.revision !== pair.revision) {
-      rejected("The scene proposal changed. Start a fresh review.", true);
-      return;
-    }
-    if (
-      JSON.stringify(diff.camera_projection) !== JSON.stringify(pair.camera)
+
+    async function confirmReviewed(
+      pair: NonNullable<ReturnType<typeof currentPair>>,
+      access: NonNullable<ReturnType<typeof editorAccess>>,
+      isCurrent: () => boolean,
     ) {
-      rejected(
-        "The trajectory or pipeline no longer matches the reviewed definition.",
-        true,
-      );
-      return;
-    }
-    if (
-      pair.structural
-        ? !diff.projection ||
-          pair.etag !== `"${diff.projection.scene_revision}"`
-        : diff.projection !== undefined
-    ) {
-      rejected(
-        "The proposal no longer matches the reviewed scene or files.",
-        true,
-      );
-      return;
-    }
-    const send: Parameters<typeof actions.dispatchSceneReviewApply>[1] = async (
-      pair,
-    ) => {
-      // Direct generated client call, with neither a retry nor an abort on panel close.
-      const response = await applyCommentSceneDiff(
-        pair.projectId,
-        pair.pinId,
-        { revision: pair.revision },
-        { headers: { "If-Match": pair.etag } },
-      );
-      if (response.status !== 200)
-        throw new Error("Apply response could not be verified.");
-      return response.data;
-    };
-    const refresh: Parameters<
-      typeof actions.dispatchSceneReviewApply
-    >[2] = async (
-      pair,
-      acknowledged,
-      { isCurrent: permission, signal },
-      onVerifiedApply,
-    ) => {
-      if (!permission()) return "uncertain";
-      const reviewed = Number(pair.etag.slice(1, -1));
-      const { lidar_timeline: reviewedLidar, ...reviewedTrajectory } =
-        pair.camera?.trajectory?.after ?? {};
-      const canonical = await readSceneReviewCanonical(
-        client,
-        pair.projectId,
-        pair.pinId,
-        {
-          permission,
-          signal,
-          includeTrajectory: !!pair.camera?.trajectory,
-          includeLidar: !!reviewedLidar,
-          includeAnchors: pair.createsAnchors,
-        },
-      );
-      if (!permission()) return "uncertain";
-      // A draft read before the canonical observation could miss an Apply
-      // that committed in between. Read the exact thread after the scene.
-      const exact = await getProposal(pair.projectId, pair.pinId, signal);
-      if (!permission()) return "uncertain";
-      const pinVisible = canonical.pins.some(({ id }) => id === pair.pinId);
-      const receipt = exact.receipt;
-      if (
-        acknowledged === undefined &&
-        exact.state === "draft" &&
-        receipt === null &&
-        Array.isArray(exact.operations) &&
-        exact.operations.length > 0 &&
-        Number.isSafeInteger(exact.revision) &&
-        exact.revision >= pair.revision &&
-        canonical.revision >= reviewed &&
-        pinVisible &&
-        (exact.revision > pair.revision || canonical.revision > reviewed)
+      const permission = access.isCurrent;
+      const signal = legacy?.intent.signal ?? access.signal;
+      async function refreshPending(
+        includeScene = true,
+        isAuthorized = permission,
       ) {
-        // Both revisions are checked under the writer lock. Applied rows
-        // cannot return to draft, and a newer draft cannot accept the old pair.
-        await canonical.publish();
-        return permission() ? "not-applied" : "uncertain";
+        if (!isAuthorized()) return;
+        const peerKeys = [
+          ...new Set([pair.pinId, ...(pair.pinIds ?? [])]),
+        ].flatMap((pinId) => [
+          getGetCommentThreadQueryKey(projectId, pinId),
+          getGetPublicCommentThreadQueryKey(projectId, pinId),
+        ]);
+        // Do not join an uncached peer-thread read that started before the commit.
+        await Promise.all(
+          peerKeys.map((queryKey) =>
+            client.cancelQueries({ queryKey, exact: true }),
+          ),
+        );
+        if (!isAuthorized()) return;
+        await Promise.all([
+          ...(includeScene
+            ? [
+                client.invalidateQueries({
+                  queryKey: getListSceneObjectsQueryKey(projectId),
+                  exact: true,
+                }),
+              ]
+            : []),
+          client.invalidateQueries({
+            queryKey: getListCommentPinsQueryKey(projectId),
+            exact: true,
+          }),
+          ...peerKeys.map((queryKey) =>
+            client.invalidateQueries({ queryKey, exact: true }),
+          ),
+        ]);
+      }
+      function rejected(text: string, conflict: boolean) {
+        if (legacy) actions.setSceneReviewNotice(legacy.intent, text);
+        else {
+          actions.reportPendingApplyCheck(pair, text, conflict);
+          void refreshPending();
+        }
+      }
+      let diff: CommentSceneDiff;
+      try {
+        diff = await getProposal(pair.projectId, pair.pinId, signal);
+      } catch (error) {
+        if (permission() && isCurrent() && currentPair())
+          rejected(
+            error instanceof Error
+              ? error.message
+              : "Could not verify the current scene proposal.",
+            false,
+          );
+        return;
+      }
+      if (!permission() || !isCurrent() || !currentPair()) return;
+      if (
+        diff.state !== "draft" ||
+        diff.revision !== pair.revision ||
+        diff.proposal_id !== pair.proposalId
+      ) {
+        rejected("The scene proposal changed. Start a fresh review.", true);
+        return;
       }
       if (
-        exact.state !== "applied" ||
-        exact.revision !== pair.revision ||
-        !receipt ||
-        receipt.revision !== pair.revision ||
-        receipt.reviewed_scene_revision !== reviewed ||
-        receipt.applied_scene_revision !== reviewed + 1 ||
-        (acknowledged !== undefined &&
-          (acknowledged.revision !== receipt.revision ||
-            acknowledged.reviewed_scene_revision !== reviewed ||
-            acknowledged.applied_scene_revision !==
-              receipt.applied_scene_revision)) ||
-        canonical.revision < receipt.applied_scene_revision ||
-        pinVisible ||
-        (canonical.revision === receipt.applied_scene_revision &&
-          (!matchesReviewedScene(pair.objects, canonical.objects) ||
-            (pair.appearance !== undefined &&
-              !sameViewportAppearance(pair.appearance, canonical.appearance)) ||
-            (pair.camera?.trajectory &&
-              JSON.stringify(canonical.trajectory) !==
-                JSON.stringify({
-                  ...reviewedTrajectory,
-                  revision: canonical.revision,
-                })) ||
-            (reviewedLidar &&
-              JSON.stringify(canonical.lidar) !==
-                JSON.stringify(reviewedLidar))))
-      )
-        return "uncertain";
-      const base = await canonical.publish();
-      if (!permission()) return "uncertain";
-      onVerifiedApply?.(base);
-      if (reviewedLidar) {
-        // The compiled state and LiDAR are already verified and published. Refresh
-        // the direct track queries used by ordinary edit commands as well.
-        for (const key of [
-          projectKeys.speed,
-          projectKeys.aim,
-          projectKeys.orientation,
-          projectKeys.depthOfField,
-        ])
+        JSON.stringify(diff.camera_projection) !== JSON.stringify(pair.camera)
+      ) {
+        rejected(
+          "The trajectory or pipeline no longer matches the reviewed definition.",
+          true,
+        );
+        return;
+      }
+      if (
+        pair.structural
+          ? !diff.projection ||
+            pair.etag !== `"${diff.projection.scene_revision}"`
+          : diff.projection !== undefined
+      ) {
+        rejected(
+          "The proposal no longer matches the reviewed scene or files.",
+          true,
+        );
+        return;
+      }
+      const send: Parameters<
+        typeof actions.dispatchSceneReviewApply
+      >[1] = async (pair) => {
+        // Direct generated client call, with neither a retry nor an abort on panel close.
+        const response = await applyCommentSceneDiff(
+          pair.projectId,
+          pair.pinId,
+          {
+            ...(pair.proposalId !== undefined && {
+              proposal_id: pair.proposalId,
+            }),
+            revision: pair.revision,
+          },
+          { headers: { "If-Match": pair.etag } },
+        );
+        if (response.status !== 200)
+          throw new Error("Apply response could not be verified.");
+        return response.data;
+      };
+      let verified = false;
+      const refresh: Parameters<
+        typeof actions.dispatchSceneReviewApply
+      >[2] = async (pair, acknowledged, readAccess, onVerifiedApply) => {
+        const permission = readAccess.isCurrent;
+        if (!permission()) return "uncertain";
+        const reviewed = Number(pair.etag.slice(1, -1));
+        const { lidar_timeline: reviewedLidar, ...reviewedTrajectory } =
+          pair.camera?.trajectory?.after ?? {};
+        const result = await readReviewedProposalResult(
+          client,
+          pair,
+          readAccess,
+        );
+        if (!result || !permission()) return "uncertain";
+        const { canonical, exact, pinId, pinIds } = result;
+        const pinVisible = canonical.pins.some(({ id }) => id === pinId);
+        const receipt = exact.receipt;
+        if (
+          acknowledged === undefined &&
+          exact.state === "draft" &&
+          receipt === null &&
+          Array.isArray(exact.operations) &&
+          exact.operations.length > 0 &&
+          Number.isSafeInteger(exact.revision) &&
+          exact.revision >= pair.revision &&
+          canonical.revision >= reviewed &&
+          pinVisible &&
+          (exact.revision > pair.revision || canonical.revision > reviewed)
+        ) {
+          // Both revisions are checked under the writer lock. Applied rows
+          // cannot return to draft, and a newer draft cannot accept the old pair.
+          await canonical.publish();
+          if (!permission()) return "uncertain";
+          verified = true;
+          void refreshPending(false, permission);
+          return "not-applied";
+        }
+        if (
+          exact.state !== "applied" ||
+          exact.revision !== pair.revision ||
+          !receipt ||
+          receipt.revision !== pair.revision ||
+          receipt.reviewed_scene_revision !== reviewed ||
+          receipt.applied_scene_revision !== reviewed + 1 ||
+          (acknowledged !== undefined &&
+            (acknowledged.revision !== receipt.revision ||
+              acknowledged.reviewed_scene_revision !== reviewed ||
+              acknowledged.applied_scene_revision !==
+                receipt.applied_scene_revision)) ||
+          canonical.revision < receipt.applied_scene_revision ||
+          canonical.pins.some(({ id }) => pinIds.has(id)) ||
+          (canonical.revision === receipt.applied_scene_revision &&
+            (!matchesReviewedScene(pair.objects, canonical.objects) ||
+              (pair.appearance !== undefined &&
+                !sameViewportAppearance(
+                  pair.appearance,
+                  canonical.appearance,
+                )) ||
+              (pair.camera?.trajectory &&
+                JSON.stringify(canonical.trajectory) !==
+                  JSON.stringify({
+                    ...reviewedTrajectory,
+                    revision: canonical.revision,
+                  })) ||
+              (reviewedLidar &&
+                JSON.stringify(canonical.lidar) !==
+                  JSON.stringify(reviewedLidar))))
+        )
+          return "uncertain";
+        const base = await canonical.publish();
+        if (!permission()) return "uncertain";
+        onVerifiedApply?.(base);
+        verified = true;
+        void refreshPending(false, permission);
+        if (reviewedLidar) {
+          // Direct track queries also back the ordinary editing commands.
+          for (const key of [
+            projectKeys.speed,
+            projectKeys.aim,
+            projectKeys.orientation,
+            projectKeys.depthOfField,
+          ])
+            void client.invalidateQueries({
+              queryKey: key(pair.projectId),
+              exact: true,
+            });
+        }
+        if (pair.camera?.pipeline) {
           void client.invalidateQueries({
-            queryKey: key(pair.projectId),
+            queryKey: getListJobsQueryKey(),
             exact: true,
           });
-      }
-      if (pair.camera?.pipeline) {
-        void client.invalidateQueries({
-          queryKey: getListJobsQueryKey(),
-          exact: true,
-        });
-        void client.invalidateQueries({
-          queryKey: getGetJobQueryKey(pair.camera.pipeline.after.job_id),
-          exact: true,
-        });
-      }
-      return "applied";
-    };
-    if (selection) {
-      await actions.dispatchPendingSceneApply(
-        after,
-        selection,
-        send,
-        refresh,
-        access,
-        mayDispatch,
-      );
-      if (permission()) void refreshPending();
-    } else if (legacy)
-      await actions.dispatchSceneReviewApply(legacy, send, refresh, access);
+          void client.invalidateQueries({
+            queryKey: getGetJobQueryKey(pair.camera.pipeline.after.job_id),
+            exact: true,
+          });
+        }
+        return "applied";
+      };
+      if (selection) {
+        await actions.dispatchPendingSceneApply(
+          after,
+          selection,
+          send,
+          refresh,
+          access,
+          isCurrent,
+        );
+        if (permission() && !verified) void refreshPending();
+      } else if (legacy)
+        await actions.dispatchSceneReviewApply(legacy, send, refresh, access);
+    }
   }
 
   return { review, confirm };

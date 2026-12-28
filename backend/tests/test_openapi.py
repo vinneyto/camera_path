@@ -251,6 +251,7 @@ def test_comment_client_auth_and_revision_contract_is_scoped(app) -> None:
         "removeCommentAnnotation",
         "getCommentSceneDiff",
         "replaceCommentSceneDiff",
+        "createCommentSceneProposal",
         "getCommentFileOriginal",
     }
     assert {name for name in comment_clients if "403" in operations[name]["responses"]} == {
@@ -264,9 +265,10 @@ def test_comment_client_auth_and_revision_contract_is_scoped(app) -> None:
         assert op["responses"]["401"]["description"] == (
             "Valid editor session or self-issued local client API key required."
         )
-        if name in {"getCommentSceneDiff", "replaceCommentSceneDiff"}:
+        if name in {"getCommentSceneDiff", "replaceCommentSceneDiff", "createCommentSceneProposal"}:
             assert all(p["name"] != "If-Match" for p in op["parameters"])
-            assert "ETag" not in op["responses"]["200"].get("headers", {})
+            success = next(value for code, value in op["responses"].items() if code.startswith("2"))
+            assert "ETag" not in success.get("headers", {})
         elif name not in {
             "getCommentThread",
             "getCommentAnnotationImage",

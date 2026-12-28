@@ -7,6 +7,8 @@
  */
 
 export interface ApplyCommentSceneDiff {
+  /** The stable reviewed proposal ID. Older clients may omit it. */
+  proposal_id?: string | null;
   /**
      * The exact reviewed proposal revision.
      * @minimum 0

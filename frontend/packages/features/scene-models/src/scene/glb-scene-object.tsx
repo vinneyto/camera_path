@@ -8,7 +8,7 @@ import { useEffect, useEffectEvent, useState } from "react";
 import { Vector3 } from "three";
 import { CloudLoadingRing } from "./cloud-loading-ring";
 import { GlbSurface } from "./glb-surface";
-import { sceneModelSourceKey } from "./scene-model-source-key";
+import { sceneModelSourceKey } from "@camera-path/types/scene-model-source-key";
 import {
   useReportMeshBounds,
   type MeshSceneObjectProps,
@@ -37,6 +37,7 @@ export function GlbSceneObject({
   onError,
   onProgress,
   raycastable,
+  commentOnly,
   onSurfacePointerDown,
   onSurfacePointerMove,
   onSurfacePointerUp,
@@ -110,6 +111,7 @@ export function GlbSceneObject({
               onProgress?.(progress);
             }}
             raycastable={raycastable}
+            commentOnly={commentOnly}
             onSurfacePointerDown={onSurfacePointerDown}
             onSurfacePointerMove={onSurfacePointerMove}
             onSurfacePointerUp={onSurfacePointerUp}

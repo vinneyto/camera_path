@@ -269,7 +269,7 @@ def test_recreated_glb_source_does_not_revive_review(editor):
     assert (
         project.get(PRIVATE).json()["proposals"]
         == preview["proposals"]
-        == [{"pin_id": pin_id, **draft}]
+        == [{"pin_id": pin_id, "pin_ids": [pin_id], **draft}]
     )
     files = preview["preview_assets"]
     assert len(files) == 3  # Staged source and both derived outputs are dependencies.
@@ -310,7 +310,11 @@ def test_recreated_glb_source_does_not_revive_review(editor):
         stream.status_code,
     ) == (True, True, True, True, 404)
     assert scoped == {**draft, "projection": None}
-    assert private["proposals"] == public["proposals"] == [{"pin_id": pin_id, **scoped}]
+    assert (
+        private["proposals"]
+        == public["proposals"]
+        == [{"pin_id": pin_id, "pin_ids": [pin_id], **scoped}]
+    )
     assert rejected.json()["detail"] == "The structural proposal no longer matches the scene"
 
     reviewed = replace(editor, project, path, *operations, revision=draft["revision"]).json()
@@ -397,7 +401,11 @@ def test_other_project_cannot_leave_an_occupied_placement_preview_ready(editor, 
 
     assert private["proposals"] == guest_after["proposals"]
     by_pin = {proposal["pin_id"]: proposal for proposal in guest_after["proposals"]}
-    assert by_pin[independent_id] == {"pin_id": independent_id, **control}
+    assert by_pin[independent_id] == {
+        "pin_id": independent_id,
+        "pin_ids": [independent_id],
+        **control,
+    }
     assert (
         scoped["projection"] is None,
         by_pin[pin_id]["projection"] is None,
@@ -405,6 +413,6 @@ def test_other_project_cannot_leave_an_occupied_placement_preview_ready(editor, 
         stream.status_code,
     ) == (True, True, True, 404)
     assert scoped == {**draft, "projection": None}
-    assert by_pin[pin_id] == {"pin_id": pin_id, **scoped}
+    assert by_pin[pin_id] == {"pin_id": pin_id, "pin_ids": [pin_id], **scoped}
     assert rejected.json()["detail"] == "The structural proposal no longer matches the scene"
     project.mutate("POST", independent + "/apply", json={"revision": 1})

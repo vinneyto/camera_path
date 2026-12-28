@@ -8,6 +8,7 @@ import type {
 import type { Anchor } from "@camera-path/types/project";
 import type {
   CameraMode,
+  CommentPreviewSurface,
   DesktopCommentSelection,
   DesktopCommentPanelSide,
   MobilePointSelection,
@@ -45,6 +46,7 @@ export type ScenePresentation = Readonly<{
   appearance?: ViewportAppearance;
   recreatedIds?: ReadonlySet<string>;
   draftPlacements?: ReadonlyMap<string, string>;
+  commentSurfaces?: ReadonlyMap<string, CommentPreviewSurface>;
   draftAnchors?: readonly ProposedSceneAnchor[];
 }>;
 export type SceneReviewAfter = ScenePresentation &
@@ -71,8 +73,8 @@ export type PendingScenePreview = Readonly<{
   presentation: ScenePresentation;
   status: ReadonlyMap<string, CommentSceneProposalStatus>;
   before: SavedReviewSelection | null;
-  /** The admitted pin supplying this side's trajectory comparison, if any. */
-  trajectoryPinId?: string;
+  /** One admitted trajectory proposal, accessible from any of its active peers. */
+  trajectoryOwner?: { key: string; pinIds: readonly string[] };
   pipelines?: ReadonlyMap<string, ProjectedPipelineDraft | null>;
   rendered: boolean;
 }>;
@@ -83,6 +85,7 @@ export type SceneReview = Readonly<{
         Readonly<{
           base: SceneReviewBase;
           revision?: number;
+          proposalId?: string;
         }>)
     | null;
   after: SceneReviewAfter | null;

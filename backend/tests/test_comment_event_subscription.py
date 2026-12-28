@@ -340,6 +340,83 @@ async def test_rest_mutations_fan_out_to_the_native_writer_and_browser(sockets):
         assert (await rest.get(pins)).json() == []
 
 
+async def test_shared_proposal_notifies_every_peer_once_after_commit(sockets):
+    app, token, project, path = sockets
+    base = path.removesuffix("/comment-events")
+    pins = base + "/comment-pins"
+    async with AsyncClient(
+        transport=ASGITransport(app=app, raise_app_exceptions=False),
+        base_url=ORIGIN,
+        headers=bearer(token),
+    ) as rest:
+        tag = (await rest.get(pins)).headers["etag"]
+        peers = []
+        for label in ("one", "two"):
+            pin = await rest.post(
+                pins, json={"text": label, "position": [0, 0, 0]}, headers={"If-Match": tag}
+            )
+            assert pin.status_code == 201
+            peers.append(pin.json()["id"])
+            tag = pin.headers["etag"]
+        peers.sort()
+        drafts = [f"{pins}/{pin}/thread/scene-diff" for pin in peers]
+        body = {
+            "pin_ids": peers,
+            "operations": [
+                {
+                    "op": "create_model",
+                    "object_id": str(uuid4()),
+                    "data": {"name": "Proposal cube", "primitive": {"type": "cube"}},
+                }
+            ],
+        }
+        author = base + "/comment-scene-diffs"
+        async with connect(app, path, browser(token)) as receive:
+            assert (await receive())["type"] == "websocket.accept"
+            repo = app.state.project_repository
+            async with repo.session_factory.begin() as session:
+                await session.execute(
+                    text("""
+                    CREATE TRIGGER reject_second_link BEFORE UPDATE OF proposal_id ON comment_pins
+                    WHEN NEW.id=(SELECT max(id) FROM comment_pins)
+                    BEGIN SELECT RAISE(ABORT, 'fixture link failure'); END
+                """)
+                )
+            failed = await rest.post(author, json=body)
+            assert failed.status_code == 500
+            assert (await rest.get(author)).json()["proposals"] == []
+            for draft in drafts:
+                assert (await rest.get(draft)).json()["state"] == "none"
+            async with repo.session_factory.begin() as session:
+                assert (
+                    await session.execute(text("SELECT count(*) FROM scene_proposals"))
+                ).scalar() == 0
+                await session.execute(text("DROP TRIGGER reject_second_link"))
+            created = await rest.post(author, json=body)
+            assert created.status_code == 201
+            for peer, draft in zip(peers, drafts, strict=True):
+                await assert_event(receive, changed(project.id, peer))
+                assert (await rest.get(draft)).json() == created.json()
+            reviewed = {"proposal_id": created.json()["proposal_id"], "revision": 1}
+            applied = await rest.post(
+                drafts[1] + "/apply", json=reviewed, headers={"If-Match": tag}
+            )
+            assert applied.status_code == 200
+            for peer, draft in zip(peers, drafts, strict=True):
+                await assert_event(receive, changed(project.id, peer))
+                assert (await rest.get(draft)).json()["receipt"] == applied.json()
+            replay = await rest.post(drafts[0] + "/apply", json=reviewed, headers={"If-Match": tag})
+            assert replay.json() == applied.json()
+            # A subsequent known event proves replay did not enqueue a peer invalidation.
+            edited = await rest.patch(
+                f"{pins}/{peers[1]}",
+                json={"position": [1, 0, 0]},
+                headers={"If-Match": applied.headers["etag"]},
+            )
+            assert edited.status_code == 200
+            await assert_event(receive, changed(project.id, peers[1]))
+
+
 async def test_receipt_replay_noop_and_rolled_back_write_do_not_emit(sockets):
     app, token, project, path = sockets
     pins = path.removesuffix("/comment-events") + "/comment-pins"

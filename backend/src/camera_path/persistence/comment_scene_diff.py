@@ -1,7 +1,7 @@
-from sqlalchemy import JSON, CheckConstraint, ForeignKey, Integer
+from sqlalchemy import JSON, CheckConstraint, Integer, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
-from camera_path.persistence.records import Base
+from camera_path.persistence.records import Base, ProjectChildRecord
 
 DIFF_REVISION_CHECK = "revision > 0"
 RECEIPT_CHECK = (
@@ -11,18 +11,16 @@ RECEIPT_CHECK = (
 )
 
 
-class CommentSceneDiffRecord(Base):
-    """One current draft or its terminal receipt, owned by the original pin."""
+class SceneProposalRecord(ProjectChildRecord, Base):
+    """A project-owned current draft or terminal receipt, independent of pin lifetime."""
 
-    __tablename__ = "comment_scene_diffs"
+    __tablename__ = "scene_proposals"
     __table_args__ = (
-        CheckConstraint(DIFF_REVISION_CHECK, name="ck_comment_scene_diff_revision"),
-        CheckConstraint(RECEIPT_CHECK, name="ck_comment_scene_diff_receipt"),
+        CheckConstraint(DIFF_REVISION_CHECK, name="ck_scene_proposal_revision"),
+        CheckConstraint(RECEIPT_CHECK, name="ck_scene_proposal_receipt"),
     )
 
-    pin_id: Mapped[str] = mapped_column(
-        ForeignKey("comment_pins.id", ondelete="CASCADE"), primary_key=True
-    )
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
     revision: Mapped[int] = mapped_column(Integer)
     # Legacy drafts are operation lists; structural drafts additionally retain the
     # resolved After delta and its dependency fence in this same JSON column.

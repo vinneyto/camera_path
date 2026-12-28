@@ -379,7 +379,14 @@ export async function verifyStructuralReview({
     assert.deepEqual(
       writes,
       !guest && !capture
-        ? [{ method: "POST", path: applyPath, etag, body: { revision } }]
+        ? [
+            {
+              method: "POST",
+              path: applyPath,
+              etag,
+              body: { proposal_id: config.proposalId, revision },
+            },
+          ]
         : [],
     );
     assert.deepEqual(

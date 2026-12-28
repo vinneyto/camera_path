@@ -59,14 +59,20 @@ def _exercise_comparison(editor, layout, lane):
     pin = project.mutate("POST", CREATE, 201, json=note(name, position=[0, 1.45, 0])).json()["pin"]
     thread = pin_thread(pin["id"])
     path = thread + "/scene-diff"
+    peer_path = None
+    if lane == "apply":
+        peer = project.mutate(
+            "POST", CREATE, 201, json=note("Original peer", position=[0, -1.65, 0])
+        ).json()["pin"]
+        peer_path = pin_thread(peer["id"]) + "/scene-diff"
     asset = upload(editor, triangle(0.35, [0.1, 0.9, 0.2, 1]), "glb")
     added = str(uuid4())
     draft = editor.request(
-        "PUT",
-        project.path + path,
-        200,
+        "POST" if peer_path else "PUT",
+        project.path + ("/comment-scene-diffs" if peer_path else path),
+        201 if peer_path else 200,
         json={
-            "revision": 0,
+            **({"pin_ids": [peer["id"], pin["id"]]} if peer_path else {"revision": 0}),
             "operations": [
                 {"op": "set_viewport_background", "changes": {"dark": backgrounds["After"]}},
                 {
@@ -113,6 +119,7 @@ def _exercise_comparison(editor, layout, lane):
                     "capture": capture,
                     "etag": saved.headers["etag"],
                     "revision": draft["revision"],
+                    "proposalId": draft["proposal_id"],
                     "backgrounds": backgrounds,
                 }
             ),
@@ -142,6 +149,8 @@ def _exercise_comparison(editor, layout, lane):
         assert witness["successorRevision"] == expected["applied_scene_revision"]
         exact = project.get(path).json()
         assert exact["state"] == "applied" and exact["operations"] == []
+        assert exact["proposal_id"] == draft["proposal_id"]
+        assert project.get(peer_path).json() == exact
         assert {k: exact["receipt"][k] for k in expected} == expected
         assert current.headers["etag"] == f'"{initial_revision + 1}"'
         objects = {row["id"]: row for row in current.json()}
@@ -159,7 +168,7 @@ def _exercise_comparison(editor, layout, lane):
         assert editor.llm.requests == []
         print(
             f"Independent HTTP readback: {expected}, exact moved and added placements, "
-            "unchanged original thread message"
+            "shared peer receipt and unchanged original thread message"
         )
         return
     assert current.json() == saved.json()

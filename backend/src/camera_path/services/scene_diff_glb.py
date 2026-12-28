@@ -177,7 +177,7 @@ class ProposalGlbLibrary:
         self.journal = LibraryImportJournal(sessions, storage)
         self._conversion = asyncio.Lock()
 
-    def _convert(self, source, op, project_id, pin_id):
+    def _convert(self, source, op, project_id, proposal_id):
         # The scoped SQL lookup bounds the expected size before opening the ready object.
         # Storage.inspect is an upload-reservation API on S3, so use the bounded ready
         # reader and reject an overlong transfer without buffering its remainder.
@@ -236,7 +236,12 @@ class ProposalGlbLibrary:
             asset_id=asset_id,
             placement_ids=tuple(
                 _stable_id(
-                    "placement-v1", project_id, pin_id, op.object_id, asset_id, f.descriptor.part_id
+                    "placement-v1",
+                    project_id,
+                    proposal_id,
+                    op.object_id,
+                    asset_id,
+                    f.descriptor.part_id,
                 )
                 for f in files
             ),
@@ -265,14 +270,14 @@ class ProposalGlbLibrary:
 
     @asynccontextmanager
     async def prepare(
-        self, source, op, *, name, project_id, pin_id
+        self, source, op, *, name, project_id, proposal_id
     ) -> AsyncIterator[PreparedDecomposition]:
         # One bounded conversion/staging operation per service process. Do not retain
         # concurrently converted byte buffers while waiting on storage or the DB writer.
         async with self._conversion:
             try:
                 resolved, files = await blocking_io(
-                    lambda: self._convert(source, op, project_id, pin_id)
+                    lambda: self._convert(source, op, project_id, proposal_id)
                 )
                 async with self.sessions() as session:
                     asset = await session.get(LibraryAssetRecord, resolved.asset_id)

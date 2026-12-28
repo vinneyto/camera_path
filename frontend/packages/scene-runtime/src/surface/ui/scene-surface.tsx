@@ -33,6 +33,7 @@ export function SceneSurface({
   onSurfacePointerUp,
   onWheel,
   raycastable = true,
+  commentOnly = false,
   renderObject = true,
   resourceKey,
   fileKey,
@@ -111,22 +112,31 @@ export function SceneSurface({
     if (typeof onPointerUp === "function") onPointerUp(event);
   }
 
-  const interactionProps = raycastable
-    ? {
-        onClick: handleClick,
-        onContextMenu,
-        onDoubleClick,
-        onPointerCancel,
-        onPointerDown: handlePointerDown,
-        onPointerEnter,
-        onPointerLeave,
-        onPointerMove: handlePointerMove,
-        onPointerOut,
-        onPointerOver,
-        onPointerUp: handlePointerUp,
-        onWheel,
-      }
-    : {};
+  const interactionProps =
+    raycastable && !commentOnly
+      ? {
+          onClick: handleClick,
+          onContextMenu,
+          onDoubleClick,
+          onPointerCancel,
+          onPointerDown: handlePointerDown,
+          onPointerEnter,
+          onPointerLeave,
+          onPointerMove: handlePointerMove,
+          onPointerOut,
+          onPointerOver,
+          onPointerUp: handlePointerUp,
+          onWheel,
+        }
+      : commentOnly
+        ? {
+            onPointerCancel,
+            onPointerDown: onSurfacePointerDown ? handlePointerDown : undefined,
+            onPointerMove: onSurfacePointerMove ? handlePointerMove : undefined,
+            onPointerOut,
+            onPointerUp: onSurfacePointerUp ? handlePointerUp : undefined,
+          }
+        : {};
 
   return cloud && renderObject ? (
     <primitive
@@ -137,7 +147,8 @@ export function SceneSurface({
       userData={{
         ...cloud.object.userData,
         ...objectProps.userData,
-        sceneSurfacePickable: raycastable,
+        sceneSurfacePickable: raycastable && !commentOnly,
+        commentPlacementOccluder: commentOnly,
       }}
     />
   ) : null;

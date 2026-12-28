@@ -25,6 +25,7 @@ export async function verifyTrajectoryReview({
     layout,
     nextProject,
   } = config;
+  const reviewedPayload = { proposal_id: config.proposalId, revision: 1 };
   const holdDraftRoute = trajectoryCase === "draft-held";
   const saved = trajectoryCase !== "empty" && !holdDraftRoute;
   const stale = trajectoryCase === "stale";
@@ -754,7 +755,7 @@ export async function verifyTrajectoryReview({
           method: "POST",
           path: applyPath,
           etag,
-          body: { revision: 1 },
+          body: reviewedPayload,
           status: 200,
         },
       ]);
@@ -865,7 +866,7 @@ export async function verifyTrajectoryReview({
           method: "POST",
           path: applyPath,
           etag: reviewedTag,
-          body: { revision: 1 },
+          body: reviewedPayload,
           status: 200,
         },
       ]);
@@ -1135,7 +1136,7 @@ export async function verifyTrajectoryReview({
           method: "POST",
           path: applyPath,
           etag,
-          body: { revision: 1 },
+          body: reviewedPayload,
           status: stale ? 409 : 200,
         },
       ]);

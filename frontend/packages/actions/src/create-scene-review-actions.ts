@@ -19,6 +19,7 @@ import {
   type SceneApplyAccess,
 } from "./create-comment-scene-apply";
 import { createPendingScenePreviewActions } from "./create-pending-scene-preview-actions";
+import { commentSceneProposalKey } from "./comment-scene-proposal-key";
 
 export function createSceneReviewActions(store: EditorStoreApi) {
   let scope:
@@ -45,6 +46,29 @@ export function createSceneReviewActions(store: EditorStoreApi) {
   const apply = createCommentSceneApply((notice) =>
     store.setState({ sceneReviewNotice: notice }),
   );
+  const checking = new Map<
+    string,
+    {
+      access: SceneApplyAccess;
+      owner: NonNullable<typeof scope>;
+      presentation: ScenePresentation;
+      pinIds: readonly string[];
+      etag: string;
+      revision: number;
+      mayDispatch?: () => boolean;
+      unsubscribe: () => void;
+    }
+  >();
+  const checkListeners = new Set<() => void>();
+  function notifyApplyChecks() {
+    checkListeners.forEach((listen) => listen());
+  }
+  function clearApplyChecks() {
+    if (!checking.size) return;
+    for (const check of checking.values()) check.unsubscribe();
+    checking.clear();
+    notifyApplyChecks();
+  }
   const pending = createPendingScenePreviewActions(
     store,
     () => scope?.readBase(),
@@ -106,6 +130,9 @@ export function createSceneReviewActions(store: EditorStoreApi) {
     return {
       projectId: after.intent.projectId,
       pinId: after.intent.selection.id,
+      ...(review.snapshot.proposalId !== undefined && {
+        proposalId: review.snapshot.proposalId,
+      }),
       etag: review.snapshot.base.etag,
       revision: review.snapshot.revision,
       objects: review.snapshot.objects,
@@ -138,6 +165,7 @@ export function createSceneReviewActions(store: EditorStoreApi) {
           pending.clearPendingScenePreview({ resetPresence: true });
           pending.clearSceneApplyHandoff();
           pending.clearPendingApplyConflicts();
+          clearApplyChecks();
           apply.setEditor(undefined);
         },
       };
@@ -146,6 +174,7 @@ export function createSceneReviewActions(store: EditorStoreApi) {
         const next = readEditorSession(client);
         if (session === next) return;
         session = next;
+        clearApplyChecks();
         stamp?.abort();
         const intent = store.getState().sceneReview?.intent;
         if (intent) endSceneReview(intent);
@@ -187,7 +216,7 @@ export function createSceneReviewActions(store: EditorStoreApi) {
         if (intent && selected(state, intent.layout) !== intent.selection)
           endSceneReview(intent);
         if (state.pendingScenePreview === previous.pendingScenePreview)
-          pending.checkPendingScenePreview(state);
+          pending.checkPendingScenePreview(state, previous);
       });
       const lease = {
         projectId,
@@ -269,6 +298,7 @@ export function createSceneReviewActions(store: EditorStoreApi) {
       objects: readonly SceneObject[],
       revision?: number,
       draftAnchors?: ScenePresentation["draftAnchors"],
+      proposalId?: string,
       appearance?: ScenePresentation["appearance"],
     ) {
       const review = store.getState().sceneReview;
@@ -288,6 +318,7 @@ export function createSceneReviewActions(store: EditorStoreApi) {
             base: { ...base },
             objects: derived,
             revision,
+            proposalId,
             draftAnchors,
             appearance,
           },
@@ -329,8 +360,14 @@ export function createSceneReviewActions(store: EditorStoreApi) {
       trajectory: NonNullable<
         ScenePresentation["trajectory"]
       > | null = after.trajectory ?? null,
+      rendererCurrent?: () => boolean,
     ) {
-      pending.recordPendingSceneFrame(after, assetsReady, trajectory);
+      pending.recordPendingSceneFrame(
+        after,
+        assetsReady,
+        trajectory,
+        rendererCurrent,
+      );
       const review = store.getState().sceneReview;
       if (
         review?.after !== after ||
@@ -342,13 +379,114 @@ export function createSceneReviewActions(store: EditorStoreApi) {
         return;
       store.setState({ sceneReview: { ...review, rendered: true } });
     },
-    invalidateSceneReviewFrame(after: ScenePresentation) {
-      pending.invalidatePendingSceneFrame(after);
+    invalidateSceneReviewFrame(
+      after: ScenePresentation,
+      stage?: "initial-asset-load",
+    ) {
+      pending.invalidatePendingSceneFrame(after, stage);
       const review = store.getState().sceneReview;
       if (review?.after === after && review.rendered)
         store.setState({ sceneReview: { ...review, rendered: false } });
     },
     getReviewedScenePair,
+    subscribeSceneApplyChecks(listener: () => void) {
+      checkListeners.add(listener);
+      return () => {
+        checkListeners.delete(listener);
+      };
+    },
+    isSceneApplyChecking(presentation: ScenePresentation, pinId: string) {
+      for (const check of checking.values()) {
+        if (
+          check.presentation === presentation &&
+          check.owner === scope &&
+          check.access.isCurrent() &&
+          (check.mayDispatch?.() ?? true) &&
+          check.pinIds.includes(pinId)
+        )
+          return true;
+      }
+      return false;
+    },
+    reserveSceneApplyCheck(
+      pair: ReviewedScenePair,
+      access: SceneApplyAccess,
+      selection: SavedReviewSelection,
+      presentation: ScenePresentation,
+      mayDispatch?: () => boolean,
+    ) {
+      const owner = scope;
+      const currentPresentation = (state: EditorState) =>
+        "intent" in presentation
+          ? state.sceneReview?.after
+          : state.pendingScenePreview?.presentation;
+      if (
+        owner?.projectId !== pair.projectId ||
+        apply.isBlocked() ||
+        mayDispatch?.() === false ||
+        getSceneReviewEditor(pair.projectId) !== access ||
+        currentPresentation(store.getState()) !== presentation
+      )
+        return;
+      const key = commentSceneProposalKey(
+        pair.projectId,
+        pair.pinId,
+        pair.proposalId,
+      );
+      const previous = checking.get(key);
+      // Peer pins on one presentation share a preflight, even if the initiating
+      // pin left it. A replacement presentation is independently reviewable.
+      if (
+        previous?.access === access &&
+        previous.owner === owner &&
+        previous.presentation === presentation &&
+        previous.etag === pair.etag &&
+        previous.revision === pair.revision &&
+        (previous.mayDispatch?.() ?? true)
+      )
+        return;
+      previous?.unsubscribe();
+      const layout =
+        store.getState().mobilePointSelection === selection
+          ? "mobile"
+          : "desktop";
+      let retired = false;
+      const unsubscribe = store.subscribe((state) => {
+        if (
+          selected(state, layout) !== selection ||
+          currentPresentation(state) !== presentation
+        )
+          retired = true;
+      });
+      const check = {
+        access,
+        owner,
+        presentation,
+        pinIds: pair.pinIds ?? [pair.pinId],
+        etag: pair.etag,
+        revision: pair.revision,
+        mayDispatch,
+        unsubscribe,
+      };
+      checking.set(key, check);
+      notifyApplyChecks();
+      return {
+        isCurrent: () =>
+          !retired &&
+          (mayDispatch?.() ?? true) &&
+          checking.get(key) === check &&
+          scope === owner &&
+          access.isCurrent() &&
+          currentPresentation(store.getState()) === presentation &&
+          selected(store.getState(), layout) === selection,
+        release() {
+          unsubscribe();
+          if (checking.get(key) !== check) return;
+          checking.delete(key);
+          notifyApplyChecks();
+        },
+      };
+    },
     async dispatchPendingSceneApply(
       presentation: ScenePresentation,
       selection: SavedReviewSelection,

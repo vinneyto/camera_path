@@ -33,9 +33,13 @@ export interface CommentSceneProposal {
   /** Exact camera-route and/or private pipeline-draft Before/After. Omitted on other drafts; null when camera or pipeline dependencies no longer match. */
   camera_projection?: CameraProposalProjection | null;
   operations: (SceneDiffCreateModel | SceneDiffUpdateModel | SceneDiffDeleteModel | SceneDiffCreateLight | SceneDiffUpdateLight | SceneDiffDeleteLight | SceneDiffSetSkybox | SceneDiffSetViewportBackground | SceneDiffSetViewportVignette | SceneDiffGroupObjects | SceneDiffUngroupObjects | SceneDiffDecomposeGlb | SceneDiffCreateAnchor | SceneDiffSetTrajectory | SceneDiffSetPipelineDraft | SceneDiffAddTimeline | SceneDiffRemoveTimeline | SceneDiffAddKeyframe | SceneDiffRemoveKeyframe)[];
+  /** First active linked pin, for compatibility only. */
   pin_id: string;
+  /** All active peer pins, sorted by pin ID. */
+  pin_ids: string[];
   /** Server-resolved After delta for structural proposals. Omitted on ordinary drafts; null on a structural draft that no longer matches the saved graph or files. */
   projection?: SceneDiffProjection | null;
+  proposal_id: string;
   receipt: CommentSceneDiffReceipt | null;
   /**
      * @minimum 0

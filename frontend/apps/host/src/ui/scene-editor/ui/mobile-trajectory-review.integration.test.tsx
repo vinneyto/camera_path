@@ -119,7 +119,9 @@ function mount(before = route(4), pin = "pin") {
     protected_object_ids: [],
     proposals: [
       {
-        pin_id: "pin",
+        pin_id: "earlier-peer",
+        proposal_id: "route-proposal",
+        pin_ids: ["earlier-peer", "pin"],
         revision: 1,
         state: "draft",
         receipt: null,

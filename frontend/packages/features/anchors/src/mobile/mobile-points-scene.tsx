@@ -17,9 +17,13 @@ import { useMobilePointGesture } from "./use-mobile-point-gesture";
 export function MobilePointsScene({
   drag,
   hiddenIds,
+  visibleCommentProposals,
+  previewPresentation,
 }: {
   drag?: ReturnType<typeof useMarkerDrag>;
   hiddenIds?: ReadonlySet<string>;
+  visibleCommentProposals?: ReadonlySet<string>;
+  previewPresentation?: object;
 }) {
   const mobile = useMobileScene();
   const { canEdit } = useAuth();
@@ -48,11 +52,18 @@ export function MobilePointsScene({
     !selection && (activeTool === null || activeTool === "anchor-height");
   return (
     <>
-      {selection?.kind === "surface" && (
-        <MobilePointMarker position={selection.hit.position} />
-      )}
+      {selection?.kind === "surface" &&
+        (!selection.hit.preview ||
+          selection.hit.preview.presentation === previewPresentation) && (
+          <MobilePointMarker position={selection.hit.position} />
+        )}
       {pins
         .filter(({ id }) => !hiddenIds?.has(id) || id === pendingPin?.id)
+        .filter(
+          ({ preview_proposal_id }) =>
+            !preview_proposal_id ||
+            visibleCommentProposals?.has(preview_proposal_id),
+        )
         .map((pin) => (
           <MobilePointMarker
             key={pin.id}

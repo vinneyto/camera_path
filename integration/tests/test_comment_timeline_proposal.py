@@ -298,6 +298,7 @@ def test_timeline_proposal_browser(editor, mode):
         "backend": editor.url,
         "title": title,
         "pin": pin,
+        "proposalId": draft["proposal_id"],
         "trajectoryCase": "timelines",
         "layout": "desktop",
         "guest": guest,

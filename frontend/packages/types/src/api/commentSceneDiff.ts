@@ -35,6 +35,8 @@ export interface CommentSceneDiff {
   operations: (SceneDiffCreateModel | SceneDiffUpdateModel | SceneDiffDeleteModel | SceneDiffCreateLight | SceneDiffUpdateLight | SceneDiffDeleteLight | SceneDiffSetSkybox | SceneDiffSetViewportBackground | SceneDiffSetViewportVignette | SceneDiffGroupObjects | SceneDiffUngroupObjects | SceneDiffDecomposeGlb | SceneDiffCreateAnchor | SceneDiffSetTrajectory | SceneDiffSetPipelineDraft | SceneDiffAddTimeline | SceneDiffRemoveTimeline | SceneDiffAddKeyframe | SceneDiffRemoveKeyframe)[];
   /** Server-resolved After delta for structural proposals. Omitted on ordinary drafts; null on a structural draft that no longer matches the saved graph or files. */
   projection?: SceneDiffProjection | null;
+  /** Omitted for unlinked pins. */
+  proposal_id?: string | null;
   receipt: CommentSceneDiffReceipt | null;
   /**
      * @minimum 0

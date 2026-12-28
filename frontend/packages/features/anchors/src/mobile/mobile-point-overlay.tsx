@@ -66,7 +66,7 @@ export function MobilePointOverlay() {
     idle &&
     (!orbit || playing) &&
     selection?.kind === "comment" &&
-    selection.id === preview?.trajectoryPinId;
+    preview?.trajectoryOwner?.pinIds.includes(selection.id);
   useEffect(() => {
     if (!available && !presentingTrajectory && selection)
       closeMobilePoint(selection);

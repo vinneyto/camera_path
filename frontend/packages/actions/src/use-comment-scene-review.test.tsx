@@ -23,7 +23,13 @@ import { useCommentSceneReview } from "./use-comment-scene-review";
 vi.mock("@camera-path/api/identity/auth-provider", () => ({
   useAuth: () => ({ canEdit: true, userId: editor.user_id }),
 }));
-vi.mock("@camera-path/api/client/generated/client");
+vi.mock("@camera-path/api/client/generated/client", async (original) => ({
+  ...(await original<
+    typeof import("@camera-path/api/client/generated/client")
+  >()),
+  applyCommentSceneDiff: vi.fn(),
+  getCommentSceneDiff: vi.fn(),
+}));
 vi.mock("@camera-path/api/resources/read-scene-review-canonical");
 
 const getProposal = vi.mocked(getCommentSceneDiff);
@@ -75,7 +81,7 @@ function canonical(
   };
 }
 
-function fixture(appearance?: ViewportAppearance) {
+function fixture(shared = false, appearance?: ViewportAppearance) {
   const store = createEditorStore();
   const actions = createEditorActions(store);
   const client = new QueryClient();
@@ -83,19 +89,52 @@ function fixture(appearance?: ViewportAppearance) {
   actions.connectSceneReviewAuthority(pair.projectId, client);
   const objects: SceneObject[] = [];
   const base = { etag: pair.etag, objects };
-  actions.connectSceneReview(pair.projectId, () => base);
+  const replaceViewport = () =>
+    actions.connectSceneReview(pair.projectId, () => base);
+  replaceViewport();
   actions.selectMobilePoint(pin);
   const begin = () => actions.beginSceneReview(pair.projectId, "mobile", pin);
-  actions.provideSceneReview(
-    begin()!,
-    base,
-    objects,
-    pair.revision,
-    undefined,
-    appearance,
-  );
-  const after = store.getState().sceneReview!.after!;
-  actions.recordSceneReviewFrame(after);
+  const peer = { kind: "comment", id: "pin-b" } as const;
+  const publishShared = (revision = pair.revision) =>
+    actions.providePendingScenePreview(
+      base,
+      {
+        scene_revision: 7,
+        protected_object_ids: [],
+        proposals: [
+          {
+            ...draft,
+            revision,
+            operations: [
+              {
+                op: "create_model",
+                object_id: "272dd2d7-160d-4c3b-8edc-c934c2f0e2d0",
+                data: { name: "One replacement", primitive: { type: "cube" } },
+              },
+            ],
+            pin_id: pin.id,
+            pin_ids: [pin.id, peer.id],
+            proposal_id: "shared",
+          },
+        ],
+      },
+      new Map(),
+      actions.getSceneReviewEditor(pair.projectId)!,
+    );
+  if (shared) publishShared();
+  else {
+    actions.provideSceneReview(
+      begin()!,
+      base,
+      objects,
+      pair.revision,
+      undefined,
+      undefined,
+      appearance,
+    );
+    actions.recordSceneReviewFrame(store.getState().sceneReview!.after!);
+  }
+  const after = store.getState().sceneReview?.after;
   function Wrapper({ children }: { children: ReactNode }) {
     return (
       <ResourceScopeProvider projectId={pair.projectId}>
@@ -112,8 +151,22 @@ function fixture(appearance?: ViewportAppearance) {
     begin,
     client,
     actions,
+    publishShared,
+    replaceViewport,
     notice: () => store.getState().sceneReviewNotice?.kind,
-    confirm: () => result.current.confirm(after),
+    confirm: () =>
+      after
+        ? result.current.confirm(after)
+        : result.current.confirm(
+            store.getState().pendingScenePreview!.presentation,
+            store.getState().mobilePointSelection as typeof peer | typeof pin,
+          ),
+    selectPeer: () => actions.selectMobilePoint(peer),
+    selectFirst: () => actions.selectMobilePoint(pin),
+    selected: () => {
+      const current = store.getState().mobilePointSelection;
+      return current?.kind === "comment" ? current.id : undefined;
+    },
     retry: (projectId = pair.projectId) =>
       actions.retrySceneReviewRefresh(projectId),
   };
@@ -127,6 +180,169 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("scene Apply reconciliation proofs", () => {
+  it("reserves one preflight across peers and does not redirect or dispatch a retired selection", async () => {
+    const { selectPeer, selectFirst, confirm, selected } = fixture(true);
+    const check =
+      Promise.withResolvers<ReturnType<typeof ok<CommentSceneDiff>>>();
+    getProposal
+      .mockReturnValueOnce(check.promise)
+      .mockResolvedValue(ok({ ...draft, proposal_id: "shared" }));
+    const first = confirm();
+    expect(getProposal).toHaveBeenCalledOnce();
+    await confirm();
+    expect(getProposal).toHaveBeenCalledOnce();
+    selectPeer();
+    await confirm();
+    expect(getProposal).toHaveBeenCalledOnce();
+    expect(selected()).toBe("pin-b");
+    selectFirst();
+    check.resolve(ok({ ...draft, proposal_id: "shared" }));
+    await first;
+    expect(send).not.toHaveBeenCalled();
+    expect(selected()).toBe("pin-a");
+  });
+
+  it.each([
+    ["proposal revision", "old-first"],
+    ["proposal revision", "successor-first"],
+    ["viewport owner", "old-first"],
+    ["viewport owner", "successor-first"],
+  ])("retires an old preflight on a new %s (%s)", async (change, order) => {
+    const {
+      actions,
+      selectPeer,
+      confirm,
+      publishShared,
+      replaceViewport,
+      notice,
+    } = fixture(true);
+    selectPeer(); // Use the selected peer, not the discovery representative.
+    expect(publishShared(1)).toBe(true);
+    const editorAccess = actions.getSceneReviewEditor(pair.projectId);
+    const previous = { ...draft, revision: 1, proposal_id: "shared" };
+    const revision = change === "proposal revision" ? 2 : 1;
+    const current = { ...previous, revision };
+    const oldGet =
+      Promise.withResolvers<ReturnType<typeof ok<CommentSceneDiff>>>();
+    const newGet =
+      Promise.withResolvers<ReturnType<typeof ok<CommentSceneDiff>>>();
+    getProposal
+      .mockReturnValueOnce(oldGet.promise)
+      .mockReturnValueOnce(newGet.promise)
+      .mockResolvedValue(ok(current));
+    readCanonical.mockRejectedValue(new Error("unavailable"));
+
+    const oldAttempt = confirm();
+    expect(getProposal).toHaveBeenCalledOnce();
+    if (change === "viewport owner") replaceViewport();
+    expect(publishShared(revision)).toBe(true);
+    expect(actions.getSceneReviewEditor(pair.projectId)).toBe(editorAccess);
+
+    const successor = confirm();
+    expect(getProposal.mock.calls.map(([, id]) => id)).toEqual([
+      "pin-b",
+      "pin-b",
+    ]);
+    expect(send).not.toHaveBeenCalled();
+    if (order === "old-first") {
+      oldGet.resolve(ok(previous));
+      await oldAttempt;
+      expect(notice()).toBeUndefined();
+    }
+
+    // In the old-first case this also checks that stale cleanup did not
+    // delete the successor's reservation while its GET is still held.
+    await confirm();
+    expect(getProposal).toHaveBeenCalledTimes(2);
+    expect(send).not.toHaveBeenCalled();
+    newGet.resolve(ok(current));
+    await successor;
+    if (order === "successor-first") {
+      oldGet.resolve(ok(previous));
+      await oldAttempt;
+    }
+
+    expect(send).toHaveBeenCalledExactlyOnceWith(
+      pair.projectId,
+      "pin-b",
+      { proposal_id: "shared", revision },
+      { headers: { "If-Match": pair.etag } },
+    );
+    expect(notice()).toBe("uncertain");
+
+    // Replacing a viewport cannot retire a POST that may have committed.
+    replaceViewport();
+    expect(publishShared(revision)).toBe(true);
+    await confirm();
+    expect(getProposal).toHaveBeenCalledTimes(2);
+    expect(send).toHaveBeenCalledOnce();
+  });
+
+  it("retries a lost selected-peer Apply through an authorized survivor, and verifies stable identity", async () => {
+    const { selectPeer, confirm, selected, notice, retry, client } =
+      fixture(true);
+    const invalidations = vi.spyOn(client, "invalidateQueries");
+    selectPeer();
+    const scene = canonical(9, false);
+    readCanonical.mockResolvedValue(scene);
+    const exactReads: string[] = [];
+    let remainingId = "other";
+    getProposal.mockImplementation(async (_project, pinId) => {
+      exactReads.push(pinId);
+      if (exactReads.length === 1)
+        return ok({ ...draft, proposal_id: "shared" });
+      if (pinId === "pin-b") throw new ApiError("pin removed", 404);
+      return ok({ ...applied, proposal_id: remainingId });
+    });
+    await confirm();
+    expect(send).toHaveBeenCalledExactlyOnceWith(
+      pair.projectId,
+      "pin-b",
+      { proposal_id: "shared", revision: 42 },
+      { headers: { "If-Match": '"7"' } },
+    );
+    expect(notice()).toBe("uncertain");
+    expect(scene.publish).not.toHaveBeenCalled();
+    remainingId = "shared";
+    await retry();
+    expect(exactReads).toEqual(["pin-b", "pin-b", "pin-a", "pin-b", "pin-a"]);
+    expect(notice()).toBe("applied");
+    expect(send).toHaveBeenCalledOnce();
+    expect(scene.publish).toHaveBeenCalledOnce();
+    expect(selected()).toBe("pin-b");
+    const keys = invalidations.mock.calls.map(
+      ([filter]) => filter?.queryKey?.[0],
+    );
+    for (const id of ["pin-a", "pin-b"])
+      expect(keys).toContain(
+        `/api/v1/projects/project/comment-pins/${id}/thread`,
+      );
+  });
+
+  it("does not infer a survivor or receipt when an older API does not recognize its pin", async () => {
+    const { confirm, retry, notice } = fixture();
+    const scene = canonical(9, false);
+    readCanonical.mockResolvedValue(scene);
+    getProposal
+      .mockResolvedValueOnce(ok(draft))
+      .mockRejectedValue(new ApiError("unknown", 404));
+    await confirm();
+    await retry();
+    expect(send).toHaveBeenCalledExactlyOnceWith(
+      pair.projectId,
+      pin.id,
+      { revision: 42 },
+      { headers: { "If-Match": '"7"' } },
+    );
+    expect(getProposal.mock.calls.map(([, id]) => id)).toEqual([
+      pin.id,
+      pin.id,
+      pin.id,
+    ]);
+    expect(scene.publish).not.toHaveBeenCalled();
+    expect(notice()).toBe("uncertain");
+  });
+
   it("does not certify an exact Apply receipt until the reviewed appearance matches", async () => {
     const appearance = {
       background: { light: "#d8c8b7" },
@@ -146,7 +362,7 @@ describe("scene Apply reconciliation proofs", () => {
         }),
       )
       .mockResolvedValue(ok(applied));
-    const { confirm, retry, notice } = fixture(appearance);
+    const { confirm, retry, notice } = fixture(false, appearance);
     await confirm();
     expect(notice()).toBe("uncertain");
     expect(old.publish).not.toHaveBeenCalled();

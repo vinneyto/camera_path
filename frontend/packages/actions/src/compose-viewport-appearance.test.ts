@@ -6,7 +6,15 @@ function proposal(
   pin_id: string,
   ...operations: CommentSceneProposal["operations"]
 ): CommentSceneProposal {
-  return { pin_id, operations, receipt: null, revision: 1, state: "draft" };
+  return {
+    pin_id,
+    pin_ids: [pin_id],
+    proposal_id: pin_id,
+    operations,
+    receipt: null,
+    revision: 1,
+    state: "draft",
+  };
 }
 
 describe("project viewport appearance previews", () => {

@@ -47,6 +47,7 @@ from camera_path.services.comment_files import (
 from camera_path.services.comment_pins import (
     CommentPin,
     CommentPinCreate,
+    CommentPreviewHit,
     CommentSceneObjectId,
     CommentText,
     append_reply,
@@ -104,6 +105,17 @@ class CommentThreadMessageCreate(BaseModel):
 class CommentThreadCreate(CommentThreadMessageCreate):
     position: tuple[FiniteFloat, FiniteFloat, FiniteFloat]
     scene_object_id: CommentSceneObjectId = None
+    preview_hit: CommentPreviewHit | None = Field(
+        default=None,
+        description="Exact shared draft shown at the After hit. The world position is stored "
+        "as given; the server derives any original scene object association.",
+    )
+
+    @model_validator(mode="after")
+    def check_preview_hit(self):
+        if self.preview_hit is not None and self.scene_object_id is not None:
+            raise ValueError("An After hit must not supply a scene object ID")
+        return self
 
 
 class CommentThreadMessage(BaseModel):
@@ -340,7 +352,7 @@ class CommentThreads:
             mode="json", exclude={"annotation", "attachments", "file_attachments"}
         )
         # Omitted and explicit null both use the digest from before these optional fields.
-        for optional in ("scene_object_id", "scene_view", "linked_project_id"):
+        for optional in ("scene_object_id", "scene_view", "linked_project_id", "preview_hit"):
             if fields.get(optional) is None:
                 fields.pop(optional, None)
         annotation = data.screenshot
@@ -483,6 +495,7 @@ class CommentThreads:
                         text=data.text, position=data.position, scene_object_id=data.scene_object_id
                     ),
                     author_id=actor.user_id,
+                    preview_hit=data.preview_hit,
                 )
                 if isinstance(actor, ApprovedLocalAgent):
                     message.author_kind = "local_agent"

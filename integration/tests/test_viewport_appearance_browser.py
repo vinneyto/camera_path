@@ -50,7 +50,9 @@ def test_viewport_appearance_mounted_renderers(editor):
         background = name != "vignette"
         vignette = name in {"vignette", "both"}
         operations = ([SET_BACKGROUND] if background else []) + ([SET_VIGNETTE] if vignette else [])
-        editor.request("PUT", project.path + suffix, json={"revision": 0, "operations": operations})
+        draft = editor.request(
+            "PUT", project.path + suffix, json={"revision": 0, "operations": operations}
+        ).json()
         cases.append(
             (
                 project,
@@ -61,6 +63,8 @@ def test_viewport_appearance_mounted_renderers(editor):
                     "project": project.id,
                     "model": model["id"],
                     "pin": pin["id"],
+                    "proposalId": draft["proposal_id"],
+                    "proposalRevision": draft["revision"],
                     "title": title,
                     "background": background,
                     "vignette": vignette,
@@ -123,22 +127,40 @@ def test_viewport_appearance_conflict_and_lease_mounted_webgl(editor):
     for i, x in enumerate((-0.65, 0.65), start=1):
         title = f"Appearance conflict thread {i}"
         pin = project.mutate("POST", CREATE, 201, json=note(title, position=[x, 0.6, 0])).json()
-        pins.append((pin["pin"]["id"], title))
-    (first, title), (second, blocked_title) = sorted(pins)
+        pin_id = pin["pin"]["id"]
+        seeded = editor.request(
+            "PUT",
+            project.path + pin_thread(pin_id) + "/scene-diff",
+            json={"revision": 0, "operations": [SET_BACKGROUND]},
+        ).json()
+        pins.append((seeded["proposal_id"], pin_id, title, seeded["revision"]))
+    # Composed precedence belongs to the standalone proposal, not to whichever
+    # peer happens to be the discovery representative.
+    (first_id, first, title, first_rev), (second_id, second, blocked_title, second_rev) = sorted(
+        pins
+    )
     allowed_path = pin_thread(first) + "/scene-diff"
     blocked_path = pin_thread(second) + "/scene-diff"
     blocked_ops = [
         {"op": "update_model", "object_id": model["id"], "changes": {"name": "Do not save"}},
         {"op": "set_viewport_background", "changes": {"light": "#0000ff"}},
     ]
-    for suffix, operations in (
-        (allowed_path, [{"op": "set_viewport_background", "changes": {"light": "#ff0000"}}]),
-        (blocked_path, blocked_ops),
+    drafts = {}
+    for suffix, identity, revision, operations in (
+        (
+            allowed_path,
+            first_id,
+            first_rev,
+            [{"op": "set_viewport_background", "changes": {"light": "#ff0000"}}],
+        ),
+        (blocked_path, second_id, second_rev, blocked_ops),
     ):
         response = editor.request(
-            "PUT", project.path + suffix, json={"revision": 0, "operations": operations}
+            "PUT", project.path + suffix, json={"revision": revision, "operations": operations}
         )
         assert response.status_code == 200, response.text
+        drafts[suffix] = response.json()
+        assert drafts[suffix]["proposal_id"] == identity
 
     etag = project.get().headers["etag"]
     config = {
@@ -152,6 +174,8 @@ def test_viewport_appearance_conflict_and_lease_mounted_webgl(editor):
             "meshPoint": [13 / 3, 5, 5],
             "file": asset["primary_file_id"],
             "pin": first,
+            "proposalId": drafts[allowed_path]["proposal_id"],
+            "proposalRevision": drafts[allowed_path]["revision"],
             "title": title,
             "blockedTitle": blocked_title,
             "background": True,
@@ -184,7 +208,7 @@ def test_viewport_appearance_conflict_and_lease_mounted_webgl(editor):
     assert exact["state"] == "applied" and not exact["operations"]
     assert exact["receipt"]["applied_scene_revision"] == metadata["revision"]
     blocked = project.get(blocked_path).json()
-    assert blocked == {"state": "draft", "revision": 1, "receipt": None, "operations": blocked_ops}
+    assert blocked == drafts[blocked_path]
     assert [{**obj, "download_url": None} for obj in project.get("/scene-objects").json()] == [
         {**model, "download_url": None}
     ]

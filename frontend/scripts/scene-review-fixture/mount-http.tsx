@@ -9,6 +9,7 @@ import {
   Texture,
   Vector2,
   Vector3,
+  WebGLRenderer,
   type Object3D,
 } from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
@@ -22,6 +23,7 @@ import {
   orvalFetch,
 } from "@camera-path/api/client/orval-fetch";
 import { useDisplayedTrajectory } from "@camera-path/api/resources";
+import { useProjectUpdates } from "@camera-path/api/project/use-project-updates";
 import { useEditorActions } from "@camera-path/actions";
 import { AuthProvider } from "@camera-path/api/identity/auth-provider";
 import { editorSessionQueryKey } from "@camera-path/api/identity/editor-session-query-key";
@@ -34,6 +36,7 @@ import {
   listSceneObjects,
   type getLidarTimelineResponse,
   type listAnchorsResponse,
+  type listSceneObjectsResponse,
 } from "@camera-path/api/client/generated/client";
 import { slots as anchors } from "@camera-path/feature-anchors";
 import { slots as playback } from "@camera-path/feature-playback";
@@ -59,7 +62,7 @@ import { useSceneServices } from "@camera-path/scene-runtime/viewport/scene-serv
 import { useTrajectoryPose } from "@camera-path/scene-runtime/viewport/trajectory-pose-provider";
 import { useViewportServices } from "@camera-path/scene-runtime/viewport/viewport-provider";
 import { Slot, SlotProvider } from "@camera-path/slots";
-import { useProjectId } from "@camera-path/store";
+import { readDesktopCommentSelection, useProjectId } from "@camera-path/store";
 import { useEditorStoreApi } from "@camera-path/store/store-provider";
 import { createUserSettingsStore } from "@camera-path/store/user-settings-store";
 import { UserSettingsStoreProvider } from "@camera-path/store/user-settings-store-provider";
@@ -78,6 +81,7 @@ const traceHandoff = params.has("handoff") || modelCache;
 const traceStructural = params.has("structural") || modelCache;
 const trajectoryReview = params.has("trajectory");
 const screenshotReview = params.has("screenshot");
+const screenshotPerf = params.has("screenshotPerf");
 const timelineReview = params.has("timelines");
 const submissionProbe = params.has("submission");
 const lidarSuccessor = params.has("lidarSuccessor");
@@ -115,6 +119,7 @@ const reviewFrames: { frameKind?: string }[] = [];
 // Monotonic for this fixture page even if the frame probe effect restarts.
 let acknowledgedAfter = false;
 const placement = params.has("placement");
+const shared = params.has("shared");
 const anchorReview = params.has("anchorReview");
 const appearanceLease = params.has("appearanceLease");
 const appearanceMeshPoint = new Vector3(
@@ -177,6 +182,7 @@ function FrameProbe() {
     capturePresentation,
     renderObjects,
   } = useSceneServices();
+  const sharedPresentation = shared ? reviewAfter : null;
   const placementParent = surfaceBackend.container ?? scene;
   useLayoutEffect(() => {
     if (!modelCache) return;
@@ -258,7 +264,7 @@ function FrameProbe() {
     });
   });
   useLayoutEffect(() => {
-    if (!placement && !trajectoryReview && !screenshotReview) return;
+    if (!placement && !trajectoryReview && !shared && !screenshotReview) return;
     Object.assign(window, {
       startPlacementTrace: () => (trace.current = []),
       stopPlacementTrace: () => {
@@ -383,6 +389,81 @@ function FrameProbe() {
     });
   }, [activeProject, afterRender, camera, frameCapture, gl, store]);
   useLayoutEffect(() => {
+    if (!screenshotPerf || !(gl instanceof WebGLRenderer)) return;
+    const measureScreenshotFrames = () => {
+      const context = gl.getContext();
+      const debug = context.getExtension("WEBGL_debug_renderer_info");
+      const renderer =
+        debug && context.getParameter(debug.UNMASKED_RENDERER_WEBGL);
+      if (typeof renderer !== "string" || !renderer.includes("SwiftShader"))
+        throw new Error(`Not running on SwiftShader: ${renderer}`);
+      const owner = orbitCamera.current;
+      if (!owner) throw new Error("Orbit camera not mounted");
+      const pose = owner.get();
+      const authorize = () => orbitCamera.takeOwnership();
+      const pixel = new Uint8Array(4);
+      const readBack = () => {
+        if (gl.getRenderTarget() !== null)
+          throw new Error("Expected the default WebGL framebuffer");
+        // Chromium implements WebGL finish() as flush(). Unlike that call,
+        // a synchronous readPixels must wait for the submitted canvas draw.
+        context.readPixels(
+          context.drawingBufferWidth >> 1,
+          context.drawingBufferHeight >> 1,
+          1,
+          1,
+          context.RGBA,
+          context.UNSIGNED_BYTE,
+          pixel,
+        );
+      };
+      const draw = (dx: number) => {
+        const last = gl.info.render.frame;
+        const oldX = camera.position.x;
+        const [x, y, z] = pose.position;
+        owner.set({ ...pose, position: [x + dx, y, z] }, authorize);
+        readBack(); // Drain earlier commands before the timed draw.
+        const start = performance.now();
+        get().advance(performance.now(), false);
+        context.finish();
+        readBack();
+        const ms = performance.now() - start;
+        if (
+          gl.info.render.frame <= last ||
+          !gl.info.render.calls ||
+          camera.position.x === oldX ||
+          context.getError() !== context.NO_ERROR
+        )
+          throw new Error(
+            "No verified camera-changing WebGL draw and readback",
+          );
+        return ms;
+      };
+      try {
+        for (const x of [0.08, -0.08, 0.08]) draw(x);
+        const warmMs = Array.from({ length: 9 }, (_, i) =>
+          draw(i % 2 ? 0.08 : -0.08),
+        );
+        return {
+          renderer,
+          drawingBuffer: [
+            context.drawingBufferWidth,
+            context.drawingBufferHeight,
+          ],
+          dpr: gl.getPixelRatio(),
+          deviceDpr: window.devicePixelRatio,
+          method:
+            "actual R3F draw through synchronous 1-pixel default-framebuffer readback",
+          warmMs,
+        };
+      } finally {
+        owner.set(pose, authorize);
+        get().invalidate();
+      }
+    };
+    Object.assign(window, { measureScreenshotFrames });
+  }, [camera, get, gl, orbitCamera]);
+  useLayoutEffect(() => {
     acknowledgedAfter ||= !!store.getState().pendingScenePreview?.rendered;
     const unsubscribe = store.subscribe((state) => {
       acknowledgedAfter ||= !!state.pendingScenePreview?.rendered;
@@ -479,6 +560,14 @@ function FrameProbe() {
             gaussianOwner,
           });
         });
+      const canonicalScene = shared
+        ? client.getQueryData<listSceneObjectsResponse>(
+            getListSceneObjectsQueryKey(activeProject),
+          )
+        : undefined;
+      const selectedComment = shared
+        ? readDesktopCommentSelection(store.getState())
+        : null;
       return {
         project: activeProject,
         x,
@@ -533,6 +622,25 @@ function FrameProbe() {
         ),
         acknowledgedAfter,
         revision: getProjectRevision(activeProject),
+        ...(shared && {
+          selected: selectedComment,
+          proposalRevision:
+            selectedComment?.kind === "comment"
+              ? store
+                  .getState()
+                  .pendingScenePreview?.status.get(selectedComment.id)?.revision
+              : undefined,
+          canonicalRevision: canonicalScene?.headers.get("ETag"),
+          files: (
+            sharedPresentation?.objects ??
+            (canonicalScene?.status === 200 ? canonicalScene.data : [])
+          )
+            .filter(({ id }) => id === model)
+            .map(({ library_asset_file_id, library_asset_id }) => [
+              library_asset_id,
+              library_asset_file_id,
+            ]),
+        }),
       };
     };
     Object.assign(window, {
@@ -649,6 +757,7 @@ function FrameProbe() {
     pose,
     drawnTrajectory,
     committedSuccessor,
+    sharedPresentation,
     get,
     gl,
     pipeline,
@@ -661,6 +770,7 @@ function FrameProbe() {
 
 const settings = createUserSettingsStore();
 function ReviewScene() {
+  useProjectUpdates(useProjectId(), shared);
   const { elementRef, height } = useElementHeight(true);
   const bottomOverlayHeight = height ? height + 12 : 0;
   return (

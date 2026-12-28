@@ -403,7 +403,10 @@ export async function verifyViewportAppearance({
           path: applyPath,
           method: "POST",
           etag: item.etag,
-          body: { revision: 1 },
+          body: {
+            revision: item.proposalRevision,
+            proposal_id: item.proposalId,
+          },
         },
       ]);
       writeAllowed = false;

@@ -85,6 +85,8 @@ it("wires an atomic projection through scoped discovery and the exact reviewed p
     proposals: [
       {
         pin_id: "pin",
+        proposal_id: "pin",
+        pin_ids: ["pin"],
         revision: 1,
         state: "draft",
         receipt: null,
@@ -108,6 +110,8 @@ it("wires an atomic projection through scoped discovery and the exact reviewed p
       },
       {
         pin_id: "sibling",
+        proposal_id: "sibling",
+        pin_ids: ["sibling"],
         revision: 1,
         state: "draft",
         receipt: null,
@@ -324,6 +328,8 @@ function setup(publicPreview = false, panorama = false, sibling = false) {
       proposals: [
         {
           pin_id: "pin",
+          proposal_id: "pin",
+          pin_ids: ["pin"],
           revision,
           state: "draft",
           receipt: null,
@@ -350,6 +356,8 @@ function setup(publicPreview = false, panorama = false, sibling = false) {
           ? [
               {
                 pin_id: "sibling",
+                proposal_id: "sibling",
+                pin_ids: ["sibling"],
                 revision: 1,
                 state: "draft" as const,
                 receipt: null,
@@ -498,6 +506,8 @@ function routeProposal(revision = 1, z = 4): CommentSceneProposal {
   }
   return {
     pin_id: "route",
+    proposal_id: "route",
+    pin_ids: ["route"],
     revision,
     state: "draft",
     receipt: null,
@@ -533,7 +543,7 @@ it.each(["unchanged Before", "changed After", "deleted", "incompatible"])(
     });
     try {
       await vi.waitFor(() =>
-        expect(h.preview()?.trajectoryPinId).toBe("route"),
+        expect(h.preview()?.trajectoryOwner?.pinIds).toEqual(["route"]),
       );
       const before = change === "unchanged Before";
       if (before) h.actions.setPendingScenePreviewSide(selection, "before");
@@ -665,6 +675,8 @@ it.each([false, true])(
           proposals: sample.data.proposals.map((p) => ({
             ...p,
             pin_id: "old",
+            pin_ids: ["old"],
+            proposal_id: "old",
           })),
         },
       });
@@ -676,6 +688,84 @@ it.each([false, true])(
     }
   },
 );
+
+it("retires the removed representative's public lease and follows the exact survivor URL", async () => {
+  const fetcher = vi.fn(
+    async (_url: string, _options: RequestInit) =>
+      new Response(new Uint8Array([1, 2, 3])),
+  );
+  vi.stubGlobal("fetch", fetcher);
+  const h = setup(true);
+  const response = h.publicDiscovery.getMockImplementation()!;
+  const oldUrl =
+    "/api/v1/projects/project/public-comment-scene-diffs/earlier/1/files/asset/file";
+  const newUrl =
+    "/api/v1/projects/project/public-comment-scene-diffs/pin/1/files/asset/file?scoped=survivor";
+  let removed = false;
+  h.publicDiscovery.mockImplementation(async (...args) => {
+    const result = await response(...args);
+    if (result.status !== 200) throw new Error("Expected fixture discovery");
+    return {
+      ...result,
+      data: {
+        ...result.data,
+        proposals: result.data.proposals.map((p) => ({
+          ...p,
+          proposal_id: "shared",
+          pin_id: removed ? "pin" : "earlier",
+          pin_ids: removed ? ["pin"] : ["earlier", "pin"],
+        })),
+        preview_assets: result.data.preview_assets.map((file) => ({
+          ...file,
+          download_url: removed ? newUrl : oldUrl,
+        })),
+      },
+    };
+  });
+  try {
+    await vi.waitFor(() =>
+      expect(h.proposalPins()).toEqual(["earlier", "pin"]),
+    );
+    await vi.waitFor(() =>
+      expect(
+        h.preview()?.presentation.objects.find(({ id }) => id === objectId)
+          ?.download_url,
+      ).toBe(oldUrl),
+    );
+    const stamp = h.preview().presentation;
+    const signal = new AbortController().signal;
+    const oldLease = h.actions.publicSceneAssetAuthorization(stamp, oldUrl)!;
+    const initial = h.actions.readPendingSceneAsset(stamp, oldUrl, signal)!;
+    expect(await initial.promise.then((blob) => blob.size)).toBe(3);
+    initial.ready();
+    h.actions.setPendingScenePreviewSide(h.selection, "before");
+    removed = true;
+    await h.invalidate();
+    await vi.waitFor(() => expect(h.proposalPins()).toEqual(["pin"]));
+    await vi.waitFor(() => expect(h.preview()?.before).toBe(h.selection));
+    expect(oldLease.aborted).toBe(true);
+    await expect(
+      h.actions.readPendingSceneAsset(stamp, oldUrl, signal)!.promise,
+    ).rejects.toThrow();
+    h.actions.setPendingScenePreviewSide(h.selection, "after");
+    const active = h.preview().presentation;
+    expect(active.objects.filter(({ id }) => id === objectId)).toHaveLength(1);
+    expect(active.objects.find(({ id }) => id === objectId)?.download_url).toBe(
+      newUrl,
+    );
+    expect(
+      await h.actions
+        .readPendingSceneAsset(active, newUrl, signal)!
+        .promise.then((blob) => blob.size),
+    ).toBe(3);
+    expect(fetcher.mock.calls.map(([url]) => url)).toEqual([oldUrl, newUrl]);
+    expect(
+      fetcher.mock.calls.every(([, options]) => options.credentials === "omit"),
+    ).toBe(true);
+  } finally {
+    h.stop();
+  }
+});
 
 it("updates public proposal presence from the post-panorama confirmation before the next refresh", async () => {
   const body = Promise.withResolvers<Response>();
@@ -700,6 +790,8 @@ it("updates public proposal presence from the post-panorama confirmation before 
           proposals: latest.data.proposals.map((p) => ({
             ...p,
             pin_id: "late",
+            pin_ids: ["late"],
+            proposal_id: "late",
           })),
         },
       })

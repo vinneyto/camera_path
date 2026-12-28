@@ -14,7 +14,7 @@ import type { SceneObject } from "@camera-path/types/api";
 import type { ThreeElements } from "@react-three/fiber";
 import { CloudLoadingRing } from "./cloud-loading-ring";
 import { transformSceneObjectBounds } from "./transform-scene-object-bounds";
-import { sceneModelSourceKey } from "./scene-model-source-key";
+import { sceneModelSourceKey } from "@camera-path/types/scene-model-source-key";
 
 export interface CloudSceneObjectProps extends Omit<
   SceneSurfaceProps,

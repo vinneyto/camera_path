@@ -229,10 +229,11 @@ def test_pending_scene_diff_discovery_is_scoped_read_only_and_excludes_receipts(
         {"op": "delete_model", "object_id": archived_model},
     )
 
-    expect = sorted(
-        ({"pin_id": path.split("/")[2], **p.get(path).json()} for path in own),
-        key=lambda proposal: proposal["pin_id"],
-    )
+    expect = []
+    for path in own:
+        pin = path.split("/")[2]
+        expect.append({"pin_id": pin, "pin_ids": [pin], **p.get(path).json()})
+    expect.sort(key=lambda proposal: proposal["pin_id"])
     before_scene = p.get("/scene-objects")
     before = p.get(pending)
     assert before.headers["cache-control"] == "private, no-store"
@@ -422,7 +423,7 @@ def test_scene_diff_rejects_bad_inputs_pin_links_missing_asset_and_aborted_recei
 
     final = replace(editor, p, diff, first, revision=2).json()
     with closing(sqlite3.connect(editor.directory / "db.sqlite3")) as db, db:
-        db.execute("""CREATE TRIGGER fail_diff_receipt BEFORE UPDATE ON comment_scene_diffs
+        db.execute("""CREATE TRIGGER fail_diff_receipt BEFORE UPDATE ON scene_proposals
                       WHEN NEW.applied_scene_revision IS NOT NULL
                       BEGIN SELECT RAISE(ABORT, 'fixture receipt failure'); END""")
     p.mutate("POST", diff + "/apply", 500, json={"revision": 3})

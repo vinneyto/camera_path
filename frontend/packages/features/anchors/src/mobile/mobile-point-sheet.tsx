@@ -112,7 +112,7 @@ export function MobilePointSheet({
     canCompare &&
       !comparisonDisabled &&
       !!pinId &&
-      pinId === trajectoryPreview?.trajectoryPinId &&
+      !!trajectoryPreview?.trajectoryOwner?.pinIds.includes(pinId) &&
       !!trajectoryPreview.presentation.trajectory?.position_segments.length,
   );
   const model = models.data?.data.find((item) => item.id === surface?.modelId);

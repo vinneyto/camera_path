@@ -487,7 +487,7 @@ export async function verifyTimelineReview({ browser, origin, token, config }) {
           method: "POST",
           path: applyPath,
           etag,
-          body: { revision: 1 },
+          body: { revision: 1, proposal_id: config.proposalId },
           status: 200,
         },
       ]);

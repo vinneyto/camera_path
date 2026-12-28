@@ -27,6 +27,7 @@ export function PrimitiveSceneObject({
   onReady,
   onError,
   raycastable,
+  commentOnly,
   onSurfacePointerDown,
   onSurfacePointerMove,
   onSurfacePointerUp,
@@ -68,6 +69,7 @@ export function PrimitiveSceneObject({
           onReady={({ bounds }) => setBounds(bounds)}
           onError={onError}
           raycastable={raycastable}
+          commentOnly={commentOnly}
           onSurfacePointerDown={onSurfacePointerDown}
           onSurfacePointerMove={onSurfacePointerMove}
           onSurfacePointerUp={onSurfacePointerUp}

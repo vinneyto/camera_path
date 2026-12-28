@@ -22,6 +22,7 @@ const {
   capture,
   etag,
   revision,
+  proposalId,
   backgrounds,
 } = JSON.parse(process.env.CP_SCREENSHOT_CONFIG);
 assert.equal(new URL(backend).hostname, "127.0.0.1");
@@ -61,6 +62,8 @@ const pending = new Set();
 const attachments = [];
 const errors = [];
 const traces = [];
+const diagnostics = [];
+const screenshotMs = [];
 const held = Promise.withResolvers();
 const assetRead = Promise.withResolvers();
 const applyPath = `${thread}/scene-diff/apply`;
@@ -111,7 +114,10 @@ try {
         }
         allowApply = false;
         assert.equal(request.headers()["if-match"], etag);
-        assert.deepEqual(request.postDataJSON(), { revision });
+        assert.deepEqual(request.postDataJSON(), {
+          revision,
+          proposal_id: proposalId,
+        });
       } else if (
         !allowPost ||
         capture ||
@@ -221,17 +227,21 @@ try {
       .map((channel) => Number.parseInt(channel, 16));
     assert.deepEqual(samples[2], [...rgb, 255], `${label}: background`);
   };
-  const png = (label) =>
-    capture &&
-    page.screenshot({
+  const png = async (label) => {
+    if (!capture) return;
+    const start = performance.now();
+    await page.screenshot({
       path: join(capture, `${layout}-${label}.png`),
       animations: "disabled",
     });
+    screenshotMs.push({ label, ms: performance.now() - start });
+  };
   const params = new URLSearchParams({
     project,
     model,
     mesh: added,
     screenshot: "1",
+    ...(capture && { screenshotPerf: "1" }),
     ...(lane === "apply" && { handoff: "1" }),
   });
   await page.goto(
@@ -366,6 +376,18 @@ try {
       if (side === "Before") await interact(button(side));
       await pressed(side);
       await expectX(side === "Before" ? -1.25 : 1.25);
+      if (capture) {
+        // Keep a diagnostic failure separate from screenshot correctness.
+        const probe = await page.evaluate(() => {
+          try {
+            return window.measureScreenshotFrames();
+          } catch (error) {
+            return { error: String(error) };
+          }
+        });
+        diagnostics.push({ side, ...probe });
+        await frame();
+      }
       await png(`${side.toLowerCase()}-live`);
       const text = `Synthetic ${side} screenshot`;
       await field.fill(text);
@@ -455,7 +477,10 @@ try {
             .update(Buffer.from(png, "base64"))
             .digest("hex"),
         });
-        await page.getByText(text, { exact: true }).waitFor();
+        await page
+          .getByLabel("Comment history")
+          .getByText(text, { exact: true })
+          .waitFor();
         await canvas.waitFor({ state: "detached" });
         await page.waitForFunction((previous) => {
           const { scene, preview } = window.screenshotComparisonRevision();
@@ -673,6 +698,7 @@ try {
       writes,
       attachments,
       handoffEvidence,
+      ...(capture && { diagnostics, screenshotMs }),
     }),
   );
 } finally {

@@ -14,6 +14,7 @@
   "createChatAttachmentUpload": {"method": "POST", "path": "projects/{project_id}/chat/attachments", "summary": "Create Attachment", "path_parameters": ["project_id"], "body": true},
   "createChatMessage": {"method": "POST", "path": "projects/{project_id}/chat/messages", "summary": "Send a chat message", "path_parameters": ["project_id"], "revision": true, "body": true},
   "createCommentPin": {"method": "POST", "path": "projects/{project_id}/comment-pins", "summary": "Create a comment pin", "path_parameters": ["project_id"], "revision": true, "body": true},
+  "createCommentSceneProposal": {"method": "POST", "path": "projects/{project_id}/comment-scene-diffs", "summary": "Create one scene proposal for existing comment pins", "auth": "self-issued-local-client", "path_parameters": ["project_id"], "body": true},
   "createCommentThread": {"method": "POST", "path": "projects/{project_id}/comment-pins/thread", "summary": "Create a pin with its first thread message", "auth": "self-issued-local-client", "path_parameters": ["project_id"], "revision": true, "body": true},
   "createDepthOfFieldKeyframe": {"method": "POST", "path": "projects/{project_id}/camera/depth-of-field/keyframes", "summary": "Create a depth-of-field keyframe", "path_parameters": ["project_id"], "revision": true, "body": true},
   "createDepthOfFieldTimeline": {"method": "POST", "path": "projects/{project_id}/camera/depth-of-field", "summary": "Create the default depth-of-field timeline", "path_parameters": ["project_id"], "revision": true},

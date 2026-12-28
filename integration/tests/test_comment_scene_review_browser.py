@@ -299,6 +299,7 @@ def test_scene_review_browser_http(editor, layout, side, capture):
                 "untouched": untouched,
                 "etag": tag,
                 "revision": draft["revision"],
+                "proposalId": draft["proposal_id"],
                 "layout": layout,
                 "side": side,
             }

@@ -90,6 +90,8 @@ const discovery: PendingCommentSceneDiffs = {
     {
       state: "draft",
       pin_id: "pin",
+      pin_ids: ["pin"],
+      proposal_id: "proposal",
       revision: 1,
       receipt: null,
       operations: [

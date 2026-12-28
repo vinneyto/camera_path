@@ -14,6 +14,8 @@ import type { ScenePreviewAccess } from "./scene-preview-types";
 export type ReviewedScenePair = Readonly<{
   projectId: string;
   pinId: string;
+  proposalId?: string;
+  pinIds?: readonly string[];
   etag: string;
   revision: number;
   structural?: true;
