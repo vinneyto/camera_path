@@ -1,9 +1,6 @@
 "use client";
 import { useDisplayedTrajectory } from "@camera-path/api/resources";
-import {
-  createPlaybackTable,
-  timeAtPathPosition,
-} from "@camera-path/trajectory-math";
+import { getProjectClock } from "@camera-path/trajectory-math";
 import { useEditorActions } from "./actions-provider";
 import { useSceneWriteGuard } from "./use-scene-write-guard";
 export function useSeekPlayback() {
@@ -12,11 +9,9 @@ export function useSeekPlayback() {
   const allowed = useSceneWriteGuard();
   return (position: number) => {
     if (!allowed()) return;
-    const pathPosition = Math.max(0, Math.min(1, position));
-    const table = trajectory ? createPlaybackTable(trajectory) : [];
-    actions.setPlaybackFrame({
-      pathPosition,
-      elapsed: timeAtPathPosition(table, pathPosition),
-    });
+    const clock = getProjectClock(trajectory ?? null);
+    actions.setPlaybackFrame(
+      clock.frameAt(clock.secondsAtLegacyProgress(position)),
+    );
   };
 }

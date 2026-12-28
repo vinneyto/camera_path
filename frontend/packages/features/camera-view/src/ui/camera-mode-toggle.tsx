@@ -42,7 +42,7 @@ export function CameraModeToggle({
       title={
         trajectoryAvailable
           ? label
-          : "Create a trajectory to enable camera view"
+          : "Add a trajectory or a seconds orientation key to enable camera view"
       }
       variant={trajectoryMode ? "default" : "outline"}
     >

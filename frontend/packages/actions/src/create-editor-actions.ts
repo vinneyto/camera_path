@@ -19,6 +19,7 @@ import { appendChatReference } from "./append-chat-reference";
 import { createCaptureGroupCommentPlacement } from "./capture-group-comment-placement";
 import { createSceneReviewActions } from "./create-scene-review-actions";
 import { readPreviewTrajectory } from "@camera-path/store/read-preview-trajectory";
+import { hasProjectCameraView } from "@camera-path/trajectory-math";
 import { trajectoryObjectId } from "@camera-path/types/trajectory-object-id";
 /** Stable, ordinary Zustand actions, owned by the same project lifetime as the store. */
 export function createEditorActions(store: EditorStoreApi) {
@@ -424,7 +425,7 @@ export function createEditorActions(store: EditorStoreApi) {
         if (state.sceneReview) return state;
         if (cameraMode === "orbit") return { camera: { cameraMode } };
         const preview = readPreviewTrajectory(state);
-        if (preview && !preview.position_segments.length) return state;
+        if (preview && !hasProjectCameraView(preview)) return state;
         const selection = enteringTrajectorySelection(state);
         return {
           ...selection,
@@ -685,13 +686,27 @@ export function createEditorActions(store: EditorStoreApi) {
       store.setState((state) => ({
         playback: { ...state.playback, pathPosition, elapsed },
       })),
+    advancePlayback: (
+      delta: number,
+      duration: number,
+      frameAt: (seconds: number) => { pathPosition: number; elapsed: number },
+    ) => {
+      store.setState((state) => {
+        if (!state.playback.playing) return state;
+        const { elapsed, pathPosition } = frameAt(
+          state.playback.elapsed + delta,
+        );
+        return {
+          playback: { elapsed, pathPosition, playing: elapsed < duration },
+        };
+      });
+      return store.getState().playback.playing;
+    },
     setPlaying: (playing: boolean) =>
       store.setState((state) => {
         if (state.sceneReview) return state;
         const playback = { ...state.playback, playing };
         if (!playing) return { playback };
-        const preview = readPreviewTrajectory(state);
-        if (preview && !preview.position_segments.length) return state;
         return {
           ...enteringTrajectorySelection(state),
           playback,

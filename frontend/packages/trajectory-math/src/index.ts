@@ -1,4 +1,11 @@
 export { createPlaybackTable } from "@camera-path/trajectory-math/lib/create-playback-table";
+export { composeTimelinePresentation } from "./lib/compose-timeline-presentation";
+export { createProjectTimeline } from "./lib/create-project-timeline";
+export { createTimelineFrameRuntime } from "./lib/create-timeline-frame-runtime";
+export type { TimelinePresentationEvaluators } from "./lib/create-timeline-frame-runtime";
+export { getProjectClock } from "./lib/get-project-clock";
+export { hasProjectCameraView } from "./lib/has-project-camera-view";
+export { sampleSecondsTrack } from "./lib/sample-seconds-track";
 export { evaluateAim } from "@camera-path/trajectory-math/lib/evaluate-aim";
 export { evaluateCameraOrientation } from "@camera-path/trajectory-math/lib/evaluate-camera-orientation";
 export { evaluateDepthOfFieldKeyframe } from "@camera-path/trajectory-math/lib/evaluate-depth-of-field-keyframe";

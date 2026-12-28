@@ -347,7 +347,12 @@ export async function verifyTimelineReview({ browser, origin, token, config }) {
     await page.mouse.click(hit.x, hit.y);
   }
   async function verifyScrub(side) {
-    await scrub.fill("0.75");
+    // Chromium canonicalizes high precision range strings; Playwright fill
+    // requires an exact string round trip to the input's value.
+    const time = await page.evaluate(() =>
+      window.secondsAtReviewRouteProgress(0.75),
+    );
+    await scrub.fill(String(Number(time.toFixed(9))));
     const direction = side === "before" ? [-1, 0, 0] : [0, 0, -1];
     await page.waitForFunction((direction) => {
       const f = window.readReviewFrame?.();

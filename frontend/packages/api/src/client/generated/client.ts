@@ -122,6 +122,8 @@ import type {
   ProjectCoverUpdate,
   ProjectCreate,
   ProjectMetadata,
+  ProjectTimelineCapability,
+  ProjectTimelinePatch,
   ProjectUpdate,
   PublicCommentThread,
   PublicPendingScenePreviews,
@@ -2235,6 +2237,120 @@ export const useVerifyEditorCode = <TError = HTTPValidationError,
       > => {
       return useMutation(getVerifyEditorCodeMutationOptions(options), queryClient);
     }
+
+export type getProjectTimelineCapabilityResponse200 = {
+  data: ProjectTimelineCapability
+  status: 200
+}
+
+export type getProjectTimelineCapabilityResponseSuccess = (getProjectTimelineCapabilityResponse200) & {
+  headers: Headers;
+};
+;
+
+export type getProjectTimelineCapabilityResponse = (getProjectTimelineCapabilityResponseSuccess)
+
+export const getGetProjectTimelineCapabilityUrl = () => {
+
+
+
+
+  return `/api/v1/capabilities/project-timeline`
+}
+
+/**
+ * Advertise the seconds timeline create and patch contract for mixed-version clients.
+ * @summary Read project timeline authoring support
+ */
+export const getProjectTimelineCapability = async ( options?: Parameters<typeof orvalFetch>[1]): Promise<getProjectTimelineCapabilityResponse> => {
+
+  return orvalFetch<getProjectTimelineCapabilityResponse>(getGetProjectTimelineCapabilityUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetProjectTimelineCapabilityQueryKey = () => {
+    return [
+    `/api/v1/capabilities/project-timeline`
+    ] as const;
+    }
+
+
+export const getGetProjectTimelineCapabilityQueryOptions = <TData = Awaited<ReturnType<typeof getProjectTimelineCapability>>, TError = unknown>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getProjectTimelineCapability>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetProjectTimelineCapabilityQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getProjectTimelineCapability>>> = ({ signal }) => getProjectTimelineCapability({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getProjectTimelineCapability>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetProjectTimelineCapabilityQueryResult = NonNullable<Awaited<ReturnType<typeof getProjectTimelineCapability>>>
+export type GetProjectTimelineCapabilityQueryError = unknown
+
+
+export function useGetProjectTimelineCapability<TData = Awaited<ReturnType<typeof getProjectTimelineCapability>>, TError = unknown>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getProjectTimelineCapability>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getProjectTimelineCapability>>,
+          TError,
+          Awaited<ReturnType<typeof getProjectTimelineCapability>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetProjectTimelineCapability<TData = Awaited<ReturnType<typeof getProjectTimelineCapability>>, TError = unknown>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getProjectTimelineCapability>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getProjectTimelineCapability>>,
+          TError,
+          Awaited<ReturnType<typeof getProjectTimelineCapability>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetProjectTimelineCapability<TData = Awaited<ReturnType<typeof getProjectTimelineCapability>>, TError = unknown>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getProjectTimelineCapability>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Read project timeline authoring support
+ */
+
+export function useGetProjectTimelineCapability<TData = Awaited<ReturnType<typeof getProjectTimelineCapability>>, TError = unknown>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getProjectTimelineCapability>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetProjectTimelineCapabilityQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
 
 export type claimInferenceJobResponse200 = {
   data: Claim | PassJobClaim
@@ -20101,6 +20217,140 @@ export const useDeleteTrajectorySegment = <TError = void | ErrorResponse,
         TContext
       > => {
       return useMutation(getDeleteTrajectorySegmentMutationOptions(options), queryClient);
+    }
+
+export type patchProjectTimelineResponse200 = {
+  data: CompiledTrajectory
+  status: 200
+}
+
+export type patchProjectTimelineResponse401 = {
+  data: void
+  status: 401
+}
+
+export type patchProjectTimelineResponse403 = {
+  data: void
+  status: 403
+}
+
+export type patchProjectTimelineResponse404 = {
+  data: ErrorResponse
+  status: 404
+}
+
+export type patchProjectTimelineResponse409 = {
+  data: ErrorResponse
+  status: 409
+}
+
+export type patchProjectTimelineResponse422 = {
+  data: ErrorResponse
+  status: 422
+}
+
+export type patchProjectTimelineResponse428 = {
+  data: ErrorResponse
+  status: 428
+}
+
+export type patchProjectTimelineResponseSuccess = (patchProjectTimelineResponse200) & {
+  headers: Headers;
+};
+export type patchProjectTimelineResponseError = (patchProjectTimelineResponse401 | patchProjectTimelineResponse403 | patchProjectTimelineResponse404 | patchProjectTimelineResponse409 | patchProjectTimelineResponse422 | patchProjectTimelineResponse428) & {
+  headers: Headers;
+};
+
+export type patchProjectTimelineResponse = (patchProjectTimelineResponseSuccess | patchProjectTimelineResponseError)
+
+export const getPatchProjectTimelineUrl = (projectId: string,) => {
+
+
+
+
+  return `/api/v1/projects/${projectId}/timeline`
+}
+
+/**
+ * Set the project duration or replace individual seconds tracks without changing saved route geometry. Omitted fields are unchanged. Null removes camera progress; legacy selects the corresponding route-relative source. Returns the revised compiled snapshot.
+ * @summary Edit the project timeline in seconds
+ */
+export const patchProjectTimeline = async (projectId: string,
+    projectTimelinePatch: ProjectTimelinePatch, options?: Parameters<typeof orvalFetchWithReviewedRevision>[1]): Promise<patchProjectTimelineResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return orvalFetchWithReviewedRevision<patchProjectTimelineResponse>(getPatchProjectTimelineUrl(projectId),
+  {
+    ...options,
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(projectTimelinePatch)
+  }
+);}
+
+
+
+
+
+export const getPatchProjectTimelineMutationKey = () => ['patchProjectTimeline'] as const;
+
+export const getPatchProjectTimelineMutationOptions = <TError = void | ErrorResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof patchProjectTimeline>>, TError,PatchProjectTimelineMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetchWithReviewedRevision>}
+): UseMutationOptions<Awaited<ReturnType<typeof patchProjectTimeline>>, TError,PatchProjectTimelineMutationVariables, TContext> => {
+
+const mutationKey = getPatchProjectTimelineMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof patchProjectTimeline>>, PatchProjectTimelineMutationVariables> = (props) => {
+          const {projectId,data} = props ?? {};
+
+          return  patchProjectTimeline(projectId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type PatchProjectTimelineMutationResult = NonNullable<Awaited<ReturnType<typeof patchProjectTimeline>>>
+    export type PatchProjectTimelineMutationBody = ProjectTimelinePatch
+    export type PatchProjectTimelineMutationError = void | ErrorResponse
+    export type PatchProjectTimelineMutationVariables = {projectId: string;data: ProjectTimelinePatch}
+
+    /**
+ * @summary Edit the project timeline in seconds
+ */
+export const usePatchProjectTimeline = <TError = void | ErrorResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof patchProjectTimeline>>, TError,PatchProjectTimelineMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetchWithReviewedRevision>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof patchProjectTimeline>>,
+        TError,
+        PatchProjectTimelineMutationVariables,
+        TContext
+      > => {
+      return useMutation(getPatchProjectTimelineMutationOptions(options), queryClient);
     }
 
 export type clearTrajectoryResponse204 = {

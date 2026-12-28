@@ -6,6 +6,10 @@ import { useSceneWriteMutation } from "../../use-scene-write-mutation";
 import { useEditorActions } from "../../actions-provider";
 
 import { projectApi } from "@camera-path/api/project";
+import {
+  getGetCompiledTrajectoryQueryKey,
+  type getCompiledTrajectoryResponse,
+} from "@camera-path/api/client/generated/client";
 
 import { invalidateProjectResource } from "@camera-path/api/project/invalidate-project-resource";
 
@@ -20,7 +24,11 @@ export function useClearTrajectory(explicitProjectId?: string) {
     onSuccess: () => {
       actions.selectObject({ id: null, ifCurrentId: trajectoryObjectId });
       actions.hoverObject({ id: null, ifCurrentId: trajectoryObjectId });
-      actions.resetPlayback();
+      const current = queryClient.getQueryData<getCompiledTrajectoryResponse>(
+        getGetCompiledTrajectoryQueryKey(projectId),
+      );
+      if (current?.status !== 200 || !current.data.timeline)
+        actions.resetPlayback();
       actions.setCameraMode("orbit");
       return invalidateProjectResource(queryClient, projectId, "trajectory");
     },

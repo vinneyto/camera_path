@@ -1,6 +1,7 @@
 import type { LidarKeyframe, LidarSettings } from "./api";
 import type { Project } from "./project";
 import type { CompiledTrajectory } from "./trajectory";
+export const DEFAULT_PROJECT_DURATION_SECONDS = 10;
 export interface AimTimelineInput {
   project: Pick<Project, "scene_points">;
   trajectory: {
@@ -53,4 +54,5 @@ export type PlaybackTrajectory = Pick<
   | "total_length"
   | "duration_seconds"
   | "motion_profile"
+  | "timeline"
 >;

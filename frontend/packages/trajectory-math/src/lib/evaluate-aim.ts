@@ -17,6 +17,7 @@ interface AimControl {
 export function evaluateAim(
   trajectory: CompiledTrajectory,
   pathPosition: number,
+  cameraPosition = pathPosition,
 ): Vector3 {
   const defaultAim = trajectory.camera_track.default_aim;
   const controls: AimControl[] = trajectory.camera_track.keyframes.map(
@@ -35,6 +36,7 @@ export function evaluateAim(
     });
   }
   const position = Math.min(1, Math.max(0, pathPosition));
+  const cameraProgress = Math.min(1, Math.max(0, cameraPosition));
   for (let index = 0; index < controls.length - 1; index += 1) {
     const left = controls[index];
     const right = controls[index + 1];
@@ -47,11 +49,15 @@ export function evaluateAim(
               left.interpolation,
             )
           : 1;
-      return aimDirection(trajectory, position, left.aim)
-        .lerp(aimDirection(trajectory, position, right.aim), weight)
+      return aimDirection(trajectory, cameraProgress, left.aim)
+        .lerp(aimDirection(trajectory, cameraProgress, right.aim), weight)
         .normalize();
     }
   }
 
-  return aimDirection(trajectory, position, controls.at(-1)?.aim ?? defaultAim);
+  return aimDirection(
+    trajectory,
+    cameraProgress,
+    controls.at(-1)?.aim ?? defaultAim,
+  );
 }

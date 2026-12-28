@@ -3,10 +3,14 @@ import { Matrix4, Quaternion, Vector3 } from "three";
 import { evaluateAim } from "@camera-path/trajectory-math/lib/evaluate-aim";
 import { evaluateCameraOrientation } from "@camera-path/trajectory-math/lib/evaluate-camera-orientation";
 import { locateOnPath } from "@camera-path/trajectory-math/lib/locate-on-path";
+import type { CameraOrientation } from "@camera-path/types/project";
 import type { CompiledTrajectory } from "@camera-path/types/trajectory";
+import { applyCameraOrientation } from "./apply-camera-orientation";
 
 export interface TrajectoryCameraPose {
   position: Vector3;
+  /** Path/aim rotation before either source of local yaw, pitch and roll. */
+  aimBasis: Quaternion;
   quaternion: Quaternion;
   up: Vector3;
 }
@@ -14,9 +18,16 @@ export interface TrajectoryCameraPose {
 export function evaluateTrajectoryCameraPose(
   trajectory: CompiledTrajectory,
   pathPosition: number,
+  {
+    channelPathPosition = pathPosition,
+    orientation = evaluateCameraOrientation(trajectory, channelPathPosition),
+  }: {
+    channelPathPosition?: number;
+    orientation?: CameraOrientation;
+  } = {},
 ): TrajectoryCameraPose {
   const sample = locateOnPath(trajectory, pathPosition);
-  const direction = evaluateAim(trajectory, pathPosition);
+  const direction = evaluateAim(trajectory, channelPathPosition, pathPosition);
   if (direction.lengthSq() === 0) direction.copy(sample.tangent);
   if (direction.lengthSq() === 0) direction.set(0, 0, -1);
   direction.normalize();
@@ -35,30 +46,12 @@ export function evaluateTrajectoryCameraPose(
     baseUp,
   );
 
-  const quaternion = new Quaternion().setFromRotationMatrix(rotation);
-  const orientation = evaluateCameraOrientation(trajectory, pathPosition);
-  quaternion
-    .multiply(
-      new Quaternion().setFromAxisAngle(
-        new Vector3(0, 1, 0),
-        (orientation.yaw_deg * Math.PI) / 180,
-      ),
-    )
-    .multiply(
-      new Quaternion().setFromAxisAngle(
-        new Vector3(1, 0, 0),
-        (orientation.pitch_deg * Math.PI) / 180,
-      ),
-    )
-    .multiply(
-      new Quaternion().setFromAxisAngle(
-        new Vector3(0, 0, -1),
-        (orientation.roll_deg * Math.PI) / 180,
-      ),
-    );
+  const aimBasis = new Quaternion().setFromRotationMatrix(rotation);
+  const quaternion = applyCameraOrientation(aimBasis.clone(), orientation);
 
   return {
     position: sample.position,
+    aimBasis,
     quaternion,
     up: new Vector3(0, 1, 0).applyQuaternion(quaternion),
   };

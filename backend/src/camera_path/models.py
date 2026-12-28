@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from math import isfinite
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Self
 from uuid import UUID, uuid4
 
 from pydantic import (
@@ -214,6 +214,97 @@ class DepthOfFieldKeyframeUpdate(BaseModel):
     bokeh_scale: float | None = Field(default=None, ge=0.0)
 
 
+DEFAULT_PROJECT_DURATION_SECONDS = 10.0
+ProjectDuration = Annotated[FiniteFloat, Field(gt=0)]
+
+
+class SecondsKeyframe(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: str = Field(min_length=1, max_length=128)
+    time_seconds: FiniteFloat = Field(ge=0)
+
+
+class CameraProgressKeyframe(SecondsKeyframe):
+    progress: FiniteFloat = Field(ge=0, le=1)
+    interpolation_to_next: Interpolation = "linear"
+
+
+class SecondsOrientationKeyframe(SecondsKeyframe):
+    orientation: CameraOrientation
+    interpolation_to_next: Interpolation = "smoothstep"
+
+
+class SecondsDepthOfFieldKeyframe(SecondsKeyframe):
+    focus: DepthOfFieldFocus = Field(default_factory=CenterWeightedDepthOfFieldFocus)
+    focus_range_scale: FiniteFloat = Field(default=0.25, gt=0)
+    bokeh_scale: FiniteFloat = Field(default=6, ge=0)
+
+
+class CameraProgressTrack(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    kind: Literal["camera_progress"]
+    enabled: bool = True
+    keys: list[CameraProgressKeyframe] = Field(min_length=1, max_length=4096)
+
+
+class SecondsOrientationTrack(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    kind: Literal["camera_orientation"]
+    keys: list[SecondsOrientationKeyframe] = Field(max_length=4096)
+
+
+class SecondsDepthOfFieldTrack(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    kind: Literal["depth_of_field"]
+    keys: list[SecondsDepthOfFieldKeyframe] = Field(max_length=4096)
+
+
+class ProjectTimeline(BaseModel):
+    """Authored seconds overlay. No row means the legacy virtual timeline."""
+
+    duration_seconds: ProjectDuration
+    camera_progress: CameraProgressTrack | Literal["legacy"] | None = "legacy"
+    orientation: SecondsOrientationTrack | Literal["legacy"] = "legacy"
+    depth_of_field: SecondsDepthOfFieldTrack | Literal["legacy"] = "legacy"
+
+    @model_validator(mode="after")
+    def validate_key_ranges(self) -> Self:
+        for track in (self.camera_progress, self.orientation, self.depth_of_field):
+            if track is None or track == "legacy":
+                continue
+            ids: set[str] = set()
+            previous = -1.0
+            for key in track.keys:
+                if key.id in ids or not previous < key.time_seconds <= self.duration_seconds:
+                    raise ValueError(
+                        f"{track.kind} keys require unique IDs and strictly increasing "
+                        "seconds within the project duration"
+                    )
+                previous = key.time_seconds
+                ids.add(key.id)
+        return self
+
+
+@with_config(ConfigDict(extra="forbid", json_schema_extra={"minProperties": 1}))
+class ProjectTimelinePatch(TypedDict, total=False):
+    duration_seconds: ProjectDuration
+    camera_progress: CameraProgressTrack | Literal["legacy"] | None
+    orientation: SecondsOrientationTrack | Literal["legacy"]
+    depth_of_field: SecondsDepthOfFieldTrack | Literal["legacy"]
+
+
+class CompiledSecondsDepthOfFieldKeyframe(SecondsDepthOfFieldKeyframe):
+    focus_position: Vec3 | None = None
+
+
+class CompiledSecondsDepthOfFieldTrack(SecondsDepthOfFieldTrack):
+    keys: list[CompiledSecondsDepthOfFieldKeyframe] = Field(max_length=4096)
+
+
+class CompiledProjectTimeline(ProjectTimeline):
+    depth_of_field: CompiledSecondsDepthOfFieldTrack | Literal["legacy"] = "legacy"
+
+
 class LidarSettings(BaseModel):
     """Static angular sampling configuration; no interpolated sensor parameters."""
 
@@ -297,6 +388,8 @@ class ChatHistoryMessage(BaseModel):
 
 
 class Project(BaseModel):
+    # Persisted, but not part of the legacy aggregate wire contract.
+    timeline: ProjectTimeline | None = Field(default=None, exclude=True)
     cover_version: str | None = None
     bbox: BoundingBox | None = None
     viewport_appearance: ViewportAppearance = Field(
@@ -313,8 +406,15 @@ class Project(BaseModel):
     chat_history: list[ChatHistoryMessage] = Field(default_factory=list)
 
 
+class ProjectTimelineCapability(BaseModel):
+    version: Literal[1]
+
+
 class ProjectCreate(BaseModel):
     name: str = Field(default="Untitled camera path", min_length=1, max_length=128)
+    timeline_duration_seconds: ProjectDuration | None = Field(
+        default=None, description="Start with a seconds timeline and no camera-progress track."
+    )
 
 
 class LegacyProjectRename(BaseModel):
@@ -439,6 +539,9 @@ class CompiledMotionProfile(BaseModel):
 
 
 class CompiledTrajectory(BaseModel):
+    timeline: CompiledProjectTimeline | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     project_id: str
     revision: int
     position_segments: list[CubicBezier3D]

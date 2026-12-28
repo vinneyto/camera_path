@@ -9,18 +9,6 @@ import {
 import type { PlaybackTrajectory } from "@camera-path/types/timeline-views";
 import { TrajectoryPlaybackLoop } from "./trajectory-playback-loop";
 
-vi.mock("@camera-path/trajectory-math", () => {
-  // React Compiler retains the table in production. Keep that identity here as
-  // Vitest does not compile React, so this test isolates the RAF lifetime.
-  const table = [
-    { time: 0, pathPosition: 0 },
-    { time: 10, pathPosition: 1 },
-  ];
-  return {
-    createPlaybackTable: () => table,
-    pathPositionAtTime: (_table: unknown, elapsed: number) => elapsed / 10,
-  };
-});
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
@@ -95,4 +83,49 @@ it("resumes from selected elapsed time, keeps one RAF loop across updates, and s
   expect(callbacks.size).toBe(1);
   unmount();
   expect(callbacks.size).toBe(0);
+});
+
+it("keeps running without a route and advances from a backward seek while playing", () => {
+  const callbacks = new Map<number, FrameRequestCallback>();
+  let id = 0;
+  let now = 0;
+  vi.spyOn(performance, "now").mockImplementation(() => now);
+  vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
+    callbacks.set(++id, callback);
+    return id;
+  });
+  vi.stubGlobal("cancelAnimationFrame", (key: number) => callbacks.delete(key));
+  const store = createEditorStore();
+  const actions = createEditorActions(store);
+  render(
+    <EditorStoreProvider store={store}>
+      <EditorActionsProvider actions={actions}>
+        <TrajectoryPlaybackLoop trajectory={null} />
+      </EditorActionsProvider>
+    </EditorStoreProvider>,
+  );
+  function tick(milliseconds: number) {
+    now += milliseconds;
+    const pending = [...callbacks.values()];
+    callbacks.clear();
+    act(() => pending.forEach((callback) => callback(now)));
+  }
+  act(() => actions.setPlaying(true));
+  tick(3000);
+  expect(store.getState().playback).toMatchObject({
+    elapsed: 3,
+    pathPosition: 0,
+  });
+  act(() => actions.setPlaybackFrame({ elapsed: 1, pathPosition: 0 }));
+  tick(500);
+  expect(store.getState().playback).toMatchObject({
+    elapsed: 1.5,
+    pathPosition: 0,
+  });
+  act(() => actions.setPlaying(false));
+  tick(1000);
+  expect(store.getState().playback.elapsed).toBe(1.5);
+  act(() => actions.setPlaying(true));
+  tick(1500);
+  expect(store.getState().playback.elapsed).toBe(3);
 });

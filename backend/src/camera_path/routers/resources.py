@@ -44,6 +44,8 @@ from camera_path.models import (
     ProjectCoverUpdate,
     ProjectCreate,
     ProjectMetadata,
+    ProjectTimelineCapability,
+    ProjectTimelinePatch,
     ProjectUpdateBody,
     ScenePoint,
     ScenePointCreate,
@@ -87,6 +89,20 @@ from camera_path.services.anchors import AnchorAssetReplacement, AnchorReplaceme
 from camera_path.services.project_covers import get_cover, set_cover
 
 router = APIRouter(route_class=AuthenticatedRoute)
+
+
+@router.get(
+    "/capabilities/project-timeline",
+    tags=["Projects"],
+    summary="Read project timeline authoring support",
+    description=(
+        "Advertise the seconds timeline create and patch contract for mixed-version clients."
+    ),
+    operation_id="getProjectTimelineCapability",
+)
+async def get_project_timeline_capability(response: Response) -> ProjectTimelineCapability:
+    response.headers["Cache-Control"] = "no-store"
+    return ProjectTimelineCapability(version=1)
 
 
 def _metadata(project: Project) -> ProjectMetadata:
@@ -612,6 +628,39 @@ async def get_compiled_trajectory(
     project_id: str, service: TrajectoryServiceDep, response: Response
 ) -> CompiledTrajectory:
     compiled = await service.compile(project_id)
+    set_revision_etag(response, compiled.revision)
+    return compiled
+
+
+@router.patch(
+    "/projects/{project_id}/timeline",
+    response_model=CompiledTrajectory,
+    tags=["Timelines"],
+    summary="Edit the project timeline in seconds",
+    description=(
+        "Set the project duration or replace individual seconds tracks without changing saved "
+        "route geometry. Omitted fields are unchanged. Null removes camera progress; legacy "
+        "selects the corresponding route-relative source. Returns the revised compiled snapshot."
+    ),
+    operation_id="patchProjectTimeline",
+    responses={
+        **MUTATION_ERROR_RESPONSES,
+        403: {"description": "Removing tracks or keys requires a destructive agent grant."},
+    },
+)
+@client_authenticated
+async def patch_project_timeline(
+    project_id: str,
+    data: ProjectTimelinePatch,
+    service: TrajectoryServiceDep,
+    request: Request,
+    response: Response,
+    destructive: ClientDestructivePermission,
+    _guard: MutationGuard,
+) -> CompiledTrajectory:
+    compiled = await service.patch_project_timeline(
+        project_id, data, request.state.project_write_revision, destructive=destructive
+    )
     set_revision_etag(response, compiled.revision)
     return compiled
 

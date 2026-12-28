@@ -8,11 +8,12 @@ from camera_path.models import (
     Project,
     ProjectCreate,
     ProjectMetadata,
+    ProjectTimeline,
     ProjectUpdate,
     new_id,
 )
 from camera_path.persistence.comment_scene_diff import SceneProposalRecord
-from camera_path.persistence.records import CommentPinRecord, ProjectRecord
+from camera_path.persistence.records import CommentPinRecord, ProjectRecord, ProjectTimelineRecord
 from camera_path.repositories import ProjectRepository
 from camera_path.repositories.aim_timeline import AimTimelineRepository
 from camera_path.repositories.anchor import AnchorRepository
@@ -38,11 +39,22 @@ class ProjectService(ServiceBase):
         self.events = events or CommentEventHub()
 
     async def create_project(self, data: ProjectCreate) -> Project:
-        project = Project(id=new_id(), name=data.name)
+        timeline = (
+            ProjectTimeline(duration_seconds=data.timeline_duration_seconds, camera_progress=None)
+            if data.timeline_duration_seconds is not None
+            else None
+        )
+        project = Project(id=new_id(), name=data.name, timeline=timeline)
         await self.repository.initialize()
         async with self.repository.session_factory.begin() as session:
             session.add(ProjectRecord(id=project.id, name=project.name, revision=0))
             await session.flush()
+            if timeline is not None:
+                session.add(
+                    ProjectTimelineRecord(
+                        project_id=project.id, data=timeline.model_dump(mode="json")
+                    )
+                )
             await CameraTrackRepository(session).create(project.id, project.camera_track)
             await SpeedTimelineRepository(session).replace(project.id, project.motion_profile)
         return project
@@ -127,6 +139,9 @@ class ProjectService(ServiceBase):
             )
             await LidarTimelineRepository(session).replace(project_id, LidarTimeline())
             await TrajectoryRepository(session).replace(project_id, [])
+            await session.execute(
+                delete(ProjectTimelineRecord).where(ProjectTimelineRecord.project_id == project_id)
+            )
             await session.flush()
             await AnchorRepository(session).replace(project_id, {})
             await ScenePointRepository(session).replace(project_id, {})

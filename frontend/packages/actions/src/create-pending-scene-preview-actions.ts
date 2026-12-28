@@ -145,8 +145,12 @@ export function createPendingScenePreviewActions(
     const interaction = state.sceneInteraction;
     return {
       trajectoryWriteEpoch: state.trajectoryWriteEpoch + 1,
-      playback: { elapsed: 0, pathPosition: 0, playing: false },
-      ...(!available && { camera: { cameraMode: "orbit" as const } }),
+      playback:
+        next?.timeline || previous?.presentation.trajectory?.timeline
+          ? { ...state.playback, playing: false }
+          : { elapsed: 0, pathPosition: 0, playing: false },
+      ...(!available &&
+        !next?.timeline && { camera: { cameraMode: "orbit" as const } }),
       ...((!available || !sameOwner) && {
         previewTrajectorySelected: false,
         sceneInteraction: {

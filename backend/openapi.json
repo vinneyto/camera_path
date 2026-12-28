@@ -1122,6 +1122,75 @@
         "title": "CameraOrientationKeyframeUpdate",
         "type": "object"
       },
+      "CameraProgressKeyframe": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Id",
+            "type": "string"
+          },
+          "interpolation_to_next": {
+            "default": "linear",
+            "enum": [
+              "smoothstep",
+              "linear",
+              "hold"
+            ],
+            "title": "Interpolation To Next",
+            "type": "string"
+          },
+          "progress": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Progress",
+            "type": "number"
+          },
+          "time_seconds": {
+            "minimum": 0.0,
+            "title": "Time Seconds",
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "time_seconds",
+          "progress"
+        ],
+        "title": "CameraProgressKeyframe",
+        "type": "object"
+      },
+      "CameraProgressTrack": {
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {
+            "default": true,
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "keys": {
+            "items": {
+              "$ref": "#/components/schemas/CameraProgressKeyframe"
+            },
+            "maxItems": 4096,
+            "minItems": 1,
+            "title": "Keys",
+            "type": "array"
+          },
+          "kind": {
+            "const": "camera_progress",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "keys"
+        ],
+        "title": "CameraProgressTrack",
+        "type": "object"
+      },
       "CameraProposalProjection": {
         "additionalProperties": false,
         "properties": {
@@ -3252,6 +3321,162 @@
         "title": "CompiledMotionProfile",
         "type": "object"
       },
+      "CompiledProjectTimeline": {
+        "properties": {
+          "camera_progress": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CameraProgressTrack"
+              },
+              {
+                "const": "legacy",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": "legacy",
+            "title": "Camera Progress"
+          },
+          "depth_of_field": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CompiledSecondsDepthOfFieldTrack"
+              },
+              {
+                "const": "legacy",
+                "type": "string"
+              }
+            ],
+            "default": "legacy",
+            "title": "Depth Of Field"
+          },
+          "duration_seconds": {
+            "exclusiveMinimum": 0.0,
+            "title": "Duration Seconds",
+            "type": "number"
+          },
+          "orientation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SecondsOrientationTrack"
+              },
+              {
+                "const": "legacy",
+                "type": "string"
+              }
+            ],
+            "default": "legacy",
+            "title": "Orientation"
+          }
+        },
+        "required": [
+          "duration_seconds"
+        ],
+        "title": "CompiledProjectTimeline",
+        "type": "object"
+      },
+      "CompiledSecondsDepthOfFieldKeyframe": {
+        "additionalProperties": false,
+        "properties": {
+          "bokeh_scale": {
+            "default": 6,
+            "minimum": 0.0,
+            "title": "Bokeh Scale",
+            "type": "number"
+          },
+          "focus": {
+            "discriminator": {
+              "mapping": {
+                "center_weighted_9": "#/components/schemas/CenterWeightedDepthOfFieldFocus",
+                "scene_point": "#/components/schemas/ScenePointDepthOfFieldFocus"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CenterWeightedDepthOfFieldFocus"
+              },
+              {
+                "$ref": "#/components/schemas/ScenePointDepthOfFieldFocus"
+              }
+            ],
+            "title": "Focus"
+          },
+          "focus_position": {
+            "anyOf": [
+              {
+                "maxItems": 3,
+                "minItems": 3,
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Focus Position"
+          },
+          "focus_range_scale": {
+            "default": 0.25,
+            "exclusiveMinimum": 0.0,
+            "title": "Focus Range Scale",
+            "type": "number"
+          },
+          "id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Id",
+            "type": "string"
+          },
+          "time_seconds": {
+            "minimum": 0.0,
+            "title": "Time Seconds",
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "time_seconds"
+        ],
+        "title": "CompiledSecondsDepthOfFieldKeyframe",
+        "type": "object"
+      },
+      "CompiledSecondsDepthOfFieldTrack": {
+        "additionalProperties": false,
+        "properties": {
+          "keys": {
+            "items": {
+              "$ref": "#/components/schemas/CompiledSecondsDepthOfFieldKeyframe"
+            },
+            "maxItems": 4096,
+            "title": "Keys",
+            "type": "array"
+          },
+          "kind": {
+            "const": "depth_of_field",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "keys"
+        ],
+        "title": "CompiledSecondsDepthOfFieldTrack",
+        "type": "object"
+      },
       "CompiledTrajectory": {
         "properties": {
           "arc_length_table": {
@@ -3285,6 +3510,16 @@
           "revision": {
             "title": "Revision",
             "type": "integer"
+          },
+          "timeline": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CompiledProjectTimeline"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "total_length": {
             "title": "Total Length",
@@ -6443,6 +6678,19 @@
             "minLength": 1,
             "title": "Name",
             "type": "string"
+          },
+          "timeline_duration_seconds": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Start with a seconds timeline and no camera-progress track.",
+            "title": "Timeline Duration Seconds"
           }
         },
         "title": "ProjectCreate",
@@ -6506,6 +6754,72 @@
         "title": "ProjectMetadata",
         "type": "object"
       },
+      "ProjectTimelineCapability": {
+        "properties": {
+          "version": {
+            "const": 1,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version"
+        ],
+        "title": "ProjectTimelineCapability",
+        "type": "object"
+      },
+      "ProjectTimelinePatch": {
+        "additionalProperties": false,
+        "minProperties": 1,
+        "properties": {
+          "camera_progress": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CameraProgressTrack"
+              },
+              {
+                "const": "legacy",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Camera Progress"
+          },
+          "depth_of_field": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SecondsDepthOfFieldTrack"
+              },
+              {
+                "const": "legacy",
+                "type": "string"
+              }
+            ],
+            "title": "Depth Of Field"
+          },
+          "duration_seconds": {
+            "exclusiveMinimum": 0.0,
+            "title": "Duration Seconds",
+            "type": "number"
+          },
+          "orientation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SecondsOrientationTrack"
+              },
+              {
+                "const": "legacy",
+                "type": "string"
+              }
+            ],
+            "title": "Orientation"
+          }
+        },
+        "title": "ProjectTimelinePatch",
+        "type": "object"
+      },
       "ProjectUpdate": {
         "additionalProperties": false,
         "minProperties": 1,
@@ -6566,6 +6880,16 @@
           "revision": {
             "title": "Revision",
             "type": "integer"
+          },
+          "timeline": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CompiledProjectTimeline"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "total_length": {
             "title": "Total Length",
@@ -10000,6 +10324,142 @@
         "title": "SceneTextLabelUpdate",
         "type": "object"
       },
+      "SecondsDepthOfFieldKeyframe": {
+        "additionalProperties": false,
+        "properties": {
+          "bokeh_scale": {
+            "default": 6,
+            "minimum": 0.0,
+            "title": "Bokeh Scale",
+            "type": "number"
+          },
+          "focus": {
+            "discriminator": {
+              "mapping": {
+                "center_weighted_9": "#/components/schemas/CenterWeightedDepthOfFieldFocus",
+                "scene_point": "#/components/schemas/ScenePointDepthOfFieldFocus"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CenterWeightedDepthOfFieldFocus"
+              },
+              {
+                "$ref": "#/components/schemas/ScenePointDepthOfFieldFocus"
+              }
+            ],
+            "title": "Focus"
+          },
+          "focus_range_scale": {
+            "default": 0.25,
+            "exclusiveMinimum": 0.0,
+            "title": "Focus Range Scale",
+            "type": "number"
+          },
+          "id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Id",
+            "type": "string"
+          },
+          "time_seconds": {
+            "minimum": 0.0,
+            "title": "Time Seconds",
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "time_seconds"
+        ],
+        "title": "SecondsDepthOfFieldKeyframe",
+        "type": "object"
+      },
+      "SecondsDepthOfFieldTrack": {
+        "additionalProperties": false,
+        "properties": {
+          "keys": {
+            "items": {
+              "$ref": "#/components/schemas/SecondsDepthOfFieldKeyframe"
+            },
+            "maxItems": 4096,
+            "title": "Keys",
+            "type": "array"
+          },
+          "kind": {
+            "const": "depth_of_field",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "keys"
+        ],
+        "title": "SecondsDepthOfFieldTrack",
+        "type": "object"
+      },
+      "SecondsOrientationKeyframe": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Id",
+            "type": "string"
+          },
+          "interpolation_to_next": {
+            "default": "smoothstep",
+            "enum": [
+              "smoothstep",
+              "linear",
+              "hold"
+            ],
+            "title": "Interpolation To Next",
+            "type": "string"
+          },
+          "orientation": {
+            "$ref": "#/components/schemas/CameraOrientation"
+          },
+          "time_seconds": {
+            "minimum": 0.0,
+            "title": "Time Seconds",
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "time_seconds",
+          "orientation"
+        ],
+        "title": "SecondsOrientationKeyframe",
+        "type": "object"
+      },
+      "SecondsOrientationTrack": {
+        "additionalProperties": false,
+        "properties": {
+          "keys": {
+            "items": {
+              "$ref": "#/components/schemas/SecondsOrientationKeyframe"
+            },
+            "maxItems": 4096,
+            "title": "Keys",
+            "type": "array"
+          },
+          "kind": {
+            "const": "camera_orientation",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "keys"
+        ],
+        "title": "SecondsOrientationTrack",
+        "type": "object"
+      },
       "SessionResponse": {
         "properties": {
           "session_id": {
@@ -11744,6 +12204,28 @@
         "summary": "Confirm the one-time sign-in code",
         "tags": [
           "Auth"
+        ]
+      }
+    },
+    "/api/v1/capabilities/project-timeline": {
+      "get": {
+        "description": "Advertise the seconds timeline create and patch contract for mixed-version clients.",
+        "operationId": "getProjectTimelineCapability",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectTimelineCapability"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Read project timeline authoring support",
+        "tags": [
+          "Projects"
         ]
       }
     },
@@ -23758,6 +24240,111 @@
         "summary": "Delete a trajectory segment",
         "tags": [
           "Trajectory"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/timeline": {
+      "patch": {
+        "description": "Set the project duration or replace individual seconds tracks without changing saved route geometry. Omitted fields are unchanged. Null removes camera progress; legacy selects the corresponding route-relative source. Returns the revised compiled snapshot.",
+        "operationId": "patchProjectTimeline",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": true,
+            "schema": {
+              "examples": [
+                "\"4\""
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProjectTimelinePatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompiledTrajectory"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Valid editor session or agent API key required."
+          },
+          "403": {
+            "description": "Removing tracks or keys requires a destructive agent grant."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The requested resource was not found."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Revision or reference conflict."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid request or trajectory geometry."
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The If-Match header is required."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Edit the project timeline in seconds",
+        "tags": [
+          "Timelines"
         ]
       }
     },

@@ -8,10 +8,11 @@ import {
   REVIEWED_COMMENT_SESSION_UNVERIFIED,
   REVIEWED_COMMENT_SUFFIX,
 } from "@camera-path/api/identity/reviewed-comment-session";
+import { PROJECT_TIMELINE_SESSION_HEADER } from "@camera-path/api/identity/project-timeline-session";
 
 import { proxyAuthentikRequest } from "./proxy-authentik-request";
 import { SESSION_COOKIE, sessionCookieOptions } from "./session-cookie";
-import { verifyReviewedCommentSession } from "./verify-reviewed-comment-session";
+import { verifyEditorSession } from "./verify-editor-session";
 
 export async function proxyApiRequest(
   request: NextRequest,
@@ -83,13 +84,21 @@ export async function proxyApiRequest(
     (request.method === "POST" &&
       commentThreadPath &&
       expectedCommentSession !== null);
+  const sessionBoundTimeline =
+    request.method === "PATCH" &&
+    /^\/api\/v1\/projects\/[^/]+\/timeline$/.test(path);
   const sessionUnverified = () =>
     NextResponse.json(
-      {
-        code: REVIEWED_COMMENT_SESSION_UNVERIFIED,
-        detail:
-          "Could not verify the editor session for this reviewed comment.",
-      },
+      sessionBoundTimeline
+        ? {
+            detail:
+              "Could not verify the editor session. Review the timeline before saving again.",
+          }
+        : {
+            code: REVIEWED_COMMENT_SESSION_UNVERIFIED,
+            detail:
+              "Could not verify the editor session for this reviewed comment.",
+          },
       { status: 409, headers: { "Cache-Control": cacheControl } },
     );
   if (sessionBoundComment) {
@@ -103,16 +112,19 @@ export async function proxyApiRequest(
         },
       });
     }
-    if (
-      !(await verifyReviewedCommentSession(
-        backend,
-        token,
-        expectedCommentSession,
-        request.signal,
-      ))
-    )
-      return sessionUnverified();
   }
+  if (
+    (sessionBoundComment || sessionBoundTimeline) &&
+    !(await verifyEditorSession(
+      backend,
+      token,
+      sessionBoundTimeline
+        ? request.headers.get(PROJECT_TIMELINE_SESSION_HEADER)
+        : expectedCommentSession,
+      request.signal,
+    ))
+  )
+    return sessionUnverified();
   const target = new URL(
     (reviewedComment ? canonicalPath : path) + request.nextUrl.search,
     backend,
@@ -160,7 +172,7 @@ export async function proxyApiRequest(
   }
   // Upstream rechecks authentication itself. Revocation between the checks
   // must not clear a replacement cookie or expire the replacement editor UI.
-  if (sessionBoundComment && upstream.status === 401)
+  if ((sessionBoundComment || sessionBoundTimeline) && upstream.status === 401)
     return sessionUnverified();
   const responseHeaders = new Headers({ "Cache-Control": cacheControl });
   for (const name of [

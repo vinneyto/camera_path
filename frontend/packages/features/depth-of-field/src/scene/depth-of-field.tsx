@@ -17,6 +17,7 @@ import { weightedMedianFocusDistance } from "@camera-path/scene-runtime/three/we
 
 interface DepthOfFieldProps {
   bokeh: number;
+  deterministic?: boolean;
   focalLength: number;
   focus: ResolvedDepthOfFieldFocus;
 }
@@ -42,7 +43,12 @@ interface DepthOfFieldResources {
   focusPoint: Vector3;
 }
 
-export function DepthOfField({ bokeh, focalLength, focus }: DepthOfFieldProps) {
+export function DepthOfField({
+  bokeh,
+  deterministic = false,
+  focalLength,
+  focus,
+}: DepthOfFieldProps) {
   const camera = useThree((state) => state.camera);
   const scene = useThree((state) => state.scene);
   const { registerEffect } = useRenderPipeline();
@@ -110,7 +116,8 @@ export function DepthOfField({ bokeh, focalLength, focus }: DepthOfFieldProps) {
         .sub(camera.position)
         .dot(camera.getWorldDirection(resources.direction));
       if (distance > camera.near) resources.focusTargetDistance = distance;
-    } else if (now - resources.lastAutofocusTime >= 50) {
+      else if (deterministic) resources.focusTargetDistance = 1;
+    } else if (deterministic || now - resources.lastAutofocusTime >= 50) {
       resources.lastAutofocusTime = now;
       scene.updateMatrixWorld(true);
       const samples: Array<{ distance: number; weight: number }> = [];
@@ -126,19 +133,22 @@ export function DepthOfField({ bokeh, focalLength, focus }: DepthOfFieldProps) {
         },
       );
       const distance = weightedMedianFocusDistance(samples);
-      if (distance !== null) {
+      if (deterministic) resources.focusTargetDistance = distance ?? 1;
+      else if (distance !== null) {
         const deadZone = Math.max(distance * 0.01, 0.0001);
         if (Math.abs(distance - resources.focusTargetDistance) > deadZone) {
           resources.focusTargetDistance = distance;
         }
       }
     }
-    resources.focusDistance.value = MathUtils.damp(
-      resources.focusDistance.value,
-      resources.focusTargetDistance,
-      12,
-      delta,
-    );
+    resources.focusDistance.value = deterministic
+      ? resources.focusTargetDistance
+      : MathUtils.damp(
+          resources.focusDistance.value,
+          resources.focusTargetDistance,
+          12,
+          delta,
+        );
   });
 
   return null;

@@ -77,7 +77,9 @@ export function useCanonicalViewportFrame({
   const successorHasCamera = !!(
     handoff?.held.trajectory ||
     successor?.trajectory ||
+    handoff?.heldTrajectory?.timeline ||
     handoff?.heldTrajectory?.position_segments.length ||
+    saved?.timeline ||
     saved?.position_segments.length
   );
   const successorCurrent =
@@ -101,8 +103,12 @@ export function useCanonicalViewportFrame({
       cameraRequest === pixelRequest ||
       !orbit ||
       !!pending?.presentation.trajectory ||
+      !!saved?.timeline ||
       !!saved?.position_segments.length ||
-      (!!lastPairedCamera?.position_segments.length && !trajectory));
+      (!!(
+        lastPairedCamera?.timeline || lastPairedCamera?.position_segments.length
+      ) &&
+        !trajectory));
   if (cameraRequest !== (captureHasCamera ? pixelRequest : undefined))
     setCameraRequest(captureHasCamera ? pixelRequest : undefined);
   const objects = scene?.data;

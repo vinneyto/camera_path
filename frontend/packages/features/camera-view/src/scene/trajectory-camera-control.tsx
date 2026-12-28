@@ -1,24 +1,44 @@
 "use client";
-import { useTrajectoryPose } from "@camera-path/scene-runtime/viewport/trajectory-pose-provider";
-import { useFrame } from "@react-three/fiber";
+import { useTrajectoryCameraDrive } from "@camera-path/scene-runtime/viewport/trajectory-pose-provider";
+import { applyCameraOrientation } from "@camera-path/trajectory-math/lib/apply-camera-orientation";
+import { useFrame, useThree } from "@react-three/fiber";
 
 import { activateTrajectoryCamera } from "@camera-path/feature-camera-view/lib/activate-trajectory-camera";
-import { useThree } from "@react-three/fiber";
-import { useLayoutEffect } from "react";
-import type { PerspectiveCamera } from "three";
+import { useLayoutEffect, useRef } from "react";
+import { Quaternion, type PerspectiveCamera } from "three";
 
 export function TrajectoryCameraControl() {
-  const trajectoryPose = useTrajectoryPose();
+  const { drive, basisScope } = useTrajectoryCameraDrive();
   const camera = useThree((state) => state.camera) as PerspectiveCamera;
+  const basis = useRef(new Quaternion());
+  const manualBasis = useRef(new Quaternion());
 
-  useLayoutEffect(() => activateTrajectoryCamera(camera), [camera]);
+  useLayoutEffect(() => {
+    manualBasis.current.copy(camera.quaternion);
+    return activateTrajectoryCamera(camera);
+  }, [camera]);
+  useLayoutEffect(() => {
+    basis.current.copy(manualBasis.current);
+  }, [basisScope, camera]);
 
   useFrame(() => {
-    const pose = trajectoryPose.current;
-    if (!pose) return;
-    camera.position.fromArray(pose.position);
-    camera.quaternion.fromArray(pose.orientation);
-    camera.up.fromArray(pose.up);
+    if (!drive.current) return;
+    const { moving, localOrientation } = drive.current;
+    if (moving) {
+      const { pose, aimBasis } = moving;
+      camera.position.fromArray(pose.position);
+      camera.quaternion.fromArray(pose.orientation);
+      camera.up.fromArray(pose.up);
+      basis.current.copy(aimBasis);
+    } else if (localOrientation) {
+      applyCameraOrientation(
+        camera.quaternion.copy(basis.current),
+        localOrientation,
+      );
+      camera.up.set(0, 1, 0).applyQuaternion(camera.quaternion);
+    } else {
+      return;
+    }
     camera.updateMatrixWorld();
   }, -1);
 

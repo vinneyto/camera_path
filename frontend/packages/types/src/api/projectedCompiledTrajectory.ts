@@ -8,6 +8,7 @@
 import type { ArcLengthSample } from './arcLengthSample';
 import type { CompiledCameraTrack } from './compiledCameraTrack';
 import type { CompiledMotionProfile } from './compiledMotionProfile';
+import type { CompiledProjectTimeline } from './compiledProjectTimeline';
 import type { CubicBezier3D } from './cubicBezier3D';
 import type { LidarTimeline } from './lidarTimeline';
 
@@ -20,6 +21,7 @@ export interface ProjectedCompiledTrajectory {
   position_segments: CubicBezier3D[];
   project_id: string;
   revision: number;
+  timeline?: CompiledProjectTimeline | null;
   total_length: number;
   warnings?: string[];
 }
