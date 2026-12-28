@@ -5,6 +5,8 @@
  * Create camera-path projects, author scene and trajectory data, edit playback timelines, and run the trajectory agent. Canonical operations use project revision ETags for optimistic concurrency.
  * OpenAPI spec version: 1.0.0
  */
+import type { SceneDiffAddKeyframe } from './sceneDiffAddKeyframe';
+import type { SceneDiffAddTimeline } from './sceneDiffAddTimeline';
 import type { SceneDiffCreateAnchor } from './sceneDiffCreateAnchor';
 import type { SceneDiffCreateLight } from './sceneDiffCreateLight';
 import type { SceneDiffCreateModel } from './sceneDiffCreateModel';
@@ -12,6 +14,8 @@ import type { SceneDiffDecomposeGlb } from './sceneDiffDecomposeGlb';
 import type { SceneDiffDeleteLight } from './sceneDiffDeleteLight';
 import type { SceneDiffDeleteModel } from './sceneDiffDeleteModel';
 import type { SceneDiffGroupObjects } from './sceneDiffGroupObjects';
+import type { SceneDiffRemoveKeyframe } from './sceneDiffRemoveKeyframe';
+import type { SceneDiffRemoveTimeline } from './sceneDiffRemoveTimeline';
 import type { SceneDiffSetPipelineDraft } from './sceneDiffSetPipelineDraft';
 import type { SceneDiffSetSkybox } from './sceneDiffSetSkybox';
 import type { SceneDiffSetTrajectory } from './sceneDiffSetTrajectory';
@@ -24,7 +28,7 @@ export interface ReplaceCommentSceneDiff {
      * @minItems 1
      * @maxItems 64
      */
-  operations: (SceneDiffCreateModel | SceneDiffUpdateModel | SceneDiffDeleteModel | SceneDiffCreateLight | SceneDiffUpdateLight | SceneDiffDeleteLight | SceneDiffSetSkybox | SceneDiffGroupObjects | SceneDiffUngroupObjects | SceneDiffDecomposeGlb | SceneDiffCreateAnchor | SceneDiffSetTrajectory | SceneDiffSetPipelineDraft)[];
+  operations: (SceneDiffCreateModel | SceneDiffUpdateModel | SceneDiffDeleteModel | SceneDiffCreateLight | SceneDiffUpdateLight | SceneDiffDeleteLight | SceneDiffSetSkybox | SceneDiffGroupObjects | SceneDiffUngroupObjects | SceneDiffDecomposeGlb | SceneDiffCreateAnchor | SceneDiffSetTrajectory | SceneDiffSetPipelineDraft | SceneDiffAddTimeline | SceneDiffRemoveTimeline | SceneDiffAddKeyframe | SceneDiffRemoveKeyframe)[];
   /**
      * Expected proposal revision, or 0 to create the first draft.
      * @minimum 0

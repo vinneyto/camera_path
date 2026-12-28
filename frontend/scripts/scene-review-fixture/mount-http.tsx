@@ -27,10 +27,12 @@ import { AuthProvider } from "@camera-path/api/identity/auth-provider";
 import { editorSessionQueryKey } from "@camera-path/api/identity/editor-session-query-key";
 import {
   getGetCompiledTrajectoryQueryKey,
+  getGetLidarTimelineQueryKey,
   getListAnchorsQueryKey,
   getListCommentPinsQueryKey,
   getListSceneObjectsQueryKey,
   listSceneObjects,
+  type getLidarTimelineResponse,
   type listAnchorsResponse,
 } from "@camera-path/api/client/generated/client";
 import { slots as anchors } from "@camera-path/feature-anchors";
@@ -38,6 +40,11 @@ import { slots as playback } from "@camera-path/feature-playback";
 import { CameraViewScene } from "@camera-path/feature-camera-view/scene/scene";
 import { slots as cameraView } from "@camera-path/feature-camera-view";
 import { slots as trajectory } from "@camera-path/feature-trajectory";
+import { slots as aim } from "@camera-path/feature-camera-aim";
+import { slots as orientation } from "@camera-path/feature-camera-orientation";
+import { slots as depthOfField } from "@camera-path/feature-depth-of-field";
+import { slots as speed } from "@camera-path/feature-speed-track";
+import { slots as lidar } from "@camera-path/feature-lidar";
 import { SceneModels } from "@camera-path/feature-scene-models/scene/scene";
 import { SceneSkybox } from "@camera-path/feature-scene-models/scene/scene-skybox";
 import {
@@ -61,6 +68,7 @@ import { ProjectProviders } from "@host/providers/project-providers";
 import { ProjectScene } from "@host/ui/project-workspace/ui/project-scene";
 import { useElementHeight } from "@host/ui/project-workspace/ui/use-element-height";
 import { AnchorReviewProbe } from "./anchor-review-probe";
+import { LidarSubmissionProbe } from "./lidar-submission-probe";
 
 const params = new URLSearchParams(location.search);
 const projectId = params.get("project")!;
@@ -69,7 +77,9 @@ const modelCache = params.has("modelCache");
 const traceHandoff = params.has("handoff") || modelCache;
 const traceStructural = params.has("structural") || modelCache;
 const trajectoryReview = params.has("trajectory");
+const timelineReview = params.has("timelines");
 const submissionProbe = params.has("submission");
+const lidarSuccessor = params.has("lidarSuccessor");
 if (modelCache) {
   const counts = { glb: 0, splat: 0 };
   const leases: { path: string; lease: string }[] = [];
@@ -492,6 +502,22 @@ function FrameProbe() {
         },
       });
     }
+    if (lidarSuccessor)
+      Object.assign(window, {
+        readSavedLidar: () => {
+          const response = client.getQueryData<getLidarTimelineResponse>(
+            getGetLidarTimelineQueryKey(activeProject),
+          );
+          return response?.status === 200
+            ? [response.headers.get("ETag"), response.data.lidar_keyframe]
+            : undefined;
+        },
+        refreshReviewLidar: () =>
+          client.invalidateQueries({
+            queryKey: getGetLidarTimelineQueryKey(activeProject),
+            exact: true,
+          }),
+      });
     if (traceHandoff) Object.assign(window, { reviewFrames });
     return () => {
       unsubscribe();
@@ -564,6 +590,9 @@ function Fixture() {
                     ? [grid]
                     : []),
                   ...(trajectoryReview ? [cameraView, trajectory] : []),
+                  ...(timelineReview
+                    ? [speed, aim, orientation, depthOfField, lidar]
+                    : []),
                   {
                     project: {
                       scene: [
@@ -572,6 +601,7 @@ function Fixture() {
                         ...(trajectoryReview ? [] : [CameraViewScene]),
                         FrameProbe,
                         ...(anchorReview ? [AnchorReviewProbe] : []),
+                        ...(lidarSuccessor ? [LidarSubmissionProbe] : []),
                       ],
                     },
                   },

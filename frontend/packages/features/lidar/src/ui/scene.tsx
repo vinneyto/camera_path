@@ -1,14 +1,9 @@
 "use client";
-import {
-  useDisplayedTrajectory,
-  useLidarTimelineResource,
-} from "@camera-path/api/resources";
+import { useDisplayedLidarTimeline } from "@camera-path/api/resources/use-displayed-lidar-timeline";
 
 import { LidarCloud } from "./lidar-cloud";
 export function LidarScene() {
-  const { trajectory } = useDisplayedTrajectory();
-  const timeline = useLidarTimelineResource();
-  const keyframe = timeline.data?.data.lidar_keyframe;
+  const { keyframe, trajectory } = useDisplayedLidarTimeline();
   return keyframe && trajectory?.position_segments.length ? (
     <LidarCloud settings={keyframe} />
   ) : null;

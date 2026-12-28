@@ -1,8 +1,10 @@
 import {
   getListSceneObjectsQueryKey,
   getGetCompiledTrajectoryQueryKey,
+  getGetLidarTimelineQueryKey,
   getListAnchorsQueryKey,
   type getCompiledTrajectoryResponse,
+  type getLidarTimelineResponse,
   type listAnchorsResponse,
   type listSceneObjectsResponse,
 } from "@camera-path/api/client/generated/client";
@@ -15,6 +17,7 @@ export function readCanonicalViewportFrame(
   client: QueryClient,
   projectId: string,
   includeAnchors = false,
+  includeLidar = false,
 ) {
   const scene = client.getQueryState<listSceneObjectsResponse>(
     getListSceneObjectsQueryKey(projectId),
@@ -27,6 +30,17 @@ export function readCanonicalViewportFrame(
         getListAnchorsQueryKey(projectId),
       )
     : undefined;
+  const lidarRead = includeLidar
+    ? client.getQueryState<getLidarTimelineResponse>(
+        getGetLidarTimelineQueryKey(projectId),
+      )
+    : undefined;
+  const lidar =
+    lidarRead?.status === "success" &&
+    lidarRead.data?.status === 200 &&
+    lidarRead.data.data?.lidar_keyframe !== undefined
+      ? lidarRead.data
+      : undefined;
   const anchors =
     anchorList?.status === "success" &&
     anchorList.data?.status === 200 &&
@@ -56,6 +70,7 @@ export function readCanonicalViewportFrame(
   const sceneRevision = readRevision(objects);
   const routeRevision = readRevision(compiled);
   const anchorRevision = readRevision(anchors);
+  const lidarRevision = readRevision(lidar);
   const camera =
     routeRevision >= 0 && compiled?.data.revision === routeRevision
       ? compiled
@@ -65,6 +80,7 @@ export function readCanonicalViewportFrame(
     sceneRevision,
     camera ? routeRevision : -1,
     anchorRevision,
+    lidarRevision,
   );
   return {
     revision,
@@ -74,5 +90,6 @@ export function readCanonicalViewportFrame(
     trajectory: routeRevision === revision ? camera?.data : undefined,
     anchors:
       anchorRevision >= 0 && anchorRevision === revision ? anchors : undefined,
+    lidar: lidarRevision >= 0 && lidarRevision === revision ? lidar : undefined,
   };
 }

@@ -4,6 +4,7 @@ import type {
   SceneObject,
 } from "@camera-path/types/api";
 import { foldProjectedSceneDiff } from "./fold-projected-scene-diff";
+import { isTimelineProposalOperation } from "./is-timeline-proposal-operation";
 import type { ScenePreviewAsset } from "./scene-preview-types";
 
 const NEW_ID =
@@ -135,7 +136,12 @@ export function foldCommentSceneDiff(
   }
 
   for (const [index, op] of operations.entries()) {
-    if (op.op === "set_trajectory" || op.op === "set_pipeline_draft") continue;
+    if (
+      op.op === "set_trajectory" ||
+      op.op === "set_pipeline_draft" ||
+      isTimelineProposalOperation(op)
+    )
+      continue;
     if (op.op === "create_anchor") {
       // This operation has no placement identity and cannot change the graph.
       visit?.(op, index, undefined);

@@ -29,6 +29,7 @@ import { TrajectoryPoseProvider } from "@camera-path/scene-runtime/viewport/traj
 import { useCameraState } from "@camera-path/store";
 import type { Anchor, Vec3 } from "@camera-path/types/project";
 import type { CompiledTrajectory } from "@camera-path/types/trajectory";
+import type { ProjectedCompiledTrajectory } from "@camera-path/types/api";
 import { useThree } from "@react-three/fiber";
 import {
   useLayoutEffect,
@@ -84,6 +85,7 @@ export function SceneContents({
     evidenceCurrent,
     authoritativeTrajectory,
     authoritativeAnchors,
+    authoritativeLidar,
   } = useCanonicalViewportFrame({
     pixelRequest,
     handoff,
@@ -187,14 +189,27 @@ export function SceneContents({
   const presented = after ?? capture;
   // Use the same committed presentation for the graph, line and camera pose.
   // The held store overlay is intentionally not advanced until the frame ack.
-  const frameTrajectory = (
+  const selectedTrajectory = (
     handoff && !showingSuccessor
       ? (handoff.heldTrajectory ?? undefined)
       : (after?.trajectory ??
         (showingSuccessor || capture
           ? authoritativeTrajectory
           : savedTrajectory.data?.data))
-  ) as CompiledTrajectory | undefined;
+  ) as
+    | (CompiledTrajectory & Pick<ProjectedCompiledTrajectory, "lidar_timeline">)
+    | undefined;
+  // A remaining peer's exact projection still wins. Otherwise the granular
+  // successor uses the very envelope checked at submission, including a null
+  // keyframe. Ordinary, capture and legacy frames keep their query fallback.
+  const successorLidar = showingSuccessor && authoritativeLidar?.data;
+  const frameTrajectory = useMemo(
+    () =>
+      successorLidar && selectedTrajectory && !selectedTrajectory.lidar_timeline
+        ? { ...selectedTrajectory, lidar_timeline: successorLidar }
+        : selectedTrajectory,
+    [selectedTrajectory, successorLidar],
+  );
   const frameReadOnly = !!(after?.trajectory || handoff || pixelRequest);
   const panorama = readScenePanorama(
     renderObjects,

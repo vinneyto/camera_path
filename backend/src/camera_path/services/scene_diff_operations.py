@@ -16,7 +16,16 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from typing_extensions import TypedDict
 
-from camera_path.models import AnchorCreate, SpiralSegment, SplineSegment
+from camera_path.models import (
+    AnchorCreate,
+    CameraKeyframeCreate,
+    CameraOrientationKeyframeCreate,
+    DepthOfFieldKeyframeCreate,
+    LidarSettings,
+    SpeedKeyframeCreate,
+    SpiralSegment,
+    SplineSegment,
+)
 from camera_path.persistence.marker_conversions import ArchivedCommentThreadRecord
 from camera_path.persistence.records import CommentPinRecord, SceneObjectRecord
 from camera_path.repositories.exceptions import ReferenceConflictError
@@ -229,7 +238,86 @@ class SceneDiffSetPipelineDraft(SceneDiffObject):
     )
 
 
-CAMERA_COMMANDS = (SceneDiffSetTrajectory, SceneDiffSetPipelineDraft)
+class ProposalKeyframeId(SceneDiffObject):
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+    id: NewPlacementId = Field(description="Fresh canonical UUIDv4 to persist for this entry.")
+
+
+class ProposalAimKeyframe(CameraKeyframeCreate, ProposalKeyframeId):
+    kind: Literal["aim"]
+
+
+class ProposalOrientationKeyframe(CameraOrientationKeyframeCreate, ProposalKeyframeId):
+    kind: Literal["orientation"]
+
+
+class ProposalDepthOfFieldKeyframe(DepthOfFieldKeyframeCreate, ProposalKeyframeId):
+    kind: Literal["depth_of_field"]
+
+
+class ProposalSpeedKeyframe(SpeedKeyframeCreate, ProposalKeyframeId):
+    kind: Literal["speed"]
+
+
+class ProposalLidarTimeline(LidarSettings, ProposalKeyframeId):
+    kind: Literal["lidar"]
+
+
+KeyedTimelineKind = Literal["aim", "orientation", "depth_of_field", "speed"]
+ProposalKeyframe = (
+    ProposalAimKeyframe
+    | ProposalOrientationKeyframe
+    | ProposalDepthOfFieldKeyframe
+    | ProposalSpeedKeyframe
+)
+
+
+class KeyedTimelineTarget(SceneDiffObject):
+    kind: KeyedTimelineKind
+
+
+class LidarTimelineTarget(SceneDiffObject):
+    kind: Literal["lidar"]
+    id: SceneId = Field(description="Exact ID of the saved LiDAR presence entry.")
+
+
+class SceneDiffAddTimeline(SceneDiffObject):
+    op: Literal["add_timeline"]
+    timeline: ProposalKeyframe | ProposalLidarTimeline = Field(
+        discriminator="kind",
+        description="Add an absent track with its first keyframe, or static LiDAR settings.",
+    )
+
+
+class SceneDiffRemoveTimeline(SceneDiffObject):
+    op: Literal["remove_timeline"]
+    timeline: KeyedTimelineTarget | LidarTimelineTarget = Field(
+        discriminator="kind",
+        description="Remove only this project-scoped track, including its own keys and defaults.",
+    )
+
+
+class SceneDiffAddKeyframe(SceneDiffObject):
+    op: Literal["add_keyframe"]
+    keyframe: ProposalKeyframe = Field(
+        discriminator="kind", description="Add a keyframe to a currently present keyed track."
+    )
+
+
+class SceneDiffRemoveKeyframe(SceneDiffObject):
+    op: Literal["remove_keyframe"]
+    timeline: KeyedTimelineKind
+    keyframe_id: SceneId = Field(description="Exact keyframe ID in the named project track.")
+
+
+TIMELINE_COMMANDS = (
+    SceneDiffAddTimeline,
+    SceneDiffRemoveTimeline,
+    SceneDiffAddKeyframe,
+    SceneDiffRemoveKeyframe,
+)
+SINGLE_CAMERA_COMMANDS = (SceneDiffSetTrajectory, SceneDiffSetPipelineDraft)
+CAMERA_COMMANDS = (*SINGLE_CAMERA_COMMANDS, *TIMELINE_COMMANDS)
 
 
 SceneDiffPlacementOperation = (
@@ -248,7 +336,11 @@ SceneDiffOperation = Annotated[
     SceneDiffPlacementOperation
     | SceneDiffCreateAnchor
     | SceneDiffSetTrajectory
-    | SceneDiffSetPipelineDraft,
+    | SceneDiffSetPipelineDraft
+    | SceneDiffAddTimeline
+    | SceneDiffRemoveTimeline
+    | SceneDiffAddKeyframe
+    | SceneDiffRemoveKeyframe,
     Field(discriminator="op"),
 ]
 

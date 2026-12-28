@@ -1,11 +1,15 @@
+import asyncio
+
 import pytest
 from conftest import create_editor_app
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import select
+from sqlalchemy import select, text
 
+from camera_path.api import create_app
 from camera_path.config import Settings
 from camera_path.persistence.records import LidarKeyframeRecord
 from camera_path.repositories import ProjectRepository
+from camera_path.repositories.lidar_timeline import LidarTimelineRepository
 
 
 @pytest.fixture
@@ -13,6 +17,77 @@ async def repository(tmp_path):
     repo = ProjectRepository(f"sqlite+aiosqlite:///{tmp_path / 'lidar.sqlite3'}")
     yield repo
     await repo.close()
+
+
+@pytest.mark.parametrize("change", ["update", "delete", "create"])
+async def test_lidar_get_keeps_body_and_revision_in_one_snapshot(repository, monkeypatch, change):
+    # WAL lets the route writer commit while the reader holds its snapshot.
+    await repository.initialize()
+    async with repository.engine.connect() as connection:
+        assert await connection.scalar(text("PRAGMA journal_mode=WAL")) == "wal"
+
+    settings = Settings(_env_file=None)
+    async with (
+        AsyncClient(
+            transport=ASGITransport(app=create_editor_app(settings, repository)),
+            base_url="http://test",
+        ) as editor,
+        AsyncClient(
+            transport=ASGITransport(app=create_app(settings, repository)), base_url="http://test"
+        ) as guest,
+    ):
+        project = (await editor.post("/api/v1/projects", json={"name": "LiDAR snapshot"})).json()
+        url = f"/api/v1/projects/{project['id']}/camera/lidar"
+        if change != "create":
+            seeded = await editor.patch(
+                url, json={"horizontal_resolution": 12}, headers={"If-Match": '"0"'}
+            )
+            assert seeded.status_code == 200
+        before = await guest.get(url)
+        previous_etag = '"0"' if change == "create" else '"1"'
+        next_etag = '"1"' if change == "create" else '"2"'
+        assert before.status_code == 200
+        assert before.headers["ETag"] == previous_etag
+        if change == "create":
+            assert before.json() == {"lidar_keyframe": None}
+        else:
+            assert before.json()["lidar_keyframe"]["horizontal_resolution"] == 12
+
+        reached, release = asyncio.Event(), asyncio.Event()
+        original_get = LidarTimelineRepository.get
+
+        async def hold_reader(repo, project_id):
+            if asyncio.current_task() is reading and project_id == project["id"]:
+                # The project revision has been selected; the LiDAR row has not.
+                reached.set()
+                await release.wait()
+            return await original_get(repo, project_id)
+
+        monkeypatch.setattr(LidarTimelineRepository, "get", hold_reader)
+        reading = asyncio.create_task(guest.get(url))
+        try:
+            await asyncio.wait_for(reached.wait(), timeout=5)
+            headers = {"If-Match": previous_etag}
+            if change == "delete":
+                write = await editor.delete(url, headers=headers)
+                assert write.status_code == 204
+                expected_after = {"lidar_keyframe": None}
+            else:
+                write = await editor.patch(url, json={"horizontal_resolution": 24}, headers=headers)
+                assert write.status_code == 200
+                expected_after = write.json()
+                assert expected_after["lidar_keyframe"]["horizontal_resolution"] == 24
+            assert write.headers["ETag"] == next_etag
+        finally:
+            release.set()
+            held = await asyncio.wait_for(reading, timeout=5)
+
+        after = await guest.get(url)
+        assert after.status_code == 200
+        assert (after.headers["ETag"], after.json()) == (next_etag, expected_after)
+        assert held.status_code == 200
+        assert (held.headers["ETag"], held.json()) == (previous_etag, before.json())
+        assert "Cache-Control" not in held.headers
 
 
 async def test_single_presence_keyframe_survives_reload_updates_and_other_edits(repository):
@@ -45,7 +120,9 @@ async def test_single_presence_keyframe_survives_reload_updates_and_other_edits(
         await client.post(
             f"/projects/{project['id']}/anchors", json={"label": "A", "surface_position": [1, 2, 3]}
         )
-        assert (await client.get(url)).json()["lidar_keyframe"] == key
+        readback = await client.get(url)
+        assert readback.headers["ETag"] == '"3"'
+        assert readback.json()["lidar_keyframe"] == key
         reloaded = await repository.get(project["id"])
         assert reloaded.camera_track.lidar_keyframe.model_dump() == key
         response = await client.delete(url, headers={"If-Match": '"3"'})
@@ -53,6 +130,9 @@ async def test_single_presence_keyframe_survives_reload_updates_and_other_edits(
         assert (await client.get(url)).json() == {"lidar_keyframe": None}
         await client.patch(url, json={}, headers={"If-Match": '"4"'})
         await client.delete(f"/api/v1/projects/{project['id']}", headers={"If-Match": '"5"'})
+        missing = await client.get(url)
+        assert missing.status_code == 404
+        assert "ETag" not in missing.headers
         async with repository.session_factory() as session:
             assert list(await session.scalars(select(LidarKeyframeRecord))) == []
 

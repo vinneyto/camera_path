@@ -1,6 +1,6 @@
 import type {
   AnchorCreate,
-  CompiledTrajectory,
+  ProjectedCompiledTrajectory,
   ProjectedPipelineDraft,
   SceneObject,
 } from "@camera-path/types/api";
@@ -39,7 +39,7 @@ export type ProposedSceneAnchor = Readonly<{
 // Object identity is the presentation generation, including each After toggle.
 export type ScenePresentation = Readonly<{
   objects: readonly SceneObject[];
-  trajectory?: CompiledTrajectory;
+  trajectory?: ProjectedCompiledTrajectory;
   recreatedIds?: ReadonlySet<string>;
   draftPlacements?: ReadonlyMap<string, string>;
   draftAnchors?: readonly ProposedSceneAnchor[];
@@ -51,8 +51,8 @@ export type SceneReviewAfter = ScenePresentation &
 /** Display-only bridge; neither presentation is a reviewed Apply handle. */
 export type SceneApplyHandoff = Readonly<{
   held: ScenePresentation;
-  /** Route sampled from the held draw, not from canonical revision evidence. */
-  heldTrajectory: CompiledTrajectory | null;
+  /** Trajectory and optional LiDAR projection sampled from the actual draw. */
+  heldTrajectory: ProjectedCompiledTrajectory | null;
   base: SceneReviewBase;
   heldAnchors?: readonly Anchor[];
   successor?: ScenePresentation;

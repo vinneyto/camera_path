@@ -8,6 +8,8 @@
 import type { CameraProposalProjection } from './cameraProposalProjection';
 import type { CommentSceneDiffReceipt } from './commentSceneDiffReceipt';
 import type { CommentSceneDiffState } from './commentSceneDiffState';
+import type { SceneDiffAddKeyframe } from './sceneDiffAddKeyframe';
+import type { SceneDiffAddTimeline } from './sceneDiffAddTimeline';
 import type { SceneDiffCreateAnchor } from './sceneDiffCreateAnchor';
 import type { SceneDiffCreateLight } from './sceneDiffCreateLight';
 import type { SceneDiffCreateModel } from './sceneDiffCreateModel';
@@ -16,6 +18,8 @@ import type { SceneDiffDeleteLight } from './sceneDiffDeleteLight';
 import type { SceneDiffDeleteModel } from './sceneDiffDeleteModel';
 import type { SceneDiffGroupObjects } from './sceneDiffGroupObjects';
 import type { SceneDiffProjection } from './sceneDiffProjection';
+import type { SceneDiffRemoveKeyframe } from './sceneDiffRemoveKeyframe';
+import type { SceneDiffRemoveTimeline } from './sceneDiffRemoveTimeline';
 import type { SceneDiffSetPipelineDraft } from './sceneDiffSetPipelineDraft';
 import type { SceneDiffSetSkybox } from './sceneDiffSetSkybox';
 import type { SceneDiffSetTrajectory } from './sceneDiffSetTrajectory';
@@ -26,7 +30,7 @@ import type { SceneDiffUpdateModel } from './sceneDiffUpdateModel';
 export interface CommentSceneDiff {
   /** Exact camera-route and/or private pipeline-draft Before/After. Omitted on other drafts; null when camera or pipeline dependencies no longer match. */
   camera_projection?: CameraProposalProjection | null;
-  operations: (SceneDiffCreateModel | SceneDiffUpdateModel | SceneDiffDeleteModel | SceneDiffCreateLight | SceneDiffUpdateLight | SceneDiffDeleteLight | SceneDiffSetSkybox | SceneDiffGroupObjects | SceneDiffUngroupObjects | SceneDiffDecomposeGlb | SceneDiffCreateAnchor | SceneDiffSetTrajectory | SceneDiffSetPipelineDraft)[];
+  operations: (SceneDiffCreateModel | SceneDiffUpdateModel | SceneDiffDeleteModel | SceneDiffCreateLight | SceneDiffUpdateLight | SceneDiffDeleteLight | SceneDiffSetSkybox | SceneDiffGroupObjects | SceneDiffUngroupObjects | SceneDiffDecomposeGlb | SceneDiffCreateAnchor | SceneDiffSetTrajectory | SceneDiffSetPipelineDraft | SceneDiffAddTimeline | SceneDiffRemoveTimeline | SceneDiffAddKeyframe | SceneDiffRemoveKeyframe)[];
   /** Server-resolved After delta for structural proposals. Omitted on ordinary drafts; null on a structural draft that no longer matches the saved graph or files. */
   projection?: SceneDiffProjection | null;
   receipt: CommentSceneDiffReceipt | null;

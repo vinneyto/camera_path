@@ -65,6 +65,7 @@ it("refreshes scene queries only when a reconnect advances the loaded revision",
     projectKeys.scenePoints(id),
     projectKeys.segments(id),
     projectKeys.trajectory(id),
+    projectKeys.lidar(id),
   ];
   for (const key of expected) {
     client.setQueryData(key, { headers: new Headers({ ETag: '"4"' }) });
