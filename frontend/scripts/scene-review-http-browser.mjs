@@ -11,6 +11,9 @@ const config = JSON.parse(process.env.CP_REVIEW_HTTP_CONFIG);
 const structural = config.structuralCase !== undefined;
 const trajectory = config.trajectoryCase !== undefined;
 const anchorReview = config.anchorCase !== undefined;
+const appearanceReview =
+  config.appearanceCases !== undefined ||
+  config.appearanceConflict !== undefined;
 assert.equal(
   process.env[
     trajectory
@@ -19,7 +22,9 @@ assert.equal(
         ? "CP_TEST_STRUCTURAL_PREVIEW"
         : anchorReview
           ? "CP_TEST_ANCHOR_PREVIEW"
-          : "CP_TEST_REVIEW_HTTP"
+          : appearanceReview
+            ? "CP_TEST_VIEWPORT_APPEARANCE"
+            : "CP_TEST_REVIEW_HTTP"
   ],
   "1",
 );
@@ -248,6 +253,11 @@ async function run() {
     return verifyStructuralReview({ browser, origin, renderer, token, config });
   }
   if (trajectory) {
+    if (config.trajectoryCase === "timelines") {
+      const { verifyTimelineReview } =
+        await import("./scene-review-fixture/verify-timeline-review.mjs");
+      return verifyTimelineReview({ browser, origin, token, config });
+    }
     const { verifyTrajectoryReview } =
       await import("./scene-review-fixture/verify-trajectory-review.mjs");
     try {
@@ -267,6 +277,17 @@ async function run() {
     const { verifyAnchorReview } =
       await import("./scene-review-fixture/verify-anchor-review.mjs");
     return verifyAnchorReview({ browser, origin, renderer, token, config });
+  }
+  if (appearanceReview) {
+    const { verifyViewportAppearance } =
+      await import("./scene-review-fixture/verify-viewport-appearance.mjs");
+    return verifyViewportAppearance({
+      browser,
+      origin,
+      renderer,
+      token,
+      config,
+    });
   }
   const page = await browser.newPage({
     viewport: mobile

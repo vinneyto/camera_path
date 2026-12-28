@@ -30,8 +30,22 @@ def test_mobile_apply_after_screenshot(editor):
     _exercise_comparison(editor, "mobile", "apply")
 
 
+@pytest.mark.skipif(
+    os.environ.get("CP_TEST_COMPARISON_SCREENSHOT") != "1", reason="requires Chromium"
+)
+def test_desktop_apply_after_screenshot(editor):
+    _exercise_comparison(editor, "desktop", "apply")
+
+
 def _exercise_comparison(editor, layout, lane):
     project = editor.project(f"Synthetic screenshot comparison — {layout}")
+    backgrounds = {"Before": "#132f53", "After": "#365521"}
+    project.mutate(
+        "PATCH",
+        "",
+        200,
+        json={"viewport_appearance": {"background": {"dark": backgrounds["Before"]}}},
+    )
     model = project.mutate(
         "POST",
         "/scene-objects",
@@ -54,6 +68,7 @@ def _exercise_comparison(editor, layout, lane):
         json={
             "revision": 0,
             "operations": [
+                {"op": "set_viewport_background", "changes": {"dark": backgrounds["After"]}},
                 {
                     "op": "update_model",
                     "object_id": model["id"],
@@ -98,6 +113,7 @@ def _exercise_comparison(editor, layout, lane):
                     "capture": capture,
                     "etag": saved.headers["etag"],
                     "revision": draft["revision"],
+                    "backgrounds": backgrounds,
                 }
             ),
         },
@@ -106,6 +122,12 @@ def _exercise_comparison(editor, layout, lane):
     receipt = json.loads(result.stdout.splitlines()[-1])
     print(receipt)
     current = project.get("/scene-objects")
+    metadata = project.get()
+    assert metadata.headers["etag"] == current.headers["etag"]
+    assert (
+        metadata.json()["viewport_appearance"]["background"]["dark"]
+        == backgrounds["After" if lane == "apply" else "Before"]
+    )
     if lane == "apply":
         assert receipt["writes"] == 1 and not receipt["attachments"]
         initial_revision = int(saved.headers["etag"].strip('"'))

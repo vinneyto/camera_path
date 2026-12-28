@@ -54,6 +54,7 @@ from camera_path.services.scene_diff_glb import (
 )
 from camera_path.services.scene_diff_operations import (
     CAMERA_COMMANDS,
+    SINGLE_CAMERA_COMMANDS,
     STRUCTURAL_COMMANDS,
     NewPlacementId,
     SceneDiffCreateAnchor,
@@ -68,6 +69,8 @@ from camera_path.services.scene_diff_operations import (
     SceneDiffOperation,
     SceneDiffSetPipelineDraft,
     SceneDiffSetSkybox,
+    SceneDiffSetViewportBackground,
+    SceneDiffSetViewportVignette,
     SceneDiffUngroupObjects,
     remove_unreferenced_placement,
 )
@@ -80,6 +83,7 @@ from camera_path.services.scene_diff_projection import (
     snapshot,
 )
 from camera_path.services.scene_objects import SceneObjectService
+from camera_path.viewport_appearance import ViewportAppearance
 
 MAX_DIFF_OPERATIONS = 64
 Revision = Annotated[int, Field(ge=0, le=9_007_199_254_740_991, strict=True)]
@@ -105,12 +109,20 @@ class ReplaceCommentSceneDiff(SceneDiffObject):
         camera_seen = set()
         for command in self.operations:
             if isinstance(command, CAMERA_COMMANDS):
-                if command.op in camera_seen:
-                    raise ValueError(f"A proposal may use {command.op} once")
-                camera_seen.add(command.op)
+                if isinstance(command, SINGLE_CAMERA_COMMANDS):
+                    if command.op in camera_seen:
+                        raise ValueError(f"A proposal may use {command.op} once")
+                    camera_seen.add(command.op)
                 continue
-            if isinstance(command, SceneDiffCreateAnchor):
-                continue  # Add-only scene anchors have no authored placement ID.
+            if isinstance(
+                command,
+                (
+                    SceneDiffCreateAnchor,
+                    SceneDiffSetViewportBackground,
+                    SceneDiffSetViewportVignette,
+                ),
+            ):
+                continue  # These operations do not address a scene placement.
             if isinstance(command, SceneDiffSetSkybox):
                 if skybox_seen:
                     raise ValueError("A proposal may set the skybox once")
@@ -818,6 +830,18 @@ class CommentSceneDiffs:
                         await AnchorRepository(session).add(project_id, op.data)
                 elif isinstance(op, SceneDiffSetSkybox):
                     await self._set_skybox(session, project_id, op, validated)
+                elif isinstance(op, (SceneDiffSetViewportBackground, SceneDiffSetViewportVignette)):
+                    # Appearance is not part of the structural placement dry run. The same
+                    # typed patch is folded for display and written only in the Apply transaction.
+                    if not preview:
+                        project = await session.get(ProjectRecord, project_id)
+                        current = ViewportAppearance.from_storage(project.viewport_appearance)
+                        changes = (
+                            current.with_changes({"background": op.changes})
+                            if isinstance(op, SceneDiffSetViewportBackground)
+                            else current.with_changes({"vignette": op.changes})
+                        )
+                        project.viewport_appearance = changes.to_storage()
                 elif isinstance(op, SceneDiffDecomposeGlb):
                     if resolved is None:
                         raise ReferenceConflictError("The GLB decomposition is not prepared")

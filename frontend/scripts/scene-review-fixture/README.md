@@ -129,13 +129,15 @@ reload. Never aim the fixture at shared data.
 CP_TEST_COMPARISON_SCREENSHOT=1 integration/.venv/bin/python -m pytest -q -s -c integration/pyproject.toml integration/tests/test_comment_screenshot_comparison_browser.py
 ```
 
-The production comment composer captures a synthetic moved cube on both sides
-in desktop and emulated touch Chromium. A native render trace checks entry for
-saved-frame flashes, then the fixture checks frozen and attached pixels, a
-separate explicitly canonical capture, and independent HTTP readback. The held
-GLB cases distinguish waiting for the selected side from retiring a request
-when the user switches sides. Set `CP_COMPARISON_SCREENSHOT_DIR` to an existing
-private directory to capture the `draw` cases without browser writes.
+The production comment composer captures a synthetic moved cube and a distinct
+background on each side in desktop and emulated touch Chromium. A native frame
+trace checks entry for saved-frame flashes; the fixture checks frozen and
+attached pixels, camera metadata, an explicitly canonical capture, and independent
+HTTP readback. Held GLB cases distinguish waiting for the selected side from
+retiring a request when the user switches sides. The Apply cases verify zero
+POSTs during capture and from retired preflights, followed by one fresh Apply and
+saved readback on disposable state. For write-free PNGs, select only the `draw`
+cases with `-k draw` and set `CP_COMPARISON_SCREENSHOT_DIR` to a private directory.
 
 ## Comment placement over a pending preview
 

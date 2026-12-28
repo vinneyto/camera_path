@@ -42,6 +42,40 @@ The second migration reads the current snapshot from the previous `projects` /
 `project_snapshots` schema and writes it into normalized resource tables. Older undo/redo stacks
 are intentionally discarded; CP-41 and CP-42 introduce the replacement command-based history.
 
+### Project viewport appearance
+
+`GET /api/v1/projects/{project_id}` returns `viewport_appearance` with the project revision.
+`PATCH` on the same URL with the current `If-Match` can update the name or patch presentation:
+
+```json
+{
+  "viewport_appearance": {
+    "background": { "light": "#d8c8b7", "dark": null },
+    "vignette": { "enabled": true }
+  }
+}
+```
+
+Use six-digit sRGB hex colors. Omit a key to leave it alone; set a theme color to `null` to
+restore the existing theme backdrop. A skybox still takes precedence over that solid color.
+The vignette defaults to disabled, with `size: 0.38`, `intensity: 0.22`, `softness: 1`, and
+`tint: "#3b2e25"`. Its three numeric values range from 0 to 1. `vignette: null` resets only
+the vignette; `enabled: false` retains the authored parameters. Neither setting changes the
+application theme, preferences, lighting or scene objects.
+
+For comment review, use `{"op":"set_viewport_background","changes":{"light":null}}` or
+`{"op":"set_viewport_vignette","changes":{"enabled":true}}` in the existing scene proposal.
+Each uses the same patch rules and may be submitted alone or alongside other operations.
+Replace only saves a draft. The editor's explicit Apply is guarded by the reviewed project and
+proposal revisions and commits the settings and Apply receipt together.
+
+Migration `20261227_0072` is additive and leaves predecessor project rows at defaults. Deploy
+the migration and API before the new client; wait for the compatible client before publishing
+appearance proposals. Old clients do not review these operations, and a predecessor backend cannot
+decode pending appearance operations. Do not treat code-only API rollback as a writable proposal
+rollback with such drafts present. Schema downgrade refuses to drop authored settings or leave
+unsupported pending appearance commands behind.
+
 ### Scene object groups
 
 Under `/api/v1/projects/{project_id}/scene-objects`, `POST /group` accepts two or more
@@ -138,6 +172,12 @@ inside the outline). Do not send derived values or label text in writes. Agent C
 are `createAreaMeasurement`, `listAreaMeasurements`, `getAreaMeasurement`, `updateAreaMeasurement`,
 and `deleteAreaMeasurement`. Project reset removes that project's rings in its existing transaction;
 project deletion cascades. The area migration refuses to downgrade while saved rings exist.
+
+### Standalone scene text labels
+
+Use [scene text labels](docs/scene-text-labels.md) to author plain text or safe Markdown at an
+independent world point with the project-scoped API and agent CLI. Line mode, fixed width, and
+optional internal scrolling are saved per label. Labels do not create measurement geometry.
 
 ### Comment pin threads
 

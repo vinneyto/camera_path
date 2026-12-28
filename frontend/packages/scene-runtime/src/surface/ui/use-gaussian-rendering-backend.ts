@@ -1,6 +1,6 @@
 "use client";
 import { useFrame, useThree } from "@react-three/fiber";
-import { useEffect, useLayoutEffect, useMemo } from "react";
+import { useLayoutEffect, useMemo } from "react";
 import { WebGLRenderer } from "three";
 import { WebGPURenderer } from "three/webgpu";
 
@@ -42,7 +42,7 @@ export function useGaussianRenderingBackend(
     throw new TypeError("Unsupported Three.js renderer");
   }, [additionalCloudLayers, pipeline, renderer]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (backend instanceof SparkGaussianRenderingBackend) {
       backend.setBackground(background);
     }

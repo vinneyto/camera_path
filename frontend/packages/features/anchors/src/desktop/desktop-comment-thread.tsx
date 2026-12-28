@@ -332,6 +332,7 @@ export function DesktopCommentThread({
             selection={selection}
             canApply={canEdit}
             disabled={disabled || annotating || Boolean(attempt?.pending)}
+            captureApplyGuard={annotation.captureApplyGuard}
           />
         )}
         {canEdit && (

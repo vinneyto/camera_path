@@ -4,13 +4,17 @@ import {
   observeWebGpuDeviceLoss,
   useOptionalRenderPipeline,
 } from "@camera-path/render-pipeline";
-import type { CommentSceneView } from "@camera-path/types/api";
+import type {
+  CommentSceneView,
+  ViewportVignette,
+} from "@camera-path/types/api";
 import { addAfterEffect, useFrame, useThree } from "@react-three/fiber";
 import { useEffectEvent, useLayoutEffect, useRef } from "react";
 import { copySceneFrame } from "./copy-scene-frame";
 import { isUsableSceneView } from "./is-usable-scene-view";
 import { readSceneFrameMetadata } from "./read-scene-frame-metadata";
 import { useViewportServices } from "./viewport-provider";
+import { ViewportVignetteLayer } from "./viewport-vignette-layer";
 import type { ScenePresentation } from "@camera-path/store/editor-store";
 import type {
   CommentFrameScope,
@@ -24,6 +28,9 @@ type ReadyPixels = Readonly<{
 
 export function SceneFrameCapture({
   after,
+  backgroundOverride,
+  fallbackBackground,
+  vignette,
   trajectory = null,
   readOnlyReview = false,
   pixelsReadyFor,
@@ -35,6 +42,9 @@ export function SceneFrameCapture({
   onHandoffFrame,
 }: {
   after?: ScenePresentation;
+  backgroundOverride?: string;
+  fallbackBackground?: string;
+  vignette?: ViewportVignette;
   trajectory?: NonNullable<ScenePresentation["trajectory"]> | null;
   readOnlyReview?: boolean;
   pixelsReadyFor?: ReadyPixels;
@@ -64,6 +74,9 @@ export function SceneFrameCapture({
   const rendererUsable = useRef<() => boolean>(undefined);
   const frame = useRef<{
     after?: ScenePresentation;
+    backgroundOverride?: string;
+    fallbackBackground?: string;
+    vignette?: ViewportVignette;
     trajectory: typeof trajectory;
     readOnlyReview: boolean;
     pixelsReadyFor?: ReadyPixels;
@@ -106,6 +119,9 @@ export function SceneFrameCapture({
       // a readiness report that might have arrived after this frame began.
       frame.current = {
         after,
+        backgroundOverride,
+        fallbackBackground,
+        vignette,
         trajectory,
         readOnlyReview,
         pixelsReadyFor,
@@ -127,6 +143,9 @@ export function SceneFrameCapture({
   ]);
   useLayoutEffect(() => {
     const canvas = gl.domElement;
+    const vignetteLayer = new ViewportVignetteLayer(canvas);
+    const previousBackground = canvas.style.backgroundColor;
+    let presentedBackground: string | undefined;
     const lossError = "The scene graphics context was lost.";
     const disconnect = frameCapture.connect(
       () => get().invalidate(),
@@ -163,6 +182,12 @@ export function SceneFrameCapture({
       if (current.gl !== gl) return;
       frameCapture.checkRenderer();
       if (frameCapture.error) return;
+      const { backgroundOverride, fallbackBackground, vignette } = presented;
+      if (presentedBackground !== backgroundOverride) {
+        presentedBackground = backgroundOverride;
+        canvas.style.backgroundColor = backgroundOverride ?? previousBackground;
+      }
+      const mask = vignetteLayer.show(vignette);
       let view: CommentSceneView | undefined;
       try {
         const source = readSceneFrameMetadata(canvas, current.camera);
@@ -192,7 +217,11 @@ export function SceneFrameCapture({
         return;
       frameCapture.accept(() => {
         if (!view) throw new Error("The presented scene frame is not usable.");
-        return copySceneFrame(canvas, view);
+        return copySceneFrame(canvas, view, {
+          backdrop:
+            backgroundOverride ?? (mask ? fallbackBackground : undefined),
+          mask,
+        });
       });
     }
     const unregister = registerAfterRender
@@ -203,6 +232,9 @@ export function SceneFrameCapture({
     );
     return () => {
       frame.current = undefined;
+      vignetteLayer.dispose();
+      if (presentedBackground !== undefined)
+        canvas.style.backgroundColor = previousBackground;
       rendererUsable.current = undefined;
       stopObserving?.();
       canvas.removeEventListener("webglcontextlost", loseContext);

@@ -136,6 +136,9 @@ import type {
   ScenePoint,
   ScenePointCreate,
   ScenePointUpdate,
+  SceneTextLabel,
+  SceneTextLabelCreate,
+  SceneTextLabelUpdate,
   SessionResponse,
   SignInMethod,
   SpeedKeyframe,
@@ -7256,7 +7259,7 @@ export const getGetProjectUrl = (projectId: string,) => {
 }
 
 /**
- * Return project metadata including stored model bounds and its revision ETag.
+ * Return project metadata including model bounds, viewport appearance and revision ETag.
  * @summary Get project metadata
  */
 export const getProject = async (projectId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<getProjectResponse> => {
@@ -7397,8 +7400,8 @@ export const getUpdateProjectUrl = (projectId: string,) => {
 }
 
 /**
- * Rename a project and return the changed metadata resource.
- * @summary Rename a project
+ * Rename a project or patch its viewport appearance. Omitted fields stay unchanged; null clears an individual theme color or resets the vignette.
+ * @summary Update a project
  */
 export const updateProject = async (projectId: string,
     projectUpdate: ProjectUpdate, options?: Parameters<typeof orvalFetch>[1]): Promise<updateProjectResponse> => {
@@ -7465,7 +7468,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type UpdateProjectMutationVariables = {projectId: string;data: ProjectUpdate}
 
     /**
- * @summary Rename a project
+ * @summary Update a project
  */
 export const useUpdateProject = <TError = void | ErrorResponse,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateProject>>, TError,UpdateProjectMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
@@ -18803,6 +18806,647 @@ export const useUpdateScenePoint = <TError = void | ErrorResponse,
         TContext
       > => {
       return useMutation(getUpdateScenePointMutationOptions(options), queryClient);
+    }
+
+export type listSceneTextLabelsResponse200 = {
+  data: SceneTextLabel[]
+  status: 200
+}
+
+export type listSceneTextLabelsResponse404 = {
+  data: ErrorResponse
+  status: 404
+}
+
+export type listSceneTextLabelsResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type listSceneTextLabelsResponseSuccess = (listSceneTextLabelsResponse200) & {
+  headers: Headers;
+};
+export type listSceneTextLabelsResponseError = (listSceneTextLabelsResponse404 | listSceneTextLabelsResponse422) & {
+  headers: Headers;
+};
+
+export type listSceneTextLabelsResponse = (listSceneTextLabelsResponseSuccess | listSceneTextLabelsResponseError)
+
+export const getListSceneTextLabelsUrl = (projectId: string,) => {
+
+
+
+
+  return `/api/v1/projects/${projectId}/scene-text-labels`
+}
+
+/**
+ * List saved standalone text labels at the current project revision.
+ * @summary List scene text labels
+ */
+export const listSceneTextLabels = async (projectId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<listSceneTextLabelsResponse> => {
+
+  return orvalFetch<listSceneTextLabelsResponse>(getListSceneTextLabelsUrl(projectId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListSceneTextLabelsQueryKey = (projectId: string,) => {
+    return [
+    `/api/v1/projects/${projectId}/scene-text-labels`
+    ] as const;
+    }
+
+
+export const getListSceneTextLabelsQueryOptions = <TData = Awaited<ReturnType<typeof listSceneTextLabels>>, TError = ErrorResponse | HTTPValidationError>(projectId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listSceneTextLabels>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListSceneTextLabelsQueryKey(projectId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listSceneTextLabels>>> = ({ signal }) => listSceneTextLabels(projectId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: projectId !== null && projectId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listSceneTextLabels>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListSceneTextLabelsQueryResult = NonNullable<Awaited<ReturnType<typeof listSceneTextLabels>>>
+export type ListSceneTextLabelsQueryError = ErrorResponse | HTTPValidationError
+
+
+export function useListSceneTextLabels<TData = Awaited<ReturnType<typeof listSceneTextLabels>>, TError = ErrorResponse | HTTPValidationError>(
+ projectId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listSceneTextLabels>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listSceneTextLabels>>,
+          TError,
+          Awaited<ReturnType<typeof listSceneTextLabels>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListSceneTextLabels<TData = Awaited<ReturnType<typeof listSceneTextLabels>>, TError = ErrorResponse | HTTPValidationError>(
+ projectId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listSceneTextLabels>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listSceneTextLabels>>,
+          TError,
+          Awaited<ReturnType<typeof listSceneTextLabels>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListSceneTextLabels<TData = Awaited<ReturnType<typeof listSceneTextLabels>>, TError = ErrorResponse | HTTPValidationError>(
+ projectId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listSceneTextLabels>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary List scene text labels
+ */
+
+export function useListSceneTextLabels<TData = Awaited<ReturnType<typeof listSceneTextLabels>>, TError = ErrorResponse | HTTPValidationError>(
+ projectId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listSceneTextLabels>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListSceneTextLabelsQueryOptions(projectId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export type createSceneTextLabelResponse201 = {
+  data: SceneTextLabel
+  status: 201
+}
+
+export type createSceneTextLabelResponse401 = {
+  data: void
+  status: 401
+}
+
+export type createSceneTextLabelResponse404 = {
+  data: ErrorResponse
+  status: 404
+}
+
+export type createSceneTextLabelResponse409 = {
+  data: ErrorResponse
+  status: 409
+}
+
+export type createSceneTextLabelResponse422 = {
+  data: ErrorResponse
+  status: 422
+}
+
+export type createSceneTextLabelResponse428 = {
+  data: ErrorResponse
+  status: 428
+}
+
+export type createSceneTextLabelResponseSuccess = (createSceneTextLabelResponse201) & {
+  headers: Headers;
+};
+export type createSceneTextLabelResponseError = (createSceneTextLabelResponse401 | createSceneTextLabelResponse404 | createSceneTextLabelResponse409 | createSceneTextLabelResponse422 | createSceneTextLabelResponse428) & {
+  headers: Headers;
+};
+
+export type createSceneTextLabelResponse = (createSceneTextLabelResponseSuccess | createSceneTextLabelResponseError)
+
+export const getCreateSceneTextLabelUrl = (projectId: string,) => {
+
+
+
+
+  return `/api/v1/projects/${projectId}/scene-text-labels`
+}
+
+/**
+ * Save standalone text at a world-space point without creating scene geometry. Defaults to plain text, single-line, fit to content and no vertical scrolling.
+ * @summary Create a scene text label
+ */
+export const createSceneTextLabel = async (projectId: string,
+    sceneTextLabelCreate: SceneTextLabelCreate, options?: Parameters<typeof orvalFetch>[1]): Promise<createSceneTextLabelResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return orvalFetch<createSceneTextLabelResponse>(getCreateSceneTextLabelUrl(projectId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(sceneTextLabelCreate)
+  }
+);}
+
+
+
+
+
+export const getCreateSceneTextLabelMutationKey = () => ['createSceneTextLabel'] as const;
+
+export const getCreateSceneTextLabelMutationOptions = <TError = void | ErrorResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createSceneTextLabel>>, TError,CreateSceneTextLabelMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createSceneTextLabel>>, TError,CreateSceneTextLabelMutationVariables, TContext> => {
+
+const mutationKey = getCreateSceneTextLabelMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createSceneTextLabel>>, CreateSceneTextLabelMutationVariables> = (props) => {
+          const {projectId,data} = props ?? {};
+
+          return  createSceneTextLabel(projectId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreateSceneTextLabelMutationResult = NonNullable<Awaited<ReturnType<typeof createSceneTextLabel>>>
+    export type CreateSceneTextLabelMutationBody = SceneTextLabelCreate
+    export type CreateSceneTextLabelMutationError = void | ErrorResponse
+    export type CreateSceneTextLabelMutationVariables = {projectId: string;data: SceneTextLabelCreate}
+
+    /**
+ * @summary Create a scene text label
+ */
+export const useCreateSceneTextLabel = <TError = void | ErrorResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createSceneTextLabel>>, TError,CreateSceneTextLabelMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof createSceneTextLabel>>,
+        TError,
+        CreateSceneTextLabelMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCreateSceneTextLabelMutationOptions(options), queryClient);
+    }
+
+export type deleteSceneTextLabelResponse204 = {
+  data: void
+  status: 204
+}
+
+export type deleteSceneTextLabelResponse401 = {
+  data: void
+  status: 401
+}
+
+export type deleteSceneTextLabelResponse403 = {
+  data: void
+  status: 403
+}
+
+export type deleteSceneTextLabelResponse404 = {
+  data: ErrorResponse
+  status: 404
+}
+
+export type deleteSceneTextLabelResponse409 = {
+  data: ErrorResponse
+  status: 409
+}
+
+export type deleteSceneTextLabelResponse422 = {
+  data: ErrorResponse
+  status: 422
+}
+
+export type deleteSceneTextLabelResponse428 = {
+  data: ErrorResponse
+  status: 428
+}
+
+export type deleteSceneTextLabelResponseSuccess = (deleteSceneTextLabelResponse204) & {
+  headers: Headers;
+};
+export type deleteSceneTextLabelResponseError = (deleteSceneTextLabelResponse401 | deleteSceneTextLabelResponse403 | deleteSceneTextLabelResponse404 | deleteSceneTextLabelResponse409 | deleteSceneTextLabelResponse422 | deleteSceneTextLabelResponse428) & {
+  headers: Headers;
+};
+
+export type deleteSceneTextLabelResponse = (deleteSceneTextLabelResponseSuccess | deleteSceneTextLabelResponseError)
+
+export const getDeleteSceneTextLabelUrl = (projectId: string,
+    labelId: string,) => {
+
+
+
+
+  return `/api/v1/projects/${projectId}/scene-text-labels/${labelId}`
+}
+
+/**
+ * Delete the standalone label without changing other scene resources.
+ * @summary Delete a scene text label
+ */
+export const deleteSceneTextLabel = async (projectId: string,
+    labelId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<deleteSceneTextLabelResponse> => {
+
+  return orvalFetch<deleteSceneTextLabelResponse>(getDeleteSceneTextLabelUrl(projectId,labelId),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+
+
+export const getDeleteSceneTextLabelMutationKey = () => ['deleteSceneTextLabel'] as const;
+
+export const getDeleteSceneTextLabelMutationOptions = <TError = void | ErrorResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteSceneTextLabel>>, TError,DeleteSceneTextLabelMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof deleteSceneTextLabel>>, TError,DeleteSceneTextLabelMutationVariables, TContext> => {
+
+const mutationKey = getDeleteSceneTextLabelMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof deleteSceneTextLabel>>, DeleteSceneTextLabelMutationVariables> = (props) => {
+          const {projectId,labelId} = props ?? {};
+
+          return  deleteSceneTextLabel(projectId,labelId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type DeleteSceneTextLabelMutationResult = NonNullable<Awaited<ReturnType<typeof deleteSceneTextLabel>>>
+
+    export type DeleteSceneTextLabelMutationError = void | ErrorResponse
+    export type DeleteSceneTextLabelMutationVariables = {projectId: string;labelId: string}
+
+    /**
+ * @summary Delete a scene text label
+ */
+export const useDeleteSceneTextLabel = <TError = void | ErrorResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteSceneTextLabel>>, TError,DeleteSceneTextLabelMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof deleteSceneTextLabel>>,
+        TError,
+        DeleteSceneTextLabelMutationVariables,
+        TContext
+      > => {
+      return useMutation(getDeleteSceneTextLabelMutationOptions(options), queryClient);
+    }
+
+export type getSceneTextLabelResponse200 = {
+  data: SceneTextLabel
+  status: 200
+}
+
+export type getSceneTextLabelResponse404 = {
+  data: ErrorResponse
+  status: 404
+}
+
+export type getSceneTextLabelResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type getSceneTextLabelResponseSuccess = (getSceneTextLabelResponse200) & {
+  headers: Headers;
+};
+export type getSceneTextLabelResponseError = (getSceneTextLabelResponse404 | getSceneTextLabelResponse422) & {
+  headers: Headers;
+};
+
+export type getSceneTextLabelResponse = (getSceneTextLabelResponseSuccess | getSceneTextLabelResponseError)
+
+export const getGetSceneTextLabelUrl = (projectId: string,
+    labelId: string,) => {
+
+
+
+
+  return `/api/v1/projects/${projectId}/scene-text-labels/${labelId}`
+}
+
+/**
+ * Read saved text, world-space position and layout at the current project revision.
+ * @summary Get a scene text label
+ */
+export const getSceneTextLabel = async (projectId: string,
+    labelId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<getSceneTextLabelResponse> => {
+
+  return orvalFetch<getSceneTextLabelResponse>(getGetSceneTextLabelUrl(projectId,labelId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetSceneTextLabelQueryKey = (projectId: string,
+    labelId: string,) => {
+    return [
+    `/api/v1/projects/${projectId}/scene-text-labels/${labelId}`
+    ] as const;
+    }
+
+
+export const getGetSceneTextLabelQueryOptions = <TData = Awaited<ReturnType<typeof getSceneTextLabel>>, TError = ErrorResponse | HTTPValidationError>(projectId: string,
+    labelId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSceneTextLabel>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetSceneTextLabelQueryKey(projectId,labelId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getSceneTextLabel>>> = ({ signal }) => getSceneTextLabel(projectId,labelId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: projectId !== null && projectId !== undefined && labelId !== null && labelId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getSceneTextLabel>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetSceneTextLabelQueryResult = NonNullable<Awaited<ReturnType<typeof getSceneTextLabel>>>
+export type GetSceneTextLabelQueryError = ErrorResponse | HTTPValidationError
+
+
+export function useGetSceneTextLabel<TData = Awaited<ReturnType<typeof getSceneTextLabel>>, TError = ErrorResponse | HTTPValidationError>(
+ projectId: string,
+    labelId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSceneTextLabel>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getSceneTextLabel>>,
+          TError,
+          Awaited<ReturnType<typeof getSceneTextLabel>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetSceneTextLabel<TData = Awaited<ReturnType<typeof getSceneTextLabel>>, TError = ErrorResponse | HTTPValidationError>(
+ projectId: string,
+    labelId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSceneTextLabel>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getSceneTextLabel>>,
+          TError,
+          Awaited<ReturnType<typeof getSceneTextLabel>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetSceneTextLabel<TData = Awaited<ReturnType<typeof getSceneTextLabel>>, TError = ErrorResponse | HTTPValidationError>(
+ projectId: string,
+    labelId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSceneTextLabel>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Get a scene text label
+ */
+
+export function useGetSceneTextLabel<TData = Awaited<ReturnType<typeof getSceneTextLabel>>, TError = ErrorResponse | HTTPValidationError>(
+ projectId: string,
+    labelId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSceneTextLabel>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetSceneTextLabelQueryOptions(projectId,labelId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export type updateSceneTextLabelResponse200 = {
+  data: SceneTextLabel
+  status: 200
+}
+
+export type updateSceneTextLabelResponse401 = {
+  data: void
+  status: 401
+}
+
+export type updateSceneTextLabelResponse404 = {
+  data: ErrorResponse
+  status: 404
+}
+
+export type updateSceneTextLabelResponse409 = {
+  data: ErrorResponse
+  status: 409
+}
+
+export type updateSceneTextLabelResponse422 = {
+  data: ErrorResponse
+  status: 422
+}
+
+export type updateSceneTextLabelResponse428 = {
+  data: ErrorResponse
+  status: 428
+}
+
+export type updateSceneTextLabelResponseSuccess = (updateSceneTextLabelResponse200) & {
+  headers: Headers;
+};
+export type updateSceneTextLabelResponseError = (updateSceneTextLabelResponse401 | updateSceneTextLabelResponse404 | updateSceneTextLabelResponse409 | updateSceneTextLabelResponse422 | updateSceneTextLabelResponse428) & {
+  headers: Headers;
+};
+
+export type updateSceneTextLabelResponse = (updateSceneTextLabelResponseSuccess | updateSceneTextLabelResponseError)
+
+export const getUpdateSceneTextLabelUrl = (projectId: string,
+    labelId: string,) => {
+
+
+
+
+  return `/api/v1/projects/${projectId}/scene-text-labels/${labelId}`
+}
+
+/**
+ * Change position, text or layout without changing the saved ID. Omitted fields are preserved; null clears the width or height. Changing layout never rewrites text.
+ * @summary Update a scene text label
+ */
+export const updateSceneTextLabel = async (projectId: string,
+    labelId: string,
+    sceneTextLabelUpdate: SceneTextLabelUpdate, options?: Parameters<typeof orvalFetch>[1]): Promise<updateSceneTextLabelResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return orvalFetch<updateSceneTextLabelResponse>(getUpdateSceneTextLabelUrl(projectId,labelId),
+  {
+    ...options,
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(sceneTextLabelUpdate)
+  }
+);}
+
+
+
+
+
+export const getUpdateSceneTextLabelMutationKey = () => ['updateSceneTextLabel'] as const;
+
+export const getUpdateSceneTextLabelMutationOptions = <TError = void | ErrorResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateSceneTextLabel>>, TError,UpdateSceneTextLabelMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof updateSceneTextLabel>>, TError,UpdateSceneTextLabelMutationVariables, TContext> => {
+
+const mutationKey = getUpdateSceneTextLabelMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof updateSceneTextLabel>>, UpdateSceneTextLabelMutationVariables> = (props) => {
+          const {projectId,labelId,data} = props ?? {};
+
+          return  updateSceneTextLabel(projectId,labelId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type UpdateSceneTextLabelMutationResult = NonNullable<Awaited<ReturnType<typeof updateSceneTextLabel>>>
+    export type UpdateSceneTextLabelMutationBody = SceneTextLabelUpdate
+    export type UpdateSceneTextLabelMutationError = void | ErrorResponse
+    export type UpdateSceneTextLabelMutationVariables = {projectId: string;labelId: string;data: SceneTextLabelUpdate}
+
+    /**
+ * @summary Update a scene text label
+ */
+export const useUpdateSceneTextLabel = <TError = void | ErrorResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateSceneTextLabel>>, TError,UpdateSceneTextLabelMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof updateSceneTextLabel>>,
+        TError,
+        UpdateSceneTextLabelMutationVariables,
+        TContext
+      > => {
+      return useMutation(getUpdateSceneTextLabelMutationOptions(options), queryClient);
     }
 
 export type createSpiralSegmentResponse201 = {

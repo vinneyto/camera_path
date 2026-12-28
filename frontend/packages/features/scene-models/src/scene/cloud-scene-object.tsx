@@ -14,10 +14,11 @@ import type { SceneObject } from "@camera-path/types/api";
 import type { ThreeElements } from "@react-three/fiber";
 import { CloudLoadingRing } from "./cloud-loading-ring";
 import { transformSceneObjectBounds } from "./transform-scene-object-bounds";
+import { sceneModelSourceKey } from "./scene-model-source-key";
 
 export interface CloudSceneObjectProps extends Omit<
   SceneSurfaceProps,
-  "source" | "sceneObjectId"
+  "source" | "sceneObjectId" | "fileKey"
 > {
   cloud: SceneObject;
   worldMatrix: Matrix4;
@@ -64,6 +65,10 @@ export function CloudSceneObject({
   ...props
 }: CloudSceneObjectProps) {
   // Source identity is consumed by the resource lease effect.
+  const fileKey =
+    cloud.library_asset_id && cloud.library_asset_file_id
+      ? sceneModelSourceKey(cloud)
+      : undefined;
   const source = useMemo(() => {
     if (
       !cloud.download_url ||
@@ -123,6 +128,7 @@ export function CloudSceneObject({
             name={cloud.id}
             sceneObjectId={cloud.id}
             resourceKey={resourceKey}
+            fileKey={fileKey}
             retry={retry}
             initialWorldMatrix={initialWorldMatrix}
             source={source}

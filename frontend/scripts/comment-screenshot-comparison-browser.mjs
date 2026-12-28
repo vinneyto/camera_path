@@ -22,10 +22,11 @@ const {
   capture,
   etag,
   revision,
+  backgrounds,
 } = JSON.parse(process.env.CP_SCREENSHOT_CONFIG);
 assert.equal(new URL(backend).hostname, "127.0.0.1");
 assert.ok(process.env.CP_SCREENSHOT_TOKEN);
-assert.ok(lane !== "apply" || (layout === "mobile" && !capture));
+assert.ok(lane !== "apply" || !capture);
 const root = new URL("../", import.meta.url);
 const { paths } = JSON.parse(
   await readFile(new URL("tsconfig.json", root), "utf8"),
@@ -179,6 +180,11 @@ try {
     await locator.tap({ trial: true });
     await tap(locator);
   };
+  const tryDisabledControl = async (locator) => {
+    if (mobile) return tap(locator);
+    const { x, y, width, height } = await locator.boundingBox();
+    await page.mouse.click(x + width / 2, y + height / 2);
+  };
   const canvas = page.locator("canvas[aria-label='Annotation canvas']");
   const raster = page.locator(
     "[data-scene-annotation] div[aria-hidden=true] > canvas",
@@ -206,6 +212,14 @@ try {
       expected === "Before" ? [true, false] : [false, true],
       `${label}: wanted ${expected}; sampled ${JSON.stringify([left, right])}`,
     );
+  };
+  const frameMatches = (samples, expected, label) => {
+    pixelsMatch(samples, expected, label);
+    const rgb = backgrounds[expected]
+      .slice(1)
+      .match(/../g)
+      .map((channel) => Number.parseInt(channel, 16));
+    assert.deepEqual(samples[2], [...rgb, 255], `${label}: background`);
   };
   const png = (label) =>
     capture &&
@@ -279,14 +293,14 @@ try {
     const frames = await page.evaluate(() => window.finishScreenshotTrace());
     assert.ok(frames.length, "no native frames sampled on entry");
     for (const rendered of frames) {
-      pixelsMatch(
+      frameMatches(
         rendered.samples,
         side,
         `native frame on ${side} entry (${rendered.frameKind ?? "preview"})`,
       );
       assert.deepEqual(rendered.view.view_matrix, shot.view.view_matrix);
     }
-    pixelsMatch(
+    frameMatches(
       await readFrozen(shot.points),
       side,
       "frozen annotation raster",
@@ -433,7 +447,7 @@ try {
           },
           { png, points: shot.points },
         );
-        pixelsMatch(samples, side, "serialized attachment pixels");
+        frameMatches(samples, side, "serialized attachment pixels");
         attachments.push({
           text,
           metadata,
@@ -484,8 +498,8 @@ try {
     if (lane === "apply") {
       const apply = button("Apply changes");
       const disabled = await apply.isDisabled();
-      // Tap the real button's center without Playwright waiting for enablement.
-      await tap(apply);
+      // Try the real button without Playwright waiting for enablement.
+      await tryDisabledControl(apply);
       if (!disabled) {
         const post = await Promise.race([
           earlyApply.promise.then(() => true),
@@ -502,16 +516,16 @@ try {
         .filter({ hasText: "Could not capture the scene frame." })
         .waitFor();
       assert.equal(await apply.isDisabled(), true);
-      await tap(apply);
+      await tryDisabledControl(apply);
       assert.equal(applyAttempts, 0);
       const retry = await begin();
       held.resolve();
       await finish("After", retry);
-      assert.equal(
-        await apply.count(),
-        0,
-        "Apply must be absent while drawing",
-      );
+      if (await apply.count()) {
+        assert.ok(await apply.isDisabled(), "Apply is available while drawing");
+        await tryDisabledControl(apply);
+      }
+      assert.equal(applyAttempts, 0);
       await closeShot("After");
       await frame();
       assert.equal(await apply.isEnabled(), true);
@@ -536,7 +550,7 @@ try {
       await frame();
       await frame();
       const blockedApplyPosts = applyAttempts;
-      assert.equal(blockedApplyPosts, 0);
+      assert.equal(blockedApplyPosts, 0, "retired preflight attempted Apply");
 
       const { visibleModels: preview, nestedPlacementTag } =
         await page.evaluate(() => window.readReviewFrame());

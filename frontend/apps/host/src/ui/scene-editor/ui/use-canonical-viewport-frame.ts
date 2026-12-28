@@ -1,4 +1,8 @@
-import { useListAnchors } from "@camera-path/api/client/generated/client";
+import {
+  useGetLidarTimeline,
+  useGetProject,
+  useListAnchors,
+} from "@camera-path/api/client/generated/client";
 import {
   useCompiledTrajectoryResource,
   useSceneModels,
@@ -9,6 +13,7 @@ import type {
   SceneApplyHandoff,
   ScenePresentation,
   SceneReview,
+  SceneReviewBase,
 } from "@camera-path/store/editor-store";
 import type { ScenePixelRequest } from "@camera-path/scene-runtime/viewport/viewport-frame-capture";
 import type { CompiledTrajectory } from "@camera-path/types/trajectory";
@@ -33,23 +38,42 @@ export function useCanonicalViewportFrame({
   const savedTrajectory = useCompiledTrajectoryResource();
   const client = useQueryClient();
   const projectId = useProjectId();
+  const projectQuery = useGetProject(projectId, {
+    query: { notifyOnChangeProps: ["status", "data", "fetchStatus"] },
+  });
+  const successor = handoff?.successor;
   const needsAnchors = handoff?.heldAnchors !== undefined;
+  // Only granular trajectory projections carry an explicit LiDAR envelope.
+  const needsLidar = !!(
+    handoff?.heldTrajectory?.lidar_timeline ||
+    successor?.trajectory?.lidar_timeline
+  );
   const anchorList = useListAnchors(projectId, {
     query: {
-      enabled: needsAnchors && !!handoff?.successor,
+      enabled: needsAnchors && !!successor,
       // The scheduler reads live query evidence; even an error retaining the
       // same data must retire the React-side candidate.
       notifyOnChangeProps: ["status", "data", "fetchStatus"],
     },
   });
-  const evidence = readCanonicalViewportFrame(client, projectId, needsAnchors);
+  const lidarRead = useGetLidarTimeline(projectId, {
+    query: {
+      enabled: needsLidar && !!successor,
+      notifyOnChangeProps: ["status", "data", "fetchStatus"],
+    },
+  });
+  const evidence = readCanonicalViewportFrame(
+    client,
+    projectId,
+    needsAnchors,
+    needsLidar,
+  );
   const saved = savedTrajectory.data?.data;
-  const { revision, scene, trajectory, anchors } = evidence;
+  const { revision, scene, trajectory, anchors, lidar, project } = evidence;
   const etag = scene?.headers.get("ETag");
   const [lastPairedCamera, setLastPairedCamera] = useState<typeof trajectory>();
   if (!handoff && etag && trajectory && lastPairedCamera !== trajectory)
     setLastPairedCamera(trajectory);
-  const successor = handoff?.successor;
   const successorHasCamera = !!(
     handoff?.held.trajectory ||
     successor?.trajectory ||
@@ -60,7 +84,9 @@ export function useCanonicalViewportFrame({
     !!successor &&
     pending?.presentation === successor &&
     etag === pending.etag &&
+    !!project &&
     (!needsAnchors || !!anchors) &&
+    (!needsLidar || !!lidar) &&
     (!successorHasCamera || !!trajectory);
 
   const [cameraRequest, setCameraRequest] = useState<object>();
@@ -80,6 +106,15 @@ export function useCanonicalViewportFrame({
   if (cameraRequest !== (captureHasCamera ? pixelRequest : undefined))
     setCameraRequest(captureHasCamera ? pixelRequest : undefined);
   const objects = scene?.data;
+  // Pair the scene's renewable URLs with project metadata at the same
+  // revision. Keep this transport sample separate from frame presentations.
+  const canonicalBase = useMemo<SceneReviewBase | undefined>(
+    () =>
+      objects && etag && project
+        ? { objects, etag, appearance: project.data.viewport_appearance }
+        : undefined,
+    [objects, etag, project],
+  );
   const capture = useMemo<ScenePresentation | undefined>(
     () =>
       pixelRequest &&
@@ -87,8 +122,13 @@ export function useCanonicalViewportFrame({
       !review &&
       !handoff &&
       scene &&
+      project &&
       (!captureHasCamera || trajectory)
-        ? { objects: scene.data, trajectory }
+        ? {
+            objects: scene.data,
+            trajectory,
+            appearance: project.data.viewport_appearance,
+          }
         : undefined,
     [
       pixelRequest,
@@ -96,6 +136,7 @@ export function useCanonicalViewportFrame({
       review,
       handoff,
       scene,
+      project,
       captureHasCamera,
       trajectory,
     ],
@@ -106,6 +147,8 @@ export function useCanonicalViewportFrame({
   const { refetch: refetchScene, fetchStatus: sceneFetch } = sceneObjects;
   const { refetch: refetchRoute, fetchStatus: routeFetch } = savedTrajectory;
   const { refetch: refetchAnchors, fetchStatus: anchorFetch } = anchorList;
+  const { refetch: refetchProject, fetchStatus: projectFetch } = projectQuery;
+  const { refetch: refetchLidar, fetchStatus: lidarFetch } = lidarRead;
   const attempts = useRef(
     new WeakMap<
       object,
@@ -114,6 +157,8 @@ export function useCanonicalViewportFrame({
         scene?: boolean;
         route?: boolean;
         anchors?: boolean;
+        project?: boolean;
+        lidar?: boolean;
       }
     >(),
   );
@@ -129,6 +174,10 @@ export function useCanonicalViewportFrame({
       tried.scene = true;
       void refetchScene({ cancelRefetch: false });
     }
+    if (!project && projectFetch === "idle" && !tried.project) {
+      tried.project = true;
+      void refetchProject({ cancelRefetch: false });
+    }
     if (
       needsTrajectory &&
       !trajectory &&
@@ -142,41 +191,65 @@ export function useCanonicalViewportFrame({
       tried.anchors = true;
       void refetchAnchors({ cancelRefetch: false });
     }
+    if (needsLidar && !lidar && lidarFetch === "idle" && !tried.lidar) {
+      tried.lidar = true;
+      void refetchLidar({ cancelRefetch: false });
+    }
   }, [
     demand,
     revision,
     objects,
     trajectory,
     anchors,
+    lidar,
     sceneFetch,
     routeFetch,
     refetchScene,
     refetchRoute,
+    project,
+    projectFetch,
+    refetchProject,
     needsTrajectory,
     needsAnchors,
     anchorFetch,
     refetchAnchors,
+    needsLidar,
+    lidarFetch,
+    refetchLidar,
   ]);
 
   // Check again at the actual draw/copy, not only at React render time. A
   // newer announcement or failed read can arrive before the GPU callback.
   function evidenceCurrent() {
-    const current = readCanonicalViewportFrame(client, projectId, needsAnchors);
+    const current = readCanonicalViewportFrame(
+      client,
+      projectId,
+      needsAnchors,
+      needsLidar,
+    );
     return (
       current.scene === scene &&
+      current.project === project &&
       current.trajectory === trajectory &&
-      current.anchors === anchors
+      current.anchors === anchors &&
+      current.lidar === lidar
     );
   }
   return {
     sceneObjects,
+    canonicalBase,
+    savedAppearance:
+      projectQuery.data?.status === 200 &&
+      projectQuery.data.data.id === projectId
+        ? projectQuery.data.data.viewport_appearance
+        : undefined,
     savedTrajectory,
     capture,
     successorCurrent,
     evidenceCurrent,
-    authoritativeScene: scene,
     captureHasCamera,
     authoritativeTrajectory: trajectory as CompiledTrajectory | undefined,
     authoritativeAnchors: anchors,
+    authoritativeLidar: lidar,
   };
 }

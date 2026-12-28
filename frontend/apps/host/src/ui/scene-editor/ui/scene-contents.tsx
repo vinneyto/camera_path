@@ -29,6 +29,7 @@ import { TrajectoryPoseProvider } from "@camera-path/scene-runtime/viewport/traj
 import { useCameraState } from "@camera-path/store";
 import type { Anchor, Vec3 } from "@camera-path/types/project";
 import type { CompiledTrajectory } from "@camera-path/types/trajectory";
+import type { ProjectedCompiledTrajectory } from "@camera-path/types/api";
 import { useThree } from "@react-three/fiber";
 import {
   useLayoutEffect,
@@ -45,6 +46,7 @@ import { useSceneReviewLifetime } from "./use-scene-review-lifetime";
 import { areSceneAssetsReady } from "./are-scene-assets-ready";
 import { useCanonicalViewportFrame } from "./use-canonical-viewport-frame";
 import { readCommentFrameScope } from "./read-comment-frame-scope";
+import { useProjectModelSources } from "./use-project-model-sources";
 import { hasVisibleSceneLights } from "@camera-path/types/has-visible-scene-lights";
 const PICK_LAYERS = [DEPTH_OF_FIELD_AUTOFOCUS_LAYER] as const;
 const EMPTY_BOUNDS = {};
@@ -63,6 +65,7 @@ export function SceneContents({
   const { orbitCamera, frameCapture } = useViewportServices();
   const projectId = useProjectId();
   const lighting = selectSceneLighting(dark);
+  const modelSources = useProjectModelSources(projectId);
   const ownedReview = useSceneReview();
   const pending = usePendingScenePreview();
   const ownedHandoff = useSceneApplyHandoff();
@@ -79,14 +82,16 @@ export function SceneContents({
   const interactive = useCameraState().cameraMode === "orbit";
   const {
     sceneObjects,
+    canonicalBase,
+    savedAppearance,
     savedTrajectory,
     capture,
     successorCurrent,
     evidenceCurrent,
-    authoritativeScene,
     captureHasCamera,
     authoritativeTrajectory,
     authoritativeAnchors,
+    authoritativeLidar,
   } = useCanonicalViewportFrame({
     pixelRequest,
     handoff,
@@ -130,19 +135,8 @@ export function SceneContents({
   const replacement = successor ?? normalPreview;
   const replacementObjects = useMemo(
     () =>
-      replacement &&
-      readPendingSceneRenderObjects(
-        replacement,
-        canonicalObjects && canonicalEtag
-          ? { objects: canonicalObjects, etag: canonicalEtag }
-          : undefined,
-      ),
-    [
-      replacement,
-      readPendingSceneRenderObjects,
-      canonicalObjects,
-      canonicalEtag,
-    ],
+      replacement && readPendingSceneRenderObjects(replacement, canonicalBase),
+    [replacement, readPendingSceneRenderObjects, canonicalBase],
   );
   // The held display and the hidden incoming owners have distinct receipts.
   const [assetBounds, setAssetBounds] = useState(
@@ -189,16 +183,45 @@ export function SceneContents({
     capture?.objects ??
     sceneObjects.data?.data;
   const presented = after ?? capture;
+  const appearance = presented
+    ? presented.appearance
+    : review?.snapshot
+      ? review.snapshot.base.appearance
+      : savedAppearance;
+  const colorOverride = appearance?.background?.[dark ? "dark" : "light"];
+  // Spark clears to this sRGB solid; WebGPU leaves the fallback under the
+  // composite. Neither needs to change the scene, skybox or tone mapping.
+  const frameBackground: SceneSurfaceBackground = colorOverride
+    ? [
+        parseInt(colorOverride.slice(1, 3), 16) / 255,
+        parseInt(colorOverride.slice(3, 5), 16) / 255,
+        parseInt(colorOverride.slice(5, 7), 16) / 255,
+        1,
+      ]
+    : background;
   // Use the same committed presentation for the graph, line and camera pose.
   // The held store overlay is intentionally not advanced until the frame ack.
-  const frameTrajectory = (
+  const selectedTrajectory = (
     handoff && !showingSuccessor
       ? (handoff.heldTrajectory ?? undefined)
       : (after?.trajectory ??
         (showingSuccessor || capture
           ? authoritativeTrajectory
           : savedTrajectory.data?.data))
-  ) as CompiledTrajectory | undefined;
+  ) as
+    | (CompiledTrajectory & Pick<ProjectedCompiledTrajectory, "lidar_timeline">)
+    | undefined;
+  // A remaining peer's exact projection still wins. Otherwise the granular
+  // successor uses the very envelope checked at submission, including a null
+  // keyframe. Ordinary, capture and legacy frames keep their query fallback.
+  const successorLidar = showingSuccessor && authoritativeLidar?.data;
+  const frameTrajectory = useMemo(
+    () =>
+      successorLidar && selectedTrajectory && !selectedTrajectory.lidar_timeline
+        ? { ...selectedTrajectory, lidar_timeline: successorLidar }
+        : selectedTrajectory,
+    [selectedTrajectory, successorLidar],
+  );
   const frameReadOnly = !!(after?.trajectory || handoff || pixelRequest);
   const panorama = readScenePanorama(
     renderObjects,
@@ -245,7 +268,7 @@ export function SceneContents({
     after === commentPresentation &&
     !handoff &&
     !review &&
-    !!authoritativeScene &&
+    !!canonicalBase &&
     (!captureHasCamera ||
       (!!authoritativeTrajectory &&
         frameTrajectory === authoritativeTrajectory));
@@ -296,7 +319,7 @@ export function SceneContents({
       ),
   );
   const backend = useGaussianRenderingBackend(
-    background,
+    frameBackground,
     gaussianDpr,
     depthSupported && Object.values(depthRequests).some(Boolean),
     PICK_LAYERS,
@@ -305,7 +328,7 @@ export function SceneContents({
     ? Math.max(...Object.values(bounds).map((b) => b.radius))
     : null;
   return (
-    <SceneSurfaceProvider backend={backend}>
+    <SceneSurfaceProvider backend={backend} modelSources={modelSources}>
       <SceneServicesProvider
         value={{
           backend,
@@ -410,6 +433,12 @@ export function SceneContents({
         <TrajectoryPoseProvider trajectory={frameTrajectory ?? null}>
           <SceneFrameCapture
             after={after}
+            backgroundOverride={colorOverride ?? undefined}
+            fallbackBackground={`rgb(${background
+              .slice(0, 3)
+              .map((value) => Math.round(value * 255))
+              .join(" ")})`}
+            vignette={appearance?.vignette}
             trajectory={frameTrajectory ?? null}
             readOnlyReview={!!review}
             readCommentScope={(selection) =>
