@@ -2,6 +2,9 @@ import {
   getCommentThread,
   getListSceneObjectsQueryKey,
   getProject,
+  getCompiledTrajectory,
+  getLidarTimeline,
+  listAnchors,
   listCommentPins,
   listSceneObjects,
 } from "../client/generated/client";
@@ -13,14 +16,26 @@ export async function readSceneReviewCanonical(
   client: QueryClient,
   projectId: string,
   pinId: string,
-  options: { signal?: AbortSignal; permission: () => boolean },
+  options: {
+    signal?: AbortSignal;
+    permission: () => boolean;
+    includeTrajectory?: boolean;
+    includeLidar?: boolean;
+    includeAnchors?: boolean;
+  },
 ) {
-  const { signal, permission } = options;
+  const { signal, permission, includeAnchors } = options;
   const sceneKey = getListSceneObjectsQueryKey(projectId);
   const pinKey = projectKeys.commentPins(projectId);
   const detailKey = projectKeys.detail(projectId);
   const threadKey = projectKeys.commentThread(projectId, pinId);
   const keys = [sceneKey, pinKey, detailKey, threadKey];
+  const trajectoryKey = projectKeys.trajectory(projectId);
+  const lidarKey = projectKeys.lidar(projectId);
+  if (options.includeTrajectory) keys.push(trajectoryKey);
+  if (options.includeLidar) keys.push(lidarKey);
+  const anchorKey = projectKeys.anchors(projectId);
+  if (includeAnchors) keys.push(anchorKey);
   const cancel = () =>
     Promise.all(
       keys.map((queryKey) => client.cancelQueries({ queryKey, exact: true })),
@@ -32,12 +47,20 @@ export async function readSceneReviewCanonical(
   assertPermission();
   await cancel();
   assertPermission();
-  const [scene, pins, detail, thread] = await Promise.all([
-    listSceneObjects(projectId, { signal }),
-    listCommentPins(projectId, { signal }),
-    getProject(projectId, { signal }),
-    getCommentThread(projectId, pinId, { signal }),
-  ]);
+  const [scene, pins, detail, thread, trajectory, lidar, anchors] =
+    await Promise.all([
+      listSceneObjects(projectId, { signal }),
+      listCommentPins(projectId, { signal }),
+      getProject(projectId, { signal }),
+      getCommentThread(projectId, pinId, { signal }),
+      options.includeTrajectory
+        ? getCompiledTrajectory(projectId, { signal })
+        : undefined,
+      options.includeLidar
+        ? getLidarTimeline(projectId, { signal })
+        : undefined,
+      includeAnchors ? listAnchors(projectId, { signal }) : undefined,
+    ]);
   const etag = scene.headers.get("ETag");
   const revision = etag && /^"(\d+)"$/.exec(etag)?.[1];
   if (
@@ -49,8 +72,18 @@ export async function readSceneReviewCanonical(
     !revision ||
     !Number.isSafeInteger(Number(revision)) ||
     detail.data.id !== projectId ||
+    detail.data.revision !== Number(revision) ||
     thread.data.pin.id !== pinId ||
     scene.data.some((object) => object.project_id !== projectId) ||
+    (trajectory !== undefined &&
+      (trajectory.status !== 200 ||
+        trajectory.data.project_id !== projectId ||
+        trajectory.data.revision !== Number(revision) ||
+        trajectory.headers.get("ETag") !== etag)) ||
+    (lidar !== undefined &&
+      (lidar.status !== 200 || lidar.headers.get("ETag") !== etag)) ||
+    (anchors &&
+      (anchors.status !== 200 || anchors.headers.get("ETag") !== etag)) ||
     [pins, detail, thread].some(
       (response) => response.headers.get("ETag") !== etag,
     )
@@ -70,7 +103,10 @@ export async function readSceneReviewCanonical(
     etag,
     revision: Number(revision),
     objects: scene.data,
+    appearance: detail.data.viewport_appearance,
     pins: pins.data,
+    ...(trajectory && { trajectory: trajectory.data }),
+    ...(lidar && { lidar: lidar.data }),
     async publish({ retainMountedScene = false } = {}) {
       // A stream may have started newer queries while these no-store reads ran.
       // Never let an earlier in-flight request overwrite this verified set.
@@ -88,13 +124,21 @@ export async function readSceneReviewCanonical(
         client.setQueryData(threadKey, thread);
       assertPermission();
       client.setQueryData(pinKey, pins);
+      if (trajectory) client.setQueryData(trajectoryKey, trajectory);
+      if (lidar) client.setQueryData(lidarKey, lidar);
+      assertPermission();
+      if (anchors) client.setQueryData(anchorKey, anchors);
       assertPermission();
       const current = client.getQueryData<typeof scene>(sceneKey);
       const canonical =
         retainMountedScene && current?.headers.get("ETag") === etag
           ? current
           : client.setQueryData<typeof scene>(sceneKey, scene)!;
-      return { etag, objects: canonical.data };
+      return {
+        etag,
+        objects: canonical.data,
+        appearance: detail.data.viewport_appearance,
+      };
     },
   };
 }

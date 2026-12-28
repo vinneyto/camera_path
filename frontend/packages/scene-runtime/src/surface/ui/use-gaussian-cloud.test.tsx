@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 
-import { act, renderHook } from "@testing-library/react";
+import { act, render, renderHook } from "@testing-library/react";
 import { StrictMode, type PropsWithChildren } from "react";
 import { Object3D } from "three";
 import { describe, expect, it, vi } from "vitest";
@@ -10,6 +10,7 @@ import type {
   GaussianCloudOptions,
   GaussianRenderingBackend,
 } from "@camera-path/scene-runtime/surface/model/gaussian-rendering-backend";
+import { SceneModelSourceCache } from "@camera-path/scene-runtime/surface/model/scene-model-source-cache";
 import { SceneSurfaceProvider } from "@camera-path/scene-runtime/surface/ui/scene-surface-provider";
 import { useGaussianCloud } from "@camera-path/scene-runtime/surface/ui/use-gaussian-cloud";
 
@@ -38,6 +39,77 @@ function createWrapper(backend: GaussianRenderingBackend) {
 }
 
 describe("useGaussianCloud", () => {
+  it("loads both placements when a renewed URL joins a held expired GET", async () => {
+    const expired = Promise.withResolvers<Response>();
+    const fetch = vi
+      .fn<typeof globalThis.fetch>()
+      .mockReturnValueOnce(expired.promise)
+      .mockImplementation(async () => new Response(Uint8Array.of(42)));
+    vi.stubGlobal("fetch", fetch);
+    const modelSources = new SceneModelSourceCache();
+    const createCloud = vi.fn(async () => createInstance());
+    const backend: GaussianRenderingBackend = {
+      container: null,
+      createCloud,
+      createHighlightVolume: vi.fn(),
+      dispose: vi.fn(),
+      invalidate: vi.fn(),
+    };
+    function Wrapper({ children }: PropsWithChildren) {
+      return (
+        <SceneSurfaceProvider backend={backend} modelSources={modelSources}>
+          {children}
+        </SceneSurfaceProvider>
+      );
+    }
+    const observations: Record<
+      string,
+      ReturnType<typeof useGaussianCloud>
+    > = {};
+    const sources = {
+      first: { kind: "url", url: "/lease-a", format: "ply" },
+      second: { kind: "url", url: "/lease-b", format: "ply" },
+    } as const;
+    function Placement({ id }: { id: keyof typeof sources }) {
+      observations[id] = useGaussianCloud({
+        source: sources[id],
+        resourceKey: id,
+        fileKey: "immutable-file",
+      });
+      return null;
+    }
+    const first = <Placement key="first" id="first" />;
+    const { rerender, unmount } = render(<>{first}</>, { wrapper: Wrapper });
+    try {
+      rerender(
+        <>
+          {first}
+          <Placement key="second" id="second" />
+        </>,
+      );
+      expect(fetch.mock.calls.map(([url]) => url)).toEqual(["/lease-a"]);
+      await act(async () =>
+        expired.resolve(new Response(null, { status: 403 })),
+      );
+      expect(observations.first[2]).toBeNull();
+      expect(observations.second[2]).toBeNull();
+      expect(observations.first[0]?.object).toBeInstanceOf(Object3D);
+      expect(observations.second[0]?.object).toBeInstanceOf(Object3D);
+      expect(observations.first[0]?.object).not.toBe(
+        observations.second[0]?.object,
+      );
+      expect(createCloud).toHaveBeenCalledTimes(2);
+      expect(fetch.mock.calls.map(([url]) => url)).toEqual([
+        "/lease-a",
+        "/lease-b",
+      ]);
+    } finally {
+      unmount();
+      modelSources.dispose();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("shares the Strict Mode load without recreating", async () => {
     const instance = createInstance();
     const backend: GaussianRenderingBackend = {

@@ -65,6 +65,7 @@ export function useDesktopCommentPlacement(
           position: placement?.assembledPosition ?? hit.position,
           normal: normalAt(hit),
           sceneObjectId: hit.sceneObjectId ?? null,
+          ...(hit.commentPreview && { preview: hit.commentPreview }),
         },
       });
     },

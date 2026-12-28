@@ -1,17 +1,16 @@
 "use client";
 import { useEditorActions } from "@camera-path/actions";
-import { useCompiledTrajectoryResource } from "@camera-path/api/resources";
-import { useSceneInteraction } from "@camera-path/store";
+import { useDisplayedTrajectory } from "@camera-path/api/resources";
+import { useTrajectorySelection } from "@camera-path/store";
 
 import { trajectoryObjectId } from "@camera-path/types/trajectory-object-id";
 import { useTrajectoryPlayback } from "../model/use-trajectory-playback";
 import { PlaybackControls as PlaybackControlsView } from "./playback-controls";
 export function PlaybackControls() {
-  const query = useCompiledTrajectoryResource();
-  const expanded =
-    useSceneInteraction().selectedObjectId === trajectoryObjectId;
+  const { trajectory } = useDisplayedTrajectory();
+  const expanded = useTrajectorySelection();
   const select = useEditorActions().selectObject;
-  const playback = useTrajectoryPlayback(query.data?.data ?? null);
+  const playback = useTrajectoryPlayback(trajectory ?? null);
   return (
     <PlaybackControlsView
       collapsed={!expanded}

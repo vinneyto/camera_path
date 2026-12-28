@@ -5,17 +5,24 @@ import type {
 } from "@camera-path/store/editor-store";
 import type {
   CommentSceneDiffReceipt,
+  CameraProposalProjection,
   SceneObject,
+  ViewportAppearance,
 } from "@camera-path/types/api";
 import type { ScenePreviewAccess } from "./scene-preview-types";
 
 export type ReviewedScenePair = Readonly<{
   projectId: string;
   pinId: string;
+  proposalId?: string;
+  pinIds?: readonly string[];
   etag: string;
   revision: number;
   structural?: true;
+  camera?: CameraProposalProjection;
+  createsAnchors?: true;
   objects: readonly SceneObject[];
+  appearance?: ViewportAppearance;
 }>;
 
 export type SceneApplyAccess = ScenePreviewAccess &

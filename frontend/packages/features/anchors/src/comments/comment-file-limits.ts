@@ -21,6 +21,8 @@ export const COMMENT_SEND_ERRORS = {
     "The scene changed. Place a new comment on the current surface.",
   conflict: "The project changed. Review the latest data, then send again.",
   rejected: "The comment was not saved. Your draft is still here.",
+  "preview-unavailable":
+    "This After preview has changed. Place a new comment on the current geometry.",
   "session-unverified":
     "Could not verify the editor session. The comment was not sent; your draft is still here.",
   "too-large": `${COMMENT_REQUEST_TOO_LARGE} Your draft is still here.`,

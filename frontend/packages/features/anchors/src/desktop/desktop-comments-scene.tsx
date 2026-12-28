@@ -4,7 +4,6 @@ import { useEditorActions } from "@camera-path/actions";
 import { useAuth } from "@camera-path/api/identity/auth-provider";
 import { useCommentPins } from "@camera-path/api/resources/use-comment-pins";
 import { mapGroupPresentationPoint } from "@camera-path/scene-runtime/interaction/map-group-presentation-point";
-import { SurfaceTargetRing } from "@camera-path/scene-runtime/three/surface-target-ring";
 import { useMobileScene } from "@camera-path/scene-runtime/viewport/use-mobile-scene";
 import { useGroupPresentationOffsets } from "@camera-path/scene-runtime/viewport/viewport-provider";
 import {
@@ -13,7 +12,6 @@ import {
   useEditorTool,
   usePlaybackState,
 } from "@camera-path/store";
-import { Suspense } from "react";
 import { MobilePointMarker } from "../mobile/mobile-point-marker";
 import type { useMarkerDrag } from "../scene/use-marker-drag";
 import { useDesktopCommentPlacement } from "./use-desktop-comment-placement";
@@ -21,9 +19,13 @@ import { useDesktopCommentPlacement } from "./use-desktop-comment-placement";
 export function DesktopCommentsScene({
   drag,
   hiddenIds,
+  visibleCommentProposals,
+  previewPresentation,
 }: {
   drag?: ReturnType<typeof useMarkerDrag>;
   hiddenIds?: ReadonlySet<string>;
+  visibleCommentProposals?: ReadonlySet<string>;
+  previewPresentation?: object;
 }) {
   const mobile = useMobileScene();
   const { canEdit } = useAuth();
@@ -35,7 +37,7 @@ export function DesktopCommentsScene({
   const { selectDesktopComment, selectSceneTarget } = useEditorActions();
   const show = !mobile && cameraMode === "orbit" && !playing;
   const query = useCommentPins(show);
-  const preview = useDesktopCommentPlacement(
+  useDesktopCommentPlacement(
     show &&
       canEdit &&
       activeTool === "comment" &&
@@ -55,25 +57,23 @@ export function DesktopCommentsScene({
     activeTool === "anchor-height";
   return (
     <>
-      {preview && (
-        <Suspense fallback={null}>
-          <SurfaceTargetRing
-            position={preview.position}
-            normal={preview.normal}
-            highlighted
+      {selection?.kind === "surface" &&
+        (!selection.hit.preview ||
+          selection.hit.preview.presentation === previewPresentation) && (
+          <MobilePointMarker
+            position={mapGroupPresentationPoint(
+              selection.hit.position,
+              offsets?.get(selection.hit.sceneObjectId ?? ""),
+            )}
           />
-        </Suspense>
-      )}
-      {selection?.kind === "surface" && (
-        <MobilePointMarker
-          position={mapGroupPresentationPoint(
-            selection.hit.position,
-            offsets?.get(selection.hit.sceneObjectId ?? ""),
-          )}
-        />
-      )}
+        )}
       {pins
         .filter(({ id }) => !hiddenIds?.has(id) || id === pendingPin?.id)
+        .filter(
+          ({ preview_proposal_id }) =>
+            !preview_proposal_id ||
+            visibleCommentProposals?.has(preview_proposal_id),
+        )
         .map((pin) => (
           <MobilePointMarker
             key={pin.id}
@@ -82,10 +82,12 @@ export function DesktopCommentsScene({
             position={
               drag?.preview?.id === pin.id
                 ? drag.preview.position
-                : mapGroupPresentationPoint(
-                    pin.position,
-                    offsets?.get(pin.scene_object_id ?? ""),
-                  )
+                : pin.preview_proposal_id
+                  ? pin.position
+                  : mapGroupPresentationPoint(
+                      pin.position,
+                      offsets?.get(pin.scene_object_id ?? ""),
+                    )
             }
             previewAnchor={
               drag?.preview?.id === pin.id && drag.preview.icon === "anchor"
@@ -93,7 +95,9 @@ export function DesktopCommentsScene({
             dragPointer={
               // Conversion still uses canonical coordinates. A displaced pin
               // remains openable but isn't a drag handle until reassembled.
-              canEdit && !offsets?.get(pin.scene_object_id ?? "")?.lengthSq()
+              canEdit &&
+              (pin.preview_proposal_id ||
+                !offsets?.get(pin.scene_object_id ?? "")?.lengthSq())
                 ? drag?.interaction(
                     pin.id,
                     query.data?.headers.get("ETag") ?? null,

@@ -2,6 +2,7 @@
 
 import type { Vec3 } from "@camera-path/types/project";
 import { Html } from "@react-three/drei";
+import { SCENE_BADGE_CLASS } from "./scene-badge-class";
 
 // Keep read-only measurements below interactive scene markers and controls.
 const MEASUREMENT_LABEL_Z_INDEX_RANGE: [number, number] = [999, 900];
@@ -32,7 +33,7 @@ export function MeasurementLabel({
     >
       <span
         data-measurement-label
-        className={`pointer-events-none absolute left-0 -translate-x-1/2 select-none whitespace-nowrap rounded-md border bg-slate-950/95 px-2 py-1 text-xs leading-none font-semibold text-white tabular-nums shadow-sm ${placement === "center" ? "top-0 -translate-y-1/2" : "bottom-1.5"}`}
+        className={`pointer-events-none absolute left-0 -translate-x-1/2 select-none whitespace-nowrap ${SCENE_BADGE_CLASS} tabular-nums ${placement === "center" ? "top-0 -translate-y-1/2" : "bottom-1.5"}`}
         style={{ borderColor: tint }}
       >
         {`${displayValue} ${unit}`}

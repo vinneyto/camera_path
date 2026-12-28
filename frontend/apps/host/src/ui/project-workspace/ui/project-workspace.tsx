@@ -14,6 +14,7 @@ import { useUserSettings } from "@camera-path/store";
 
 import { ProjectHeader } from "@host/ui/project-workspace/ui/project-header";
 import { ProjectScene } from "@host/ui/project-workspace/ui/project-scene";
+import { ProjectCommentRoute } from "./project-comment-route";
 import { useClearSceneSelectionOnEscape } from "./use-clear-scene-selection-on-escape";
 import { useElementHeight } from "./use-element-height";
 
@@ -70,6 +71,7 @@ export function ProjectWorkspace({
         } as CSSProperties
       }
     >
+      <ProjectCommentRoute projectId={projectId} />
       <Slot name="project.root" />
       <div className="flex min-h-0 min-w-0 flex-col">
         <ProjectHeader title={project.name} revision={project.revision} />

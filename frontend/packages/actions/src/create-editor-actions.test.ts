@@ -45,6 +45,49 @@ it("cancels pending placement when entering trajectory camera mode", () => {
   actions.setActiveTool(null);
   expect(store.getState().tool.pendingCloud).toBeNull();
 });
+it.each(["Camera View", "Play"])(
+  "keeps only the desktop trajectory review pin on %s",
+  (entry) => {
+    const store = createEditorStore();
+    const actions = createEditorActions(store);
+    const route = { kind: "comment", id: "route-pin" } as const;
+    const ordinary = { kind: "comment", id: "model-pin" } as const;
+    store.setState({
+      pendingScenePreview: {
+        etag: '"7"',
+        status: new Map(),
+        presentation: {
+          objects: [],
+          trajectory: { position_segments: [{}] } as NonNullable<
+            NonNullable<
+              ReturnType<typeof store.getState>["pendingScenePreview"]
+            >["presentation"]["trajectory"]
+          >,
+        },
+        trajectoryOwner: {
+          key: "route-proposal",
+          pinIds: ["other-peer", route.id],
+        },
+        before: null,
+        rendered: false,
+      },
+    });
+    for (const selection of [route, ordinary]) {
+      actions.selectDesktopComment(selection);
+      if (entry === "Camera View") actions.setCameraMode("trajectory");
+      else actions.setPlaying(true);
+      expect(readDesktopCommentSelection(store.getState())).toBe(
+        selection === route ? route : null,
+      );
+      expect(store.getState().camera.cameraMode).toBe(
+        entry === "Camera View" ? "trajectory" : "orbit",
+      );
+      expect(store.getState().playback.playing).toBe(entry === "Play");
+      actions.setCameraMode("orbit");
+      actions.setPlaying(false);
+    }
+  },
+);
 it("switches widget mode independently and releases only the transform tool", () => {
   const store = createEditorStore();
   const actions = createEditorActions(store);

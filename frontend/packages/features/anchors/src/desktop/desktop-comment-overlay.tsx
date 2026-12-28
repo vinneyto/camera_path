@@ -121,7 +121,9 @@ export function DesktopCommentOverlay() {
       ? pins.data.data.find((item) => item.id === selection.id)
       : undefined;
   const position = draft?.hit.position ?? pendingPosition ?? pin?.position;
-  const placementId = draft?.hit.sceneObjectId ?? pin?.scene_object_id;
+  const placementId =
+    draft?.hit.sceneObjectId ??
+    (pin?.preview_proposal_id ? undefined : pin?.scene_object_id);
   function deletePin() {
     if (!canEdit || !pin || deleting.current) return;
     // Guard even clicks delivered before the disabled state has rendered.

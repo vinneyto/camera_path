@@ -10,6 +10,7 @@ export function useDeleteDepthOfFieldKeyframe(explicitProjectId?: string) {
   const projectId = useProjectId(explicitProjectId);
   const queryClient = useQueryClient();
   return useSceneWriteMutation({
+    writeScope: "trajectory",
     mutationFn: (id: string) =>
       projectApi.deleteDepthOfFieldKeyframe(projectId, id),
     onSuccess: () =>

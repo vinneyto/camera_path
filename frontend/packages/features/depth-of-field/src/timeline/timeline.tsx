@@ -2,19 +2,18 @@
 import { useDeleteDepthOfFieldKeyframeMutation } from "@camera-path/actions";
 import { useAuth } from "@camera-path/api/identity/auth-provider";
 import {
-  useCompiledTrajectoryResource,
+  useDisplayedTrajectory,
   useScenePoints,
 } from "@camera-path/api/resources";
 
 import { TimelineLane } from "@camera-path/ui-kit/timeline/timeline-lane";
 import { createDepthOfFieldTrack } from "./create-depth-of-field-track";
 export function DepthOfFieldTimeline() {
-  const trajectory = useCompiledTrajectoryResource();
+  const { trajectory: compiled, readOnly, error } = useDisplayedTrajectory();
   const canEdit = useAuth().canEdit;
   const deletion = useDeleteDepthOfFieldKeyframeMutation();
   const points = useScenePoints();
 
-  const compiled = trajectory.data?.data;
   const track = compiled
     ? createDepthOfFieldTrack({
         project: {
@@ -25,7 +24,11 @@ export function DepthOfFieldTimeline() {
         trajectory: compiled,
         deletingKeyframeId: deletion.isPending ? deletion.variables : undefined,
         onDeleteKeyframe: (id) => {
-          if (canEdit && window.confirm("Delete this depth of field keyframe?"))
+          if (
+            !readOnly &&
+            canEdit &&
+            window.confirm("Delete this depth of field keyframe?")
+          )
             deletion.mutate(id);
         },
       })
@@ -33,7 +36,7 @@ export function DepthOfFieldTimeline() {
   return (
     <TimelineLane
       track={track?.keyframes.length ? track : null}
-      error={deletion.error ?? trajectory.error}
+      error={(readOnly ? null : deletion.error) ?? error}
     />
   );
 }

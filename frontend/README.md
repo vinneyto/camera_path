@@ -47,32 +47,43 @@ Selection follows the displayed parts, and objects outside the focus keep their
 ordinary focus treatment. You can place and open comments on a group's saved parts
 while it is assembled or exploded. The pin is saved at the assembled point and
 follows its specific placement while spread; changed or preview-only surfaces
-cannot receive a saved-placement comment. Other authoring tools still see the
-assembled geometry. Inspection does not save scene transforms or use undo history.
+cannot receive a saved-placement comment. An unshifted After hit can still target
+its proposal. A displaced preview part only blocks hits behind it, because a
+proposal pin does not retain the preview part's identity. Other authoring tools
+still see assembled geometry. Inspection does not save transforms or use undo history.
 
 ## Pending scene changes from comments
 
 Editors and signed-out viewers of public projects see **After** by default:
-compatible pending proposals are composed in pin-ID order. This changes rendering,
+compatible pending proposals are composed in proposal-ID order (pin-ID order on
+older APIs). A proposal linked to several saved threads is composed only once.
+This changes rendering,
 not the saved scene. Each proposal is included or skipped as a whole; a skipped
 proposal shows **Conflict** in its thread. Editors also see a red dot on its pin.
 Signed-out viewers get the saved conversation, annotated screenshots, raster
 previews and file downloads, but not the composer or **Apply changes**. Against
 an older API, the signed-out view falls back to the public first note and saved scene.
 
-Open a saved pin to compare just that pin's change. **Before** omits its
+Open any linked saved pin to compare the same proposal without leaving its thread.
+**Before** omits the proposal's
 contribution from the compatible set. If another accepted operation depends on
 it (for example, deleting a parent after the selected change moves its child),
 Before skips that operation but keeps unrelated edits from the same proposal.
 This never changes After or revives a rejected proposal. Closing the thread
 restores **After**.
-Placing a comment keeps the pending preview visible. A visible saved surface
-can receive the comment; a preview-only or changed surface blocks placement,
-including on saved geometry hidden behind it. Other geometry tools and comment
-screenshots keep their existing saved-scene behavior.
+Placing a comment keeps the pending preview visible. An unchanged saved surface
+accepts an ordinary pin; a supported After surface accepts a peer comment on the
+proposal that owns the actual hit, not the open thread. A preview surface blocks
+placement on saved geometry hidden behind it. Starting a preview comment from
+another proposal's Before side keeps that comparison for the placement draft.
+If the rendered hit is retired, Send preserves the text but requires a fresh
+placement. Other geometry tools keep their saved-scene behavior. Comment screenshots pause
+preview placement; the open draft can use its original hit only once the same
+preview draws again.
 
-**Apply changes** in the thread saves only that pin's reviewed change and keeps
-the thread and files. Editors can activate it directly from either comparison
+**Apply changes** in any linked thread saves the exact reviewed proposal. The
+other linked threads see the same saved result and retain their conversations
+and files. Editors can activate it directly from either comparison
 side, without a confirmation dialog or a switch to After. It requires fresh
 matching scene/proposal revisions and a compatible proposal, not an After
 frame. If a comparison was already on screen, it stays visible during Apply
@@ -81,13 +92,16 @@ is not another review or a way to edit the scene. If the result cannot be
 verified, **Retry refresh** only reads the result. If a saved asset fails to
 load after Apply, the editor refreshes its download once; **Retry assets**
 repeats only that read and load without applying the proposal again. The header
-trash button deletes the thread and its pending proposal, not any saved scene
-changes.
+trash button deletes that thread, not shared changes linked to other active
+threads or any saved scene changes.
 
 ## Comment annotations
 
-The **Screenshot** camera button in the comment composer freezes the next rendered
-scene frame. Send it with a text comment either as-is or with freehand marks.
+The **Screenshot** camera button in the comment composer freezes a completed
+frame of the selected Before/After comparison without switching sides. If the
+comparison changes before the frame is ready, take a new screenshot rather than
+falling back to the saved scene. Send it with a text comment either as-is or
+with freehand marks.
 Undo and Redo affect whole strokes in the current capture only. The drawing
 layer blocks scene input and uses the frozen canvas, not a screenshot of the
 page. Desktop keeps the comment editor and project chat available. Mobile

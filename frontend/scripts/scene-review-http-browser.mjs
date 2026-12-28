@@ -9,9 +9,22 @@ import { createServer } from "vite";
 
 const config = JSON.parse(process.env.CP_REVIEW_HTTP_CONFIG);
 const structural = config.structuralCase !== undefined;
+const trajectory = config.trajectoryCase !== undefined;
+const anchorReview = config.anchorCase !== undefined;
+const appearanceReview =
+  config.appearanceCases !== undefined ||
+  config.appearanceConflict !== undefined;
 assert.equal(
   process.env[
-    structural ? "CP_TEST_STRUCTURAL_PREVIEW" : "CP_TEST_REVIEW_HTTP"
+    trajectory
+      ? "CP_TEST_TRAJECTORY_PREVIEW"
+      : structural
+        ? "CP_TEST_STRUCTURAL_PREVIEW"
+        : anchorReview
+          ? "CP_TEST_ANCHOR_PREVIEW"
+          : appearanceReview
+            ? "CP_TEST_VIEWPORT_APPEARANCE"
+            : "CP_TEST_REVIEW_HTTP"
   ],
   "1",
 );
@@ -45,6 +58,7 @@ const {
   layout,
   side,
 } = config;
+const reviewedPayload = { proposal_id: config.proposalId, revision };
 assert.equal(new URL(backend).hostname, "127.0.0.1");
 const token = process.env.CP_REVIEW_HTTP_TOKEN;
 assert.ok(token);
@@ -57,6 +71,10 @@ const pinPath = (id) => `${projectPath}/comment-pins/${id}`;
 const diffPath = (id) => `${pinPath(id)}/thread/scene-diff`;
 const applyPath = `${diffPath(pin)}/apply`;
 const renderer = process.env.CP_REVIEW_RENDERER ?? "webgl";
+const submissionBody = Promise.withResolvers();
+const holdSubmissionResponse = ["submission", "submission-mixed"].includes(
+  config.trajectoryCase,
+);
 // Tile rendering under SwiftShader is substantially slower with a live PLY.
 const compactGaussian = renderer === "webgpu" && Boolean(gaussianId);
 const root = new URL("../", import.meta.url);
@@ -66,6 +84,37 @@ const tsconfig = JSON.parse(
 const server = await createServer({
   configFile: false,
   root: fileURLToPath(root),
+  plugins: holdSubmissionResponse
+    ? [
+        {
+          name: "held-submission-response",
+          configureServer({ middlewares }) {
+            middlewares.use(async (req, res, next) => {
+              if (
+                req.method !== "GET" ||
+                req.url !== `${scenePath}?submission=1`
+              )
+                return next();
+              try {
+                const response = await fetch(`${backend}${scenePath}`, {
+                  headers,
+                });
+                assert.equal(response.status, 200);
+                res.writeHead(200, {
+                  "Content-Type": "application/json",
+                  ETag: response.headers.get("etag"),
+                });
+                res.flushHeaders();
+                await submissionBody.promise;
+                res.end(await response.text());
+              } catch (error) {
+                next(error);
+              }
+            });
+          },
+        },
+      ]
+    : [],
   css: { postcss: { plugins: [tailwind()] } },
   resolve: {
     alias: [
@@ -203,6 +252,43 @@ async function run() {
     const { verifyStructuralReview } =
       await import("./scene-review-fixture/verify-structural-review.mjs");
     return verifyStructuralReview({ browser, origin, renderer, token, config });
+  }
+  if (trajectory) {
+    if (config.trajectoryCase === "timelines") {
+      const { verifyTimelineReview } =
+        await import("./scene-review-fixture/verify-timeline-review.mjs");
+      return verifyTimelineReview({ browser, origin, token, config });
+    }
+    const { verifyTrajectoryReview } =
+      await import("./scene-review-fixture/verify-trajectory-review.mjs");
+    try {
+      return await verifyTrajectoryReview({
+        browser,
+        origin,
+        renderer,
+        token,
+        config,
+        releaseSubmissionBody: submissionBody.resolve,
+      });
+    } finally {
+      submissionBody.resolve();
+    }
+  }
+  if (anchorReview) {
+    const { verifyAnchorReview } =
+      await import("./scene-review-fixture/verify-anchor-review.mjs");
+    return verifyAnchorReview({ browser, origin, renderer, token, config });
+  }
+  if (appearanceReview) {
+    const { verifyViewportAppearance } =
+      await import("./scene-review-fixture/verify-viewport-appearance.mjs");
+    return verifyViewportAppearance({
+      browser,
+      origin,
+      renderer,
+      token,
+      config,
+    });
   }
   const page = await browser.newPage({
     viewport: mobile
@@ -843,7 +929,9 @@ async function run() {
         (await sampleHeld("ordinary draft restored after rejection")).held,
         false,
       );
-      assert.deepEqual(attempts, [{ etag, body: { revision }, status: 503 }]);
+      assert.deepEqual(attempts, [
+        { etag, body: reviewedPayload, status: 503 },
+      ]);
       assert.deepEqual(unexpectedWrites, []);
       assert.deepEqual(errors, []);
       return;
@@ -900,7 +988,9 @@ async function run() {
         );
       }
       assert.equal(await retry.count(), 0);
-      assert.deepEqual(attempts, [{ etag, body: { revision }, status: 200 }]);
+      assert.deepEqual(attempts, [
+        { etag, body: reviewedPayload, status: 200 },
+      ]);
       assert.deepEqual(unexpectedWrites, []);
       assert.deepEqual(errors, []);
       return;
@@ -965,7 +1055,9 @@ async function run() {
       assert.ok(afterSwitch.length > 0);
       assert.ok(afterSwitch.every((observed) => !observed.held));
       assert.equal(await retry.count(), 0);
-      assert.deepEqual(attempts, [{ etag, body: { revision }, status: 200 }]);
+      assert.deepEqual(attempts, [
+        { etag, body: reviewedPayload, status: 200 },
+      ]);
       assert.deepEqual(unexpectedWrites, []);
       assert.deepEqual(errors, []);
       return;
@@ -1179,7 +1271,9 @@ async function run() {
             canonicalPanoramaGets[0],
           ]),
         );
-        assert.deepEqual(attempts, [{ etag, body: { revision }, status: 200 }]);
+        assert.deepEqual(attempts, [
+          { etag, body: reviewedPayload, status: 200 },
+        ]);
         assert.deepEqual(unexpectedWrites, []);
       };
       const untilRequested = async (index) => {
@@ -1214,7 +1308,9 @@ async function run() {
           canonicalPanoramaGets,
           Array(2).fill(canonicalPanoramaGets[0]),
         );
-        assert.deepEqual(attempts, [{ etag, body: { revision }, status: 200 }]);
+        assert.deepEqual(attempts, [
+          { etag, body: reviewedPayload, status: 200 },
+        ]);
       } else assertRecovery(1);
       if (await close.isVisible()) await interact(close);
       await interact(other);
@@ -1447,7 +1543,7 @@ async function run() {
       await page.screenshot({
         path: `${captureDir}/desktop-handoff-takeover.png`,
       });
-    assert.deepEqual(attempts, [{ etag, body: { revision }, status: 200 }]);
+    assert.deepEqual(attempts, [{ etag, body: reviewedPayload, status: 200 }]);
     assert.deepEqual(unexpectedWrites, []);
     assert.deepEqual(errors, []);
     return;
@@ -1934,7 +2030,7 @@ async function run() {
   if (mobile) {
     await page.waitForFunction(() => window.readReviewSession() === null);
     await retry.waitFor({ state: "hidden" });
-    assert.deepEqual(attempts, [{ etag, body: { revision }, status: 200 }]);
+    assert.deepEqual(attempts, [{ etag, body: reviewedPayload, status: 200 }]);
     assert.equal((await (await read(diffPath(pin))).json()).state, "applied");
     const restored = process.env.CP_REVIEW_HTTP_RESTORED_TOKEN;
     assert.ok(restored && restored !== token);
@@ -1953,7 +2049,7 @@ async function run() {
     await rejected.waitFor();
     await primaryDot.waitFor({ state: "attached" });
     assert.equal(await apply.isDisabled(), true);
-    assert.deepEqual(attempts, [{ etag, body: { revision }, status: 409 }]);
+    assert.deepEqual(attempts, [{ etag, body: reviewedPayload, status: 409 }]);
     assert.equal(
       (await (await read(scenePath)).json()).find(({ id }) => id === model)
         .position[0],
@@ -1967,7 +2063,7 @@ async function run() {
     await ready();
     await primaryDot.waitFor({ state: "detached" });
     assert.equal(await rejected.count(), 0);
-    assert.deepEqual(attempts, [{ etag, body: { revision }, status: 409 }]);
+    assert.deepEqual(attempts, [{ etag, body: reviewedPayload, status: 409 }]);
     console.log(
       "desktop: real 409 prompt and red dot present for the rejected pair, clear on eligible refresh with no additional POST",
     );
@@ -1975,7 +2071,7 @@ async function run() {
     await retry.waitFor();
     assert.deepEqual(attempts.at(-1), {
       etag: interveningEtag,
-      body: { revision },
+      body: reviewedPayload,
     });
     await interact(retry);
     await retry.waitFor();
@@ -2002,7 +2098,7 @@ async function run() {
   assert.equal(attempts.length, mobile ? 1 : 3);
   assert.deepEqual(attempts.at(-1), {
     etag: interveningEtag,
-    body: { revision },
+    body: reviewedPayload,
     status: 200,
   });
   await primary.waitFor({ state: "detached" });

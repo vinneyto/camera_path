@@ -1,6 +1,7 @@
 import { useLayoutEffect } from "react";
 import { useThree } from "@react-three/fiber";
 import { Object3D, Raycaster, Vector2, Vector3 } from "three";
+import { useEditorActions } from "@camera-path/actions";
 import { useAuth } from "@camera-path/api/identity/auth-provider";
 import { useSceneModels } from "@camera-path/api/resources";
 import { useSceneServices } from "@camera-path/scene-runtime/viewport/scene-services-provider";
@@ -11,8 +12,9 @@ export function GroupCommentProbe() {
   const { scene, camera, gl, setDpr } = useThree();
   const store = useEditorStoreApi();
   const { canEdit } = useAuth();
-  const { renderedSurfaceBounds, surfaceBounds, reviewAfter } =
+  const { renderedSurfaceBounds, surfaceBounds, reviewAfter, renderObjects } =
     useSceneServices();
+  const { isCommentPreviewHitCurrent } = useEditorActions();
   const canonical = useSceneModels().data;
   useLayoutEffect(() => {
     // Keep the native SwiftShader pipeline affordable without reducing the
@@ -59,6 +61,11 @@ export function GroupCommentProbe() {
             draft: state.desktopCommentDraft && {
               hit: state.desktopCommentDraft.hit,
               current: state.desktopCommentDraft.placementCurrent?.(),
+              previewCurrent: state.desktopCommentDraft.hit.preview
+                ? isCommentPreviewHitCurrent(
+                    state.desktopCommentDraft.hit.preview,
+                  )
+                : undefined,
             },
             bounds: renderedSurfaceBounds ?? surfaceBounds,
             matrices: Object.fromEntries(
@@ -70,6 +77,13 @@ export function GroupCommentProbe() {
             revision: canonical?.headers.get("ETag"),
             preview: !!reviewAfter,
             canEdit,
+          };
+        },
+        resource(id: string) {
+          return {
+            downloadUrl: renderObjects?.find((row) => row.id === id)
+              ?.download_url,
+            owner: sceneGeometry().placements.get(id)?.uuid,
           };
         },
         project(point: Vec3) {
@@ -119,6 +133,8 @@ export function GroupCommentProbe() {
     renderedSurfaceBounds,
     surfaceBounds,
     reviewAfter,
+    renderObjects,
+    isCommentPreviewHitCurrent,
     canEdit,
   ]);
   return null;

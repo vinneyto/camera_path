@@ -1,6 +1,14 @@
-import type { SceneObject } from "@camera-path/types/api";
+import type {
+  AnchorCreate,
+  ProjectedCompiledTrajectory,
+  ProjectedPipelineDraft,
+  SceneObject,
+  ViewportAppearance,
+} from "@camera-path/types/api";
+import type { Anchor } from "@camera-path/types/project";
 import type {
   CameraMode,
+  CommentPreviewSurface,
   DesktopCommentSelection,
   DesktopCommentPanelSide,
   MobilePointSelection,
@@ -24,12 +32,22 @@ export type SceneReviewIntent = Readonly<{
 export type SceneReviewBase = Readonly<{
   objects: SceneObject[];
   etag: string;
+  appearance?: ViewportAppearance;
+  anchors?: readonly Anchor[];
+}>;
+export type ProposedSceneAnchor = Readonly<{
+  key: string; // React presentation key, not a persisted anchor ID.
+  data: AnchorCreate;
 }>;
 // Object identity is the presentation generation, including each After toggle.
 export type ScenePresentation = Readonly<{
   objects: readonly SceneObject[];
+  trajectory?: ProjectedCompiledTrajectory;
+  appearance?: ViewportAppearance;
   recreatedIds?: ReadonlySet<string>;
   draftPlacements?: ReadonlyMap<string, string>;
+  commentSurfaces?: ReadonlyMap<string, CommentPreviewSurface>;
+  draftAnchors?: readonly ProposedSceneAnchor[];
 }>;
 export type SceneReviewAfter = ScenePresentation &
   Readonly<{
@@ -38,7 +56,10 @@ export type SceneReviewAfter = ScenePresentation &
 /** Display-only bridge; neither presentation is a reviewed Apply handle. */
 export type SceneApplyHandoff = Readonly<{
   held: ScenePresentation;
+  /** Trajectory and optional LiDAR projection sampled from the actual draw. */
+  heldTrajectory: ProjectedCompiledTrajectory | null;
   base: SceneReviewBase;
+  heldAnchors?: readonly Anchor[];
   successor?: ScenePresentation;
   assetRecovery?: "refreshing" | "retry";
   assetRetry?: object;
@@ -52,15 +73,21 @@ export type PendingScenePreview = Readonly<{
   presentation: ScenePresentation;
   status: ReadonlyMap<string, CommentSceneProposalStatus>;
   before: SavedReviewSelection | null;
+  /** One admitted trajectory proposal, accessible from any of its active peers. */
+  trajectoryOwner?: { key: string; pinIds: readonly string[] };
+  pipelines?: ReadonlyMap<string, ProjectedPipelineDraft | null>;
   rendered: boolean;
 }>;
 export type SceneReview = Readonly<{
   intent: SceneReviewIntent;
-  snapshot: Readonly<{
-    base: SceneReviewBase;
-    objects: readonly SceneObject[];
-    revision?: number;
-  }> | null;
+  snapshot:
+    | (ScenePresentation &
+        Readonly<{
+          base: SceneReviewBase;
+          revision?: number;
+          proposalId?: string;
+        }>)
+    | null;
   after: SceneReviewAfter | null;
   /** This presentation reached the renderer after required assets were ready. */
   rendered: boolean;
@@ -87,6 +114,8 @@ export interface EditorState {
   sceneApplyHandoff: SceneApplyHandoff | null;
   sceneReviewNotice: SceneReviewNotice | null;
   sceneWriteEpoch: number;
+  previewTrajectorySelected: boolean;
+  trajectoryWriteEpoch: number;
   camera: { cameraMode: CameraMode };
   playback: PlaybackState;
   tool: ToolState;
@@ -116,6 +145,8 @@ export function createEditorStore(): EditorStoreApi {
     sceneApplyHandoff: null,
     sceneReviewNotice: null,
     sceneWriteEpoch: 0,
+    previewTrajectorySelected: false,
+    trajectoryWriteEpoch: 0,
     camera: { cameraMode: "orbit" },
     playback: { elapsed: 0, pathPosition: 0, playing: false },
     tool: { activeTool: null, pendingCloud: null },

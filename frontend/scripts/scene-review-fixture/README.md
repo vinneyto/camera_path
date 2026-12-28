@@ -123,6 +123,22 @@ commits one disposable proposal per case while holding the real success
 response. That capture is labeled `pending-write` and verifies readback and
 reload. Never aim the fixture at shared data.
 
+## Comment screenshots over a pending preview
+
+```bash
+CP_TEST_COMPARISON_SCREENSHOT=1 integration/.venv/bin/python -m pytest -q -s -c integration/pyproject.toml integration/tests/test_comment_screenshot_comparison_browser.py
+```
+
+The production comment composer captures a synthetic moved cube and a distinct
+background on each side in desktop and emulated touch Chromium. A native frame
+trace checks entry for saved-frame flashes; the fixture checks frozen and
+attached pixels, camera metadata, an explicitly canonical capture, and independent
+HTTP readback. Held GLB cases distinguish waiting for the selected side from
+retiring a request when the user switches sides. The Apply cases verify zero
+POSTs during capture and from retired preflights, followed by one fresh Apply and
+saved readback on disposable state. For write-free PNGs, select only the `draw`
+cases with `-k draw` and set `CP_COMPARISON_SCREENSHOT_DIR` to a private directory.
+
 ## Comment placement over a pending preview
 
 ```bash
@@ -159,6 +175,30 @@ the default; `CP_REVIEW_RENDERER=webgpu` selects WebGPU in a separate run. Set
 `CP_STRUCTURAL_CAPTURE_DIR` to an existing private directory for read-only
 Before/After screenshots (no editor Apply in that mode). Capture and Apply
 results from this mounted fixture are not full Next-route or device acceptance.
+
+## Scene anchor proposals (#451)
+
+With the same dependencies, run the signed-out, editor Before, editor After and
+single-proposal Before lanes from the repository root:
+
+```bash
+CP_TEST_ANCHOR_PREVIEW=1 integration/.venv/bin/pytest -x -s -q \
+  integration/tests/test_comment_scene_anchors.py -k browser
+```
+
+Set `CP_REVIEW_RENDERER=webgpu` for a separate WebGPU run. Each lane mounts
+the actual viewport over a disposable FastAPI/SQLite project with a fixed
+orbit camera, saved spline and anchors, two selected additions and (except in
+`only-before`) an independent addition. It checks projected marker positions, live hit targets,
+and the saved API before/after. The editor lanes hold the real Apply response
+and the committed anchor list separately, then require saved markers at the
+reviewed positions after reload and exactly one POST. `only-before` also lets
+an ordinary anchor refresh install the committed list while the POST response
+is held, then checks that the viewport still shows only the saved baseline.
+Set `CP_ANCHOR_CAPTURE_DIR`
+to an existing private directory and select `test_anchor_proposal_browser[after]`
+to capture read-only After and Before screenshots; that mode blocks every write.
+This verifies the mounted desktop fixture, not a deployed Next route or hardware GPU.
 
 ## Reviewed revision boundary
 

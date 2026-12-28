@@ -1,21 +1,22 @@
 "use client";
 import { useSetLidarTimelineMutation } from "@camera-path/actions";
-import { useLidarTimelineResource } from "@camera-path/api/resources";
+import { useDisplayedLidarTimeline } from "@camera-path/api/resources/use-displayed-lidar-timeline";
 
 import { TimelineLane } from "@camera-path/ui-kit/timeline/timeline-lane";
 import { createLidarTrack } from "./create-lidar-track";
 export function LidarTimeline() {
-  const timeline = useLidarTimelineResource();
+  const { keyframe, readOnly, error } = useDisplayedLidarTimeline();
   const mutation = useSetLidarTimelineMutation();
-  const keyframe = timeline.data?.data.lidar_keyframe;
   return (
     <TimelineLane
       track={
         keyframe
-          ? createLidarTrack(keyframe, () => mutation.mutate(null))
+          ? createLidarTrack(keyframe, () => {
+              if (!readOnly) mutation.mutate(null);
+            })
           : null
       }
-      error={mutation.error ?? timeline.error}
+      error={(readOnly ? null : mutation.error) ?? error}
     />
   );
 }

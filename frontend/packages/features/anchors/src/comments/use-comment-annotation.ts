@@ -24,25 +24,38 @@ export type CommentScreenshotDraft = {
 
 const emptyHistory: StrokeHistory = { strokes: [], undone: [] };
 
-export function useCommentAnnotation(onEdit: () => void) {
+export function useCommentAnnotation(selection: object, onEdit: () => void) {
   const { frameCapture, closeMenu } = useViewportServices();
   const allowed = useSceneWriteGuard();
   const [frame, setFrame] = useState<CapturedSceneFrame>();
   const [history, setHistory] = useState(emptyHistory);
   const { strokes, undone, draft } = history;
   const [capturing, setCapturing] = useState(false);
-  const [error, setError] = useState<string>();
+  const [error, setAnnotationError] = useState<string>();
   const request = useRef<AbortController | null>(null);
   const revision = useRef(0);
   const prepared = useRef<{ data: CommentAnnotationCreate; revision: number }>(
     undefined,
   );
+  // Apply preflight may outlive capture and drawing. Reopening Apply must
+  // issue a new guard, not revive the click that preceded the screenshot.
+  const applyEpoch = useRef<symbol | null>(Symbol());
   useLayoutEffect(() => () => request.current?.abort(), []);
   useOnSceneWriteRetirement(cancel);
 
   function edit() {
     revision.current++;
     onEdit();
+  }
+
+  function captureApplyGuard() {
+    const epoch = applyEpoch.current;
+    return () => epoch !== null && applyEpoch.current === epoch;
+  }
+
+  function setError(message: string | undefined) {
+    if (message) applyEpoch.current = null;
+    setAnnotationError(message);
   }
 
   const remainingPoints =
@@ -112,6 +125,7 @@ export function useCommentAnnotation(onEdit: () => void) {
 
   async function start() {
     if (!allowed() || frame || request.current) return;
+    applyEpoch.current = null;
     edit();
     const controller = new AbortController();
     request.current = controller;
@@ -119,7 +133,7 @@ export function useCommentAnnotation(onEdit: () => void) {
     setError(undefined);
     closeMenu();
     try {
-      const capture = await frameCapture.request(controller.signal);
+      const capture = await frameCapture.request(controller.signal, selection);
       if (!controller.signal.aborted && allowed()) setFrame(capture);
     } catch (error) {
       if (!controller.signal.aborted) {
@@ -142,6 +156,7 @@ export function useCommentAnnotation(onEdit: () => void) {
     request.current?.abort();
     request.current = null;
     prepared.current = undefined;
+    applyEpoch.current ??= Symbol();
     setCapturing(false);
     setFrame(undefined);
     setHistory(emptyHistory);
@@ -193,6 +208,7 @@ export function useCommentAnnotation(onEdit: () => void) {
     undo,
     redo,
     capturing,
+    captureApplyGuard,
     error,
     setError,
     start,

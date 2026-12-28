@@ -12,6 +12,15 @@ type GroupSurfaceDraft = {
   /** Client-only validity of the exact assembled point picked on a group part. */
   placementCurrent?: () => boolean;
 };
+export type CommentPreviewSurface = Readonly<{
+  proposalId: string;
+  revision: number;
+}>;
+export type CommentPreviewHit = Readonly<{
+  surface: CommentPreviewSurface;
+  placementId: string;
+  presentation: object;
+}>;
 export type DesktopCommentSelection =
   | (GroupSurfaceDraft & {
       kind: "surface";
@@ -20,6 +29,7 @@ export type DesktopCommentSelection =
         position: Vec3;
         normal: Vec3 | null;
         sceneObjectId: string | null;
+        preview?: CommentPreviewHit;
       };
     })
   | { kind: "comment"; id: string };
@@ -28,7 +38,7 @@ export type MobilePointSelection =
       kind: "surface";
       browserDraft?: BrowserCommentDraft;
       modelId: string | null;
-      hit: { position: Vec3; normal: Vec3 | null };
+      hit: { position: Vec3; normal: Vec3 | null; preview?: CommentPreviewHit };
     })
   | { kind: "comment"; id: string };
 export type SceneWidgetMode = "position" | "rotation";

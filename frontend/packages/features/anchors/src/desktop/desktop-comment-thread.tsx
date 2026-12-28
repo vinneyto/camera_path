@@ -71,7 +71,7 @@ export function DesktopCommentThread({
   const history = useCommentThread(pinId, canEdit);
   const { attempt, deletedPin, review: replyReview } = submission;
   const draft = useCommentDraftRevision();
-  const annotation = useCommentAnnotation(draft.change);
+  const annotation = useCommentAnnotation(selection, draft.change);
   const review = useSceneReviewActive();
   const canReview = useSceneReviewAvailable();
   const annotating = Boolean(
@@ -349,6 +349,7 @@ export function DesktopCommentThread({
             selection={selection}
             canApply={canEdit}
             disabled={disabled || annotating || Boolean(attempt?.pending)}
+            captureApplyGuard={annotation.captureApplyGuard}
           />
         )}
         {canEdit && (

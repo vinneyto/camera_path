@@ -11,7 +11,8 @@ import {
 import type { DesktopCommentSelection } from "@camera-path/types/editor-state";
 import { useCommentSceneReview } from "@camera-path/actions/use-comment-scene-review";
 import { Button } from "@camera-path/ui-kit";
-import { useRef, useState } from "react";
+import { useSyncExternalStore } from "react";
+import { PipelineDraftComparison } from "./pipeline-draft-comparison";
 
 type Selection = Extract<DesktopCommentSelection, { kind: "comment" }>;
 
@@ -19,10 +20,12 @@ export function CommentSceneReviewButton({
   selection,
   disabled,
   canApply,
+  captureApplyGuard,
 }: {
   selection: Selection;
   disabled: boolean;
   canApply: boolean;
+  captureApplyGuard?: () => () => boolean;
 }) {
   const actions = useEditorActions();
   const preview = usePendingScenePreview();
@@ -34,8 +37,12 @@ export function CommentSceneReviewButton({
   const { activeTool } = useEditorTool();
   const status = preview?.status.get(selection.id);
   const stamp = preview?.presentation;
-  const [checking, setChecking] = useState(false);
-  const applying = useRef(false);
+  const pipeline = preview?.pipelines?.get(selection.id);
+  const checking = useSyncExternalStore(
+    actions.subscribeSceneApplyChecks,
+    () => !!stamp && actions.isSceneApplyChecking(stamp, selection.id),
+    () => false,
+  );
   const blocked =
     disabled ||
     !!handoff ||
@@ -67,19 +74,22 @@ export function CommentSceneReviewButton({
     !blocked &&
     !rejection?.conflict;
   function applyChanges() {
-    if (!ready || !stamp || applying.current) return;
-    // Close the same-turn gap before React can disable the button for preflight.
-    applying.current = true;
-    setChecking(true);
-    void confirm(stamp, selection).finally(() => {
-      applying.current = false;
-      setChecking(false);
-    });
+    if (!ready || !stamp) return;
+    const mayDispatch = captureApplyGuard?.();
+    if (mayDispatch && !mayDispatch()) return;
+    // The shared review owner, not the component, reserves synchronously.
+    void confirm(stamp, selection, mayDispatch);
   }
   if ((!canApply && !conflict) || (!status && !rejection && !outcome))
     return null;
   return (
     <div className="flex shrink-0 flex-wrap items-center gap-2 px-3 py-1.5">
+      {canApply && pipeline !== undefined && (
+        <PipelineDraftComparison
+          draft={pipeline}
+          before={preview?.before === selection}
+        />
+      )}
       {conflict && !rejection?.conflict && (
         <p role="status" className="w-full text-xs text-destructive">
           <strong>Conflict:</strong> {conflict}

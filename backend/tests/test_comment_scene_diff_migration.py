@@ -46,6 +46,8 @@ def test_fresh_migration_has_single_head_and_empty_downgrade_is_safe(tmp_path, m
     command.upgrade(config, "head")
     with closing(sqlite3.connect(path)) as db:
         assert db.execute("SELECT version_num FROM alembic_version").fetchone() == (head,)
+    command.downgrade(config, SCENE_DIFF)
+    with closing(sqlite3.connect(path)) as db:
         assert db.execute("SELECT count(*) FROM comment_scene_diffs").fetchone() == (0,)
     command.downgrade(config, PREVIOUS)
     with closing(sqlite3.connect(path)) as db:

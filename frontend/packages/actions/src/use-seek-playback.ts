@@ -1,5 +1,5 @@
 "use client";
-import { useCompiledTrajectoryResource } from "@camera-path/api/resources";
+import { useDisplayedTrajectory } from "@camera-path/api/resources";
 import {
   createPlaybackTable,
   timeAtPathPosition,
@@ -7,8 +7,7 @@ import {
 import { useEditorActions } from "./actions-provider";
 import { useSceneWriteGuard } from "./use-scene-write-guard";
 export function useSeekPlayback() {
-  const query = useCompiledTrajectoryResource();
-  const trajectory = query.data?.data;
+  const { trajectory } = useDisplayedTrajectory();
   const actions = useEditorActions();
   const allowed = useSceneWriteGuard();
   return (position: number) => {

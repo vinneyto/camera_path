@@ -7,6 +7,7 @@
  */
 import type { CommentAnnotationCreate } from './commentAnnotationCreate';
 import type { CommentFileUpload } from './commentFileUpload';
+import type { CommentPreviewHit } from './commentPreviewHit';
 import type { CommentSceneView } from './commentSceneView';
 
 export interface CommentThreadCreate {
@@ -29,6 +30,8 @@ export interface CommentThreadCreate {
      * @maxItems 3
      */
   position: [number, number, number];
+  /** Exact shared draft shown at the After hit. The world position is stored as given; the server derives any original scene object association. */
+  preview_hit?: CommentPreviewHit | null;
   /** Hit scene object instance in this project, or null if not associated. */
   scene_object_id?: string | null;
   scene_view?: CommentSceneView | null;

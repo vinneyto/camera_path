@@ -1,6 +1,7 @@
 "use client";
 
 import { type MobilePointSelection } from "@camera-path/types/editor-state";
+import { useEditorActions } from "@camera-path/actions";
 import { useOnSceneWriteRetirement } from "@camera-path/actions/use-on-scene-write-retirement";
 import { useSceneWriteGuard } from "@camera-path/actions/use-scene-write-guard";
 import { useSceneEvent } from "@camera-path/scene-runtime/viewport/use-scene-event";
@@ -20,9 +21,15 @@ export function useMobilePointGesture(
   const { events } = useViewportServices();
   const gesture = useRef<ReturnType<typeof createPointLongPress> | null>(null);
   const allowed = useSceneWriteGuard();
+  const { isCommentPreviewHitCurrent } = useEditorActions();
   useOnSceneWriteRetirement(() => gesture.current?.reset());
   const canStartHold = useEffectEvent(() => canStart && allowed());
-  const open = useEffectEvent(select);
+  const open = useEffectEvent(
+    (point: Extract<MobilePointSelection, { kind: "surface" }>) => {
+      if (!point.hit.preview || isCommentPreviewHitCurrent(point.hit.preview))
+        select(point);
+    },
+  );
 
   useEffect(() => {
     if (!enabled) return;
@@ -83,6 +90,7 @@ export function useMobilePointGesture(
       hit: {
         position: placement?.assembledPosition ?? hit.position,
         normal: hit.normal,
+        ...(hit.commentPreview && { preview: hit.commentPreview }),
       },
     });
   });

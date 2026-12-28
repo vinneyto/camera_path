@@ -10,6 +10,7 @@ export function useDeleteCameraKeyframe(explicitProjectId?: string) {
   const projectId = useProjectId(explicitProjectId);
   const queryClient = useQueryClient();
   return useSceneWriteMutation({
+    writeScope: "trajectory",
     mutationFn: (id: string) => projectApi.deleteCameraKeyframe(projectId, id),
     onSuccess: () => invalidateProjectResource(queryClient, projectId, "aim"),
     onError: () => invalidateProjectResource(queryClient, projectId, "aim"),

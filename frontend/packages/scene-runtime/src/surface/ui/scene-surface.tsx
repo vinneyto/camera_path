@@ -33,9 +33,10 @@ export function SceneSurface({
   onSurfacePointerUp,
   onWheel,
   raycastable = true,
-  commentPickable,
+  commentOnly = false,
   renderObject = true,
   resourceKey,
+  fileKey,
   retry,
   sceneObjectId,
   source,
@@ -46,6 +47,7 @@ export function SceneSurface({
     onProgress,
     initialWorldMatrix,
     resourceKey,
+    fileKey,
     retry,
     source,
   });
@@ -111,7 +113,7 @@ export function SceneSurface({
   }
 
   const interactionProps =
-    raycastable || commentPickable
+    raycastable && !commentOnly
       ? {
           onClick: handleClick,
           onContextMenu,
@@ -126,7 +128,15 @@ export function SceneSurface({
           onPointerUp: handlePointerUp,
           onWheel,
         }
-      : {};
+      : commentOnly
+        ? {
+            onPointerCancel,
+            onPointerDown: onSurfacePointerDown ? handlePointerDown : undefined,
+            onPointerMove: onSurfacePointerMove ? handlePointerMove : undefined,
+            onPointerOut,
+            onPointerUp: onSurfacePointerUp ? handlePointerUp : undefined,
+          }
+        : {};
 
   return cloud && renderObject ? (
     <primitive
@@ -137,7 +147,8 @@ export function SceneSurface({
       userData={{
         ...cloud.object.userData,
         ...objectProps.userData,
-        sceneSurfacePickable: raycastable,
+        sceneSurfacePickable: raycastable && !commentOnly,
+        commentPlacementOccluder: commentOnly,
       }}
     />
   ) : null;

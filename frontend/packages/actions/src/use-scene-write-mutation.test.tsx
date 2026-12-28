@@ -28,12 +28,75 @@ function fixture() {
   }
   return {
     actions,
+    store,
     Wrapper,
     begin: () => actions.beginSceneReview("p", "desktop", pin)!,
   };
 }
 
 describe("final project write dispatch", () => {
+  it("keeps trajectory mutations fenced during a comparison without blocking unrelated scene writes", async () => {
+    const { store, Wrapper } = fixture();
+    const trajectory = vi.fn(async () => "saved route");
+    const other = vi.fn(async () => "unrelated edit");
+    const { result } = renderHook(
+      () => ({
+        route: useSceneWriteMutation({
+          writeScope: "trajectory",
+          mutationFn: trajectory,
+        }),
+        other: useSceneWriteMutation({ mutationFn: other }),
+      }),
+      { wrapper: Wrapper },
+    );
+    const before = result.current.route.mutateAsync;
+    act(() =>
+      store.setState({
+        trajectoryWriteEpoch: 1,
+        pendingScenePreview: {
+          etag: '"1"',
+          before: null,
+          status: new Map(),
+          rendered: false,
+          presentation: {
+            objects: [],
+            trajectory: {
+              project_id: "p",
+              revision: 1,
+              position_segments: [],
+              arc_length_table: [],
+              total_length: 0,
+              duration_seconds: 0,
+              motion_profile: { default_speed: 1, keyframes: [] },
+              camera_track: {
+                default_aim: { kind: "follow_path" },
+                default_orientation: {},
+                world_up: [0, 1, 0],
+                keyframes: [],
+                orientation_keyframes: [],
+                depth_of_field_keyframes: [],
+              },
+            },
+          },
+        },
+      }),
+    );
+    const during = result.current.route.mutateAsync;
+    await expect(during()).rejects.toBeInstanceOf(SceneWriteRetiredError);
+    await expect(result.current.other.mutateAsync()).resolves.toBe(
+      "unrelated edit",
+    );
+    act(() =>
+      store.setState({ trajectoryWriteEpoch: 2, pendingScenePreview: null }),
+    );
+    await expect(before()).rejects.toBeInstanceOf(SceneWriteRetiredError);
+    await expect(during()).rejects.toBeInstanceOf(SceneWriteRetiredError);
+    expect(trajectory).not.toHaveBeenCalled();
+    await expect(result.current.route.mutateAsync()).resolves.toBe(
+      "saved route",
+    );
+  });
+
   it("rejects work queued before same-turn exit, and retained calls from before or during review", async () => {
     const { actions, begin, Wrapper } = fixture();
     const transport = vi.fn(async (value: string) => value);

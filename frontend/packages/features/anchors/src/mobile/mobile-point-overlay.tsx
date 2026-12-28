@@ -7,6 +7,7 @@ import {
   useCameraState,
   useEditorTool,
   useMobilePointSelection,
+  usePendingScenePreview,
   usePlaybackState,
 } from "@camera-path/store";
 import { useMobileScene } from "@camera-path/scene-runtime/viewport/use-mobile-scene";
@@ -28,6 +29,7 @@ export function MobilePointOverlay() {
   const { playing } = usePlaybackState();
   const idle = useEditorTool().activeTool === null;
   const selection = useMobilePointSelection();
+  const preview = usePendingScenePreview();
   const { setPointFrame } = useViewportServices();
   const { closeMobilePoint, completeMobileComment, selectMobilePoint } =
     useEditorActions();
@@ -57,9 +59,18 @@ export function MobilePointOverlay() {
     idle &&
     !playing &&
     (selection?.kind !== "surface" || canEdit);
+  // Camera View and playback hide the sheet, not the exact pin owning the
+  // comparison. Other ways of leaving the sheet still retire its selection.
+  const presentingTrajectory =
+    mobile &&
+    idle &&
+    (!orbit || playing) &&
+    selection?.kind === "comment" &&
+    preview?.trajectoryOwner?.pinIds.includes(selection.id);
   useEffect(() => {
-    if (!available && selection) closeMobilePoint(selection);
-  }, [available, closeMobilePoint, selection]);
+    if (!available && !presentingTrajectory && selection)
+      closeMobilePoint(selection);
+  }, [available, closeMobilePoint, presentingTrajectory, selection]);
 
   if (!available) return null;
   if (!selection) {

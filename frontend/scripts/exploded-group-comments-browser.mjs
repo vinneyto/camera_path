@@ -109,8 +109,20 @@ async function verifyRendererLoss(editor) {
     response.url().endsWith(receiptPath(old)),
   );
   await page.getByRole("button", { name: "Check original save" }).click();
-  assert.equal((await read).status(), 404);
-  await page.getByText(/no saved comment was found/i).waitFor();
+  const missing = await read;
+  assert.equal(missing.status(), 404);
+  assert.equal(
+    (await missing.json()).detail,
+    config.legacyApi ? "Not Found" : "Comment receipt not found",
+  );
+  await page
+    .getByText(
+      config.legacyApi
+        ? "Could not check the original save."
+        : /no saved comment was found/i,
+    )
+    .waitFor();
+  assert.equal(writes.length, 1, "checking the receipt is not a retry");
   await page
     .getByRole("button", { name: "Continue with a new comment" })
     .click();
@@ -154,6 +166,8 @@ try {
       deviceScaleFactor: 1,
     });
     const errors = [];
+    const leaseEpochs = new Map();
+    const scenePath = `/api/v1/projects/${project}/scene-objects`;
     page.setDefaultTimeout(renderer === "webgpu" ? 40000 : 18000);
     page.on("pageerror", (error) => errors.push(error.message));
     page.on("console", (message) => {
@@ -207,9 +221,22 @@ try {
       }
       if (!response.headers()["content-type"]?.startsWith("application/json"))
         return route.fulfill({ response });
+      let body = (await response.text()).replaceAll(`${backend}/`, "/");
+      if (pathname === scenePath && response.ok() && leaseEpochs.size) {
+        const rows = JSON.parse(body);
+        for (const row of rows) {
+          const epoch = leaseEpochs.get(row.id);
+          if (epoch && row.download_url) {
+            const lease = new URL(row.download_url, origin);
+            lease.searchParams.set("fixture_lease", epoch);
+            row.download_url = lease.pathname + lease.search;
+          }
+        }
+        body = JSON.stringify(rows);
+      }
       return route.fulfill({
         response,
-        body: (await response.text()).replaceAll(`${backend}/`, "/"),
+        body,
       });
     });
     const state = () => page.evaluate(() => window.groupComments.state());
@@ -243,6 +270,32 @@ try {
       );
     const projectPoint = (point) =>
       page.evaluate((point) => window.groupComments.project(point), point);
+    async function renewSavedLease(id) {
+      const { revision } = await state();
+      const before = await page.evaluate(
+        (id) => window.groupComments.resource(id),
+        id,
+      );
+      assert.ok(before.owner && before.downloadUrl);
+      const epoch = String(Number(leaseEpochs.get(id) ?? 0) + 1);
+      leaseEpochs.set(id, epoch);
+      await page.evaluate(() => window.refreshReviewCanonical());
+      await wait(
+        ({ id, epoch }) =>
+          new URL(
+            window.groupComments.resource(id).downloadUrl,
+            location.origin,
+          ).searchParams.get("fixture_lease") === epoch,
+        { id, epoch },
+      );
+      await page.evaluate(() => window.editor.waitForFrame());
+      const after = await page.evaluate(
+        (id) => window.groupComments.resource(id),
+        id,
+      );
+      assert.equal(after.owner, before.owner);
+      assert.equal((await state()).revision, revision);
+    }
     async function frameCamera() {
       await page.waitForFunction(
         (renderer) => window.readReviewFrame?.()?.backend === renderer,
@@ -480,6 +533,7 @@ try {
       assertMarker,
       projectPoint,
       frameCamera,
+      renewSavedLease,
       wait,
       photograph,
       save,
@@ -499,6 +553,32 @@ async function verifyGroupPlacement(editor, mount) {
   const { page } = editor;
   assert.equal((await editor.state()).revision, config.revision);
   await editor.enter();
+  // The same mesh is a legitimate #482 proposal contact in unshifted After.
+  // Opening annotation must preserve that exact hit, not mint a saved-part hit.
+  const [previewPart] = controls;
+  const afterHit = await editor.place(previewPart.id, previewPart.local, {
+    canonical: false,
+  });
+  const previewDraft = (await editor.state()).draft;
+  assert.equal(previewDraft.hit.sceneObjectId, null);
+  assert.equal(previewDraft.current, undefined);
+  assert.equal(previewDraft.hit.preview.placementId, previewPart.id);
+  assert.deepEqual(previewDraft.hit.preview.surface, config.previewSurface);
+  near(previewDraft.hit.position, afterHit.displayPoint);
+  await editor.renewSavedLease(a);
+  assert.equal((await editor.state()).draft.previewCurrent, true);
+  await page.getByRole("button", { name: "Screenshot", exact: true }).click();
+  const closeAnnotation = page.getByRole("button", {
+    name: "Close annotation",
+  });
+  await closeAnnotation.waitFor();
+  const capturedDraft = (await editor.state()).draft;
+  assert.deepEqual(capturedDraft.hit.preview.surface, config.previewSurface);
+  near(capturedDraft.hit.position, previewDraft.hit.position);
+  await closeAnnotation.click();
+  await editor.wait(() => window.groupComments.state().draft?.previewCurrent);
+  await editor.close.click();
+  assert.equal(writes.length, 0);
   await editor
     .place(a, testPts[0], { canonical: true })
     .then((hit) => editor.save(0, hit));
@@ -568,6 +648,8 @@ async function verifyGroupPlacement(editor, mount) {
     );
   }
   const secondHit = await editor.place(b, testPts[1], { canonical: false });
+  await editor.renewSavedLease(b);
+  assert.equal((await editor.state()).draft.current, true);
   await editor.assertMarker(editor.draftMarker, secondHit.displayPoint);
   await editor.assertMarker(
     editor.marker(texts[0]),

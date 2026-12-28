@@ -9,9 +9,12 @@ import {
 
 import { GaussianCloudResourceCache } from "@camera-path/scene-runtime/surface/model/gaussian-cloud-resource-cache";
 import type { GaussianRenderingBackend } from "@camera-path/scene-runtime/surface/model/gaussian-rendering-backend";
+import type { SceneModelSourceCache } from "../model/scene-model-source-cache";
 
 interface SceneSurfaceProviderProps extends PropsWithChildren {
   backend: GaussianRenderingBackend;
+  /** null means the mounted project has no current model read authority. */
+  modelSources?: SceneModelSourceCache | null;
 }
 
 interface BackendOwnership {
@@ -23,6 +26,9 @@ const SceneSurfaceBackendContext =
   createContext<GaussianRenderingBackend | null>(null);
 const GaussianCloudResourceCacheContext =
   createContext<GaussianCloudResourceCache | null>(null);
+const SceneModelSourceContext = createContext<
+  SceneModelSourceCache | null | undefined
+>(undefined);
 const backendOwnership = new WeakMap<
   GaussianRenderingBackend,
   BackendOwnership
@@ -30,6 +36,7 @@ const backendOwnership = new WeakMap<
 
 export function SceneSurfaceProvider({
   backend,
+  modelSources,
   children,
 }: SceneSurfaceProviderProps) {
   // The cache is a mutable resource owner shared by descendant effects. Its
@@ -75,10 +82,16 @@ export function SceneSurfaceProvider({
   return (
     <SceneSurfaceBackendContext.Provider value={backend}>
       <GaussianCloudResourceCacheContext.Provider value={cloudResourceCache}>
-        {content}
+        <SceneModelSourceContext.Provider value={modelSources}>
+          {content}
+        </SceneModelSourceContext.Provider>
       </GaussianCloudResourceCacheContext.Provider>
     </SceneSurfaceBackendContext.Provider>
   );
+}
+
+export function useSceneModelSources() {
+  return useContext(SceneModelSourceContext);
 }
 
 export function useSceneSurfaceBackend(): GaussianRenderingBackend {

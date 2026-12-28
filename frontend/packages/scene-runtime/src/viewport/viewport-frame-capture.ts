@@ -2,6 +2,7 @@ import type {
   CommentAnnotationCreate,
   CommentSceneView,
 } from "@camera-path/types/api";
+import type { ScenePresentation } from "@camera-path/store/editor-store";
 import {
   MAX_COMMENT_RASTER_PIXELS,
   MAX_COMMENT_RASTER_SIDE,
@@ -29,15 +30,29 @@ export interface PresentedSceneFrame {
   sceneView: CommentSceneView;
 }
 
+export type CommentFrameScope = Readonly<{
+  presentation?: ScenePresentation;
+  isCurrent: () => boolean;
+  subscribe: (listener: () => void) => () => void;
+}>;
+
+export type ScenePixelRequest = Readonly<{
+  requiresPresentation: boolean;
+  comment?: CommentFrameScope;
+}>;
+
+const retiredCommentFrame =
+  "The scene comparison changed. Try Screenshot again.";
+
 /** One queued pixel snapshot; metadata waits share the same presentation callback. */
 export class ViewportFrameCapture {
-  private pending?: {
-    requiresPresentation: boolean;
+  private pending?: ScenePixelRequest & {
     finish: (capture?: Capture, frame?: PresentedSceneFrame) => void;
   };
   private connection?: {
     invalidate: () => void;
     readError?: () => string | undefined;
+    readCommentScope?: (selection?: object) => CommentFrameScope | undefined;
     disconnect: () => void;
   };
   private sessionObservers = new Set<(connected: boolean) => void>();
@@ -54,7 +69,7 @@ export class ViewportFrameCapture {
 
   // Cancellation followed by another request in the same turn must not
   // inherit the previous request's canonical readiness.
-  readPixelRequest = (): object | undefined => this.pending;
+  readPixelRequest = (): ScenePixelRequest | undefined => this.pending;
 
   observePixelRequest = (listener: () => void) => {
     this.captureObservers.add(listener);
@@ -97,12 +112,17 @@ export class ViewportFrameCapture {
     );
   }
 
-  connect(invalidate: () => void, readError?: () => string | undefined) {
+  connect(
+    invalidate: () => void,
+    readError?: () => string | undefined,
+    readCommentScope?: (selection?: object) => CommentFrameScope | undefined,
+  ) {
     this.connection?.disconnect();
     this.failure = undefined;
     const connection = {
       invalidate,
       readError,
+      readCommentScope,
       disconnect: () => {
         if (this.connection !== connection) return;
         this.connection = undefined;
@@ -115,6 +135,10 @@ export class ViewportFrameCapture {
     this.notifyRendererSession();
     if (this.waiters.size) invalidate();
     return connection.disconnect;
+  }
+
+  ownsRenderer(disconnect: () => void) {
+    return this.connection?.disconnect === disconnect;
   }
 
   /** Check the mounted renderer even between presentation or loss events. */
@@ -196,24 +220,42 @@ export class ViewportFrameCapture {
       return view;
   }
 
-  request(signal: AbortSignal): Promise<CapturedSceneFrame> {
-    return this.queueCapture(signal, false, (capture) => capture());
+  request(
+    signal: AbortSignal,
+    selection?: object,
+  ): Promise<CapturedSceneFrame> {
+    const readScope = this.connection?.readCommentScope;
+    const comment = readScope?.(selection);
+    if (readScope && !comment)
+      return Promise.reject(
+        new Error("The scene comparison is not ready to capture."),
+      );
+    return this.queueCapture(
+      signal,
+      { requiresPresentation: false, comment },
+      (capture) => capture(),
+    );
   }
 
   requestPresentedPixels(signal: AbortSignal) {
-    return this.queueCapture(signal, true, (capture, frame) => {
-      if (!frame) throw new Error("The presented scene frame is not usable.");
-      return { frame, pixels: capture().pixels };
-    });
+    return this.queueCapture(
+      signal,
+      { requiresPresentation: true },
+      (capture, frame) => {
+        if (!frame) throw new Error("The presented scene frame is not usable.");
+        return { frame, pixels: capture().pixels };
+      },
+    );
   }
 
   private queueCapture<T>(
     signal: AbortSignal,
-    requiresPresentation: boolean,
+    target: ScenePixelRequest,
     read: (capture: Capture, frame?: PresentedSceneFrame) => T,
   ): Promise<T> {
     return new Promise((resolve, reject) => {
-      if (!this.connection || this.error || signal.aborted || this.pending) {
+      const connection = this.connection;
+      if (!connection || this.error || signal.aborted || this.pending) {
         reject(
           new Error(this.error ?? "The scene frame is not ready to capture."),
         );
@@ -222,11 +264,16 @@ export class ViewportFrameCapture {
       const abort = () => finish();
       const timer = setTimeout(abort, 4000);
       const finish = (capture?: Capture, frame?: PresentedSceneFrame) => {
+        if (this.pending !== request) return;
+        const retired = target.comment && !target.comment.isCurrent();
         this.pending = undefined;
+        unsubscribe?.();
         this.captureObservers.forEach((notify) => notify());
         clearTimeout(timer);
         signal.removeEventListener("abort", abort);
         try {
+          if (retired || (target.comment && !target.comment.isCurrent()))
+            throw new Error(retiredCommentFrame);
           if (!capture)
             throw new Error(this.error ?? "Could not capture the scene frame.");
           resolve(read(capture, frame));
@@ -234,10 +281,15 @@ export class ViewportFrameCapture {
           reject(error);
         }
       };
-      this.pending = { finish, requiresPresentation };
-      this.captureObservers.forEach((notify) => notify());
+      const request = { ...target, finish };
+      this.pending = request;
+      const unsubscribe = target.comment?.subscribe(() => {
+        if (!target.comment?.isCurrent()) finish();
+      });
       signal.addEventListener("abort", abort, { once: true });
-      this.connection.invalidate();
+      this.captureObservers.forEach((notify) => notify());
+      if (this.pending === request && this.connection === connection)
+        connection.invalidate();
     });
   }
 

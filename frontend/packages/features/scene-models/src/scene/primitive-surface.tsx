@@ -33,7 +33,7 @@ type Props = Pick<
   | "onReady"
   | "onError"
   | "raycastable"
-  | "commentPickable"
+  | "commentOnly"
   | "sceneObjectId"
   | "onSurfacePointerDown"
   | "onSurfacePointerMove"
@@ -51,7 +51,7 @@ export function PrimitiveSurface({
   onReady,
   onError,
   raycastable,
-  commentPickable,
+  commentOnly,
   sceneObjectId,
   onSurfacePointerDown,
   onSurfacePointerMove,
@@ -125,8 +125,11 @@ export function PrimitiveSurface({
   return (
     <group
       ref={group}
-      userData={{ sceneSurfacePickable: raycastable }}
-      {...(raycastable || commentPickable
+      userData={{
+        sceneSurfacePickable: raycastable,
+        commentPlacementOccluder: commentOnly,
+      }}
+      {...(raycastable || commentOnly
         ? {
             onPointerDown: onSurfacePointerDown
               ? (event: ThreeEvent<PointerEvent>) => {

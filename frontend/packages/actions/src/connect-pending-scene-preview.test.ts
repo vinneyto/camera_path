@@ -9,6 +9,8 @@ import {
 } from "@camera-path/api/client/generated/client";
 import type {
   LibraryAsset,
+  CommentSceneProposal,
+  CompiledTrajectory,
   PendingCommentSceneDiffs,
   PublicPendingScenePreviews,
   SceneObject,
@@ -83,6 +85,8 @@ it("wires an atomic projection through scoped discovery and the exact reviewed p
     proposals: [
       {
         pin_id: "pin",
+        proposal_id: "pin",
+        pin_ids: ["pin"],
         revision: 1,
         state: "draft",
         receipt: null,
@@ -106,6 +110,8 @@ it("wires an atomic projection through scoped discovery and the exact reviewed p
       },
       {
         pin_id: "sibling",
+        proposal_id: "sibling",
+        pin_ids: ["sibling"],
         revision: 1,
         state: "draft",
         receipt: null,
@@ -322,6 +328,8 @@ function setup(publicPreview = false, panorama = false, sibling = false) {
       proposals: [
         {
           pin_id: "pin",
+          proposal_id: "pin",
+          pin_ids: ["pin"],
           revision,
           state: "draft",
           receipt: null,
@@ -348,6 +356,8 @@ function setup(publicPreview = false, panorama = false, sibling = false) {
           ? [
               {
                 pin_id: "sibling",
+                proposal_id: "sibling",
+                pin_ids: ["sibling"],
                 revision: 1,
                 state: "draft" as const,
                 receipt: null,
@@ -406,7 +416,7 @@ function setup(publicPreview = false, panorama = false, sibling = false) {
   const actions = createPendingScenePreviewActions(
     store,
     () => base,
-    (id) => id === selection.id,
+    (id) => id === selection.id || id === "route",
     () => (!publicPreview && access.isCurrent() ? access : undefined),
   );
   const publish = vi.spyOn(actions, "providePendingScenePreview");
@@ -423,6 +433,7 @@ function setup(publicPreview = false, panorama = false, sibling = false) {
   return {
     publish,
     clear,
+    store,
     metadata,
     discovery,
     publicDiscovery,
@@ -464,6 +475,173 @@ function setup(publicPreview = false, panorama = false, sibling = false) {
   };
 }
 
+function routeProposal(revision = 1, z = 4): CommentSceneProposal {
+  function compiled(z: number): CompiledTrajectory {
+    return {
+      project_id: "project",
+      revision: 7,
+      position_segments: [
+        {
+          source_segment_id: "segment",
+          p0: [-3, 1, z],
+          p1: [-1, 1, z],
+          p2: [1, 1, z],
+          p3: [3, 1, z],
+          length: 6,
+        },
+      ],
+      arc_length_table: [],
+      total_length: 6,
+      duration_seconds: 6,
+      camera_track: {
+        default_aim: { kind: "follow_path" },
+        keyframes: [],
+        default_orientation: {},
+        orientation_keyframes: [],
+        depth_of_field_keyframes: [],
+        world_up: [0, 1, 0],
+      },
+      motion_profile: { default_speed: 1, keyframes: [] },
+    };
+  }
+  return {
+    pin_id: "route",
+    proposal_id: "route",
+    pin_ids: ["route"],
+    revision,
+    state: "draft",
+    receipt: null,
+    operations: [
+      {
+        op: "set_trajectory",
+        segments: [{ kind: "spline", id: "segment", anchor_ids: ["a", "b"] }],
+      },
+    ],
+    camera_projection: {
+      scene_revision: 7,
+      trajectory: { before: compiled(0), after: compiled(z) },
+      pipeline: null,
+    },
+  };
+}
+
+it.each(["unchanged Before", "changed After", "deleted", "incompatible"])(
+  "retires Apply during held neighbor refresh and handles route %s",
+  async (change) => {
+    const h = setup();
+    const selection = { kind: "comment", id: "route" } as const;
+    h.store.setState({ mobilePointSelection: selection });
+    let route: CommentSceneProposal | undefined = routeProposal();
+    const source = h.discovery.getMockImplementation()!;
+    h.discovery.mockImplementation(async (...args) => {
+      const sample = await source(...args);
+      if (sample.status !== 200 || !route) return sample;
+      return {
+        ...sample,
+        data: { ...sample.data, proposals: [...sample.data.proposals, route] },
+      };
+    });
+    try {
+      await vi.waitFor(() =>
+        expect(h.preview()?.trajectoryOwner?.pinIds).toEqual(["route"]),
+      );
+      const before = change === "unchanged Before";
+      if (before) h.actions.setPendingScenePreviewSide(selection, "before");
+      const original = h.preview().presentation;
+      expect(h.actions.getPendingReviewedPair(original, selection)?.pinId).toBe(
+        "route",
+      );
+      const playing = { playing: true, elapsed: 3, pathPosition: 0.5 };
+      h.store.setState({
+        camera: { cameraMode: "trajectory" },
+        playback: playing,
+      });
+
+      const held = Promise.withResolvers<ReturnType<typeof h.assets>>();
+      h.metadata.mockReturnValueOnce(held.promise);
+      h.replace(2);
+      await h.invalidate();
+      await vi.waitFor(() => expect(h.metadata).toHaveBeenCalledTimes(2));
+      expect(h.preview()?.before).toBe(before ? selection : null);
+      expect(h.preview()?.presentation.trajectory).toEqual(original.trajectory);
+      expect(h.store.getState().camera.cameraMode).toBe("trajectory");
+      expect(h.store.getState().playback).toBe(playing);
+      expect(h.store.getState().mobilePointSelection).toBe(selection);
+      // Check dispatch in orbit separately from the play/camera guard.
+      h.store.setState({
+        camera: { cameraMode: "orbit" },
+        playback: { ...playing, playing: false },
+      });
+      expect(h.actions.getPendingReviewedPair(original, selection)).toBeNull();
+      expect(
+        h.actions.getPendingReviewedPair(h.preview().presentation, selection),
+      ).toBeNull();
+      h.store.setState({
+        camera: { cameraMode: "trajectory" },
+        playback: playing,
+      });
+
+      if (before) {
+        held.resolve(h.assets("/signed-2"));
+        await vi.waitFor(() => expect(h.eligible()).toBe(2));
+        expect(h.preview().before).toBe(selection);
+        expect(h.store.getState().playback).toBe(playing);
+        expect(h.store.getState().camera.cameraMode).toBe("trajectory");
+        h.store.setState({
+          camera: { cameraMode: "orbit" },
+          playback: { ...playing, playing: false },
+        });
+        expect(
+          h.actions.getPendingReviewedPair(original, selection),
+        ).toBeNull();
+        expect(
+          h.actions.getPendingReviewedPair(h.preview().presentation, selection)
+            ?.pinId,
+        ).toBe("route");
+      } else {
+        // A newer discovery supersedes the first held asset request.
+        route =
+          change === "deleted"
+            ? undefined
+            : change === "incompatible"
+              ? { ...routeProposal(2), camera_projection: null }
+              : routeProposal(2, 8);
+        const latest = Promise.withResolvers<ReturnType<typeof h.assets>>();
+        h.metadata.mockReturnValueOnce(latest.promise);
+        await h.invalidate();
+        await vi.waitFor(() => expect(h.metadata).toHaveBeenCalledTimes(3));
+        expect(h.store.getState().camera.cameraMode).toBe("orbit");
+        expect(h.store.getState().playback).toEqual({
+          playing: false,
+          elapsed: 0,
+          pathPosition: 0,
+        });
+        expect(h.preview()?.presentation.trajectory).toBeUndefined();
+        held.resolve(h.assets("/obsolete"));
+        if (change === "changed After") {
+          latest.resolve(h.assets("/signed-2"));
+          await vi.waitFor(() =>
+            expect(
+              h.preview()?.presentation.trajectory?.position_segments[0]?.p0[2],
+            ).toBe(8),
+          );
+        } else {
+          // Failed post-asset discovery cannot restore the retired route.
+          h.discovery.mockRejectedValueOnce(new Error("Refresh failed"));
+          latest.resolve(h.assets("/signed-2"));
+          await vi.waitFor(() => expect(h.discovery).toHaveBeenCalledTimes(5));
+          expect(h.preview()).toBeNull();
+        }
+        expect(
+          h.actions.getPendingReviewedPair(original, selection),
+        ).toBeNull();
+      }
+    } finally {
+      h.stop();
+    }
+  },
+);
+
 it.each([false, true])(
   "keeps known pins through failed discovery but clears them on a newer empty response (public=%s)",
   async (publicPreview) => {
@@ -497,6 +675,8 @@ it.each([false, true])(
           proposals: sample.data.proposals.map((p) => ({
             ...p,
             pin_id: "old",
+            pin_ids: ["old"],
+            proposal_id: "old",
           })),
         },
       });
@@ -508,6 +688,84 @@ it.each([false, true])(
     }
   },
 );
+
+it("retires the removed representative's public lease and follows the exact survivor URL", async () => {
+  const fetcher = vi.fn(
+    async (_url: string, _options: RequestInit) =>
+      new Response(new Uint8Array([1, 2, 3])),
+  );
+  vi.stubGlobal("fetch", fetcher);
+  const h = setup(true);
+  const response = h.publicDiscovery.getMockImplementation()!;
+  const oldUrl =
+    "/api/v1/projects/project/public-comment-scene-diffs/earlier/1/files/asset/file";
+  const newUrl =
+    "/api/v1/projects/project/public-comment-scene-diffs/pin/1/files/asset/file?scoped=survivor";
+  let removed = false;
+  h.publicDiscovery.mockImplementation(async (...args) => {
+    const result = await response(...args);
+    if (result.status !== 200) throw new Error("Expected fixture discovery");
+    return {
+      ...result,
+      data: {
+        ...result.data,
+        proposals: result.data.proposals.map((p) => ({
+          ...p,
+          proposal_id: "shared",
+          pin_id: removed ? "pin" : "earlier",
+          pin_ids: removed ? ["pin"] : ["earlier", "pin"],
+        })),
+        preview_assets: result.data.preview_assets.map((file) => ({
+          ...file,
+          download_url: removed ? newUrl : oldUrl,
+        })),
+      },
+    };
+  });
+  try {
+    await vi.waitFor(() =>
+      expect(h.proposalPins()).toEqual(["earlier", "pin"]),
+    );
+    await vi.waitFor(() =>
+      expect(
+        h.preview()?.presentation.objects.find(({ id }) => id === objectId)
+          ?.download_url,
+      ).toBe(oldUrl),
+    );
+    const stamp = h.preview().presentation;
+    const signal = new AbortController().signal;
+    const oldLease = h.actions.publicSceneAssetAuthorization(stamp, oldUrl)!;
+    const initial = h.actions.readPendingSceneAsset(stamp, oldUrl, signal)!;
+    expect(await initial.promise.then((blob) => blob.size)).toBe(3);
+    initial.ready();
+    h.actions.setPendingScenePreviewSide(h.selection, "before");
+    removed = true;
+    await h.invalidate();
+    await vi.waitFor(() => expect(h.proposalPins()).toEqual(["pin"]));
+    await vi.waitFor(() => expect(h.preview()?.before).toBe(h.selection));
+    expect(oldLease.aborted).toBe(true);
+    await expect(
+      h.actions.readPendingSceneAsset(stamp, oldUrl, signal)!.promise,
+    ).rejects.toThrow();
+    h.actions.setPendingScenePreviewSide(h.selection, "after");
+    const active = h.preview().presentation;
+    expect(active.objects.filter(({ id }) => id === objectId)).toHaveLength(1);
+    expect(active.objects.find(({ id }) => id === objectId)?.download_url).toBe(
+      newUrl,
+    );
+    expect(
+      await h.actions
+        .readPendingSceneAsset(active, newUrl, signal)!
+        .promise.then((blob) => blob.size),
+    ).toBe(3);
+    expect(fetcher.mock.calls.map(([url]) => url)).toEqual([oldUrl, newUrl]);
+    expect(
+      fetcher.mock.calls.every(([, options]) => options.credentials === "omit"),
+    ).toBe(true);
+  } finally {
+    h.stop();
+  }
+});
 
 it("updates public proposal presence from the post-panorama confirmation before the next refresh", async () => {
   const body = Promise.withResolvers<Response>();
@@ -532,6 +790,8 @@ it("updates public proposal presence from the post-panorama confirmation before 
           proposals: latest.data.proposals.map((p) => ({
             ...p,
             pin_id: "late",
+            pin_ids: ["late"],
+            proposal_id: "late",
           })),
         },
       })
@@ -577,7 +837,7 @@ it("does not reset confirmation for a signed URL refresh, including focus and in
   try {
     await vi.waitFor(() => expect(h.eligible()).toBe(1));
     const confirmed = h.preview().presentation;
-    h.actions.recordPendingSceneFrame(confirmed, true);
+    h.actions.recordPendingSceneFrame(confirmed, true, null);
     const reviewedPair = () =>
       h.actions.getPendingReviewedPair(confirmed, h.selection);
     expect(reviewedPair()).toMatchObject({ pinId: "pin", revision: 1 });
@@ -657,7 +917,7 @@ it.each(["polling", "pin invalidation"])(
       });
       expect(h.preview().rendered).toBe(false);
       const recovered = h.preview().presentation;
-      h.actions.recordPendingSceneFrame(recovered, true);
+      h.actions.recordPendingSceneFrame(recovered, true, null);
       await refresh(8);
       expect(h.preview().presentation).toBe(recovered);
       expect(h.preview().rendered).toBe(true);
@@ -1025,7 +1285,7 @@ it("retries a failed public file at its same scoped URL after fresh discovery", 
     )!;
     await complete.promise;
     complete.ready();
-    h.actions.recordPendingSceneFrame(recovered, true);
+    h.actions.recordPendingSceneFrame(recovered, true, null);
     await h.invalidate();
     await vi.waitFor(() => expect(h.publicDiscovery).toHaveBeenCalledTimes(6));
     expect(h.preview().presentation).toBe(recovered);

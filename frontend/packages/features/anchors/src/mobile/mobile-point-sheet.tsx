@@ -7,6 +7,7 @@ import { useAuth } from "@camera-path/api/identity/auth-provider";
 import { useSceneModels } from "@camera-path/api/resources";
 import {
   useHasPendingSceneProposal,
+  usePendingScenePreview,
   useSceneReviewActive,
   useSceneReviewAvailable,
 } from "@camera-path/store";
@@ -70,7 +71,7 @@ export function MobilePointSheet({
   const [confirmDelete, setConfirmDelete] = useState(false);
   useOnSceneWriteRetirement(() => setConfirmDelete(false));
   const draft = useCommentDraftRevision();
-  const annotation = useCommentAnnotation(draft.change);
+  const annotation = useCommentAnnotation(selection, draft.change);
   const drawing = canEdit && Boolean(annotation.frame);
   const mutating = comment.isPending || object.isPending;
   const sending = submission.isSubmitting(selection);
@@ -96,19 +97,23 @@ export function MobilePointSheet({
       ? undefined
       : (thread?.pin ?? publicPin);
   const hasProposal = useHasPendingSceneProposal(pinId);
+  const trajectoryPreview = usePendingScenePreview();
   const canCompare =
     canReview && !!pin && hasProposal && !drawing && editDraft === null;
-  const comparisonDisabled =
-    busy ||
-    annotation.capturing ||
-    Boolean(annotation.error) ||
-    Boolean(submission.attempt?.pending);
+  const comparisonDisabled = busy || Boolean(submission.attempt?.pending);
+  const applyDisabled =
+    comparisonDisabled || annotation.capturing || Boolean(annotation.error);
   usePointSheetPosition(
     ref,
     surface?.hit.position ?? pin?.position,
     MOBILE_POINT_MARKER_SELECTED_HALF_EXTENT[selection.kind],
     onFrameChange,
     canCompare ? (comparisonDisabled ? "disabled" : "enabled") : undefined,
+    canCompare &&
+      !comparisonDisabled &&
+      !!pinId &&
+      !!trajectoryPreview?.trajectoryOwner?.pinIds.includes(pinId) &&
+      !!trajectoryPreview.presentation.trajectory?.position_segments.length,
   );
   const model = models.data?.data.find((item) => item.id === surface?.modelId);
   const fallback = model?.primitive
@@ -349,7 +354,8 @@ export function MobilePointSheet({
               <CommentSceneReviewButton
                 selection={selection}
                 canApply={canEdit}
-                disabled={comparisonDisabled}
+                disabled={applyDisabled}
+                captureApplyGuard={annotation.captureApplyGuard}
               />
             )}
           {canEdit && (

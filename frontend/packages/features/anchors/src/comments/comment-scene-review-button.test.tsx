@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { CommentSceneReviewButton } from "./comment-scene-review-button";
 
@@ -9,7 +9,12 @@ const confirm = vi.fn();
 let holding = false;
 let state: "included" | "conflict" = "included";
 
-vi.mock("@camera-path/actions", () => ({ useEditorActions: () => ({}) }));
+vi.mock("@camera-path/actions", () => ({
+  useEditorActions: () => ({
+    subscribeSceneApplyChecks: () => () => {},
+    isSceneApplyChecking: () => false,
+  }),
+}));
 vi.mock("@camera-path/actions/use-comment-scene-review", () => ({
   useCommentSceneReview: () => ({ confirm }),
 }));
@@ -35,50 +40,44 @@ afterEach(() => {
   state = "included";
 });
 
-it("keeps Apply disabled while the display-only handoff is waiting on the renderer", () => {
-  holding = true;
+it.each(["pending handoff", "disabled by the parent"])(
+  "keeps Apply disabled with %s",
+  (guard) => {
+    holding = guard === "pending handoff";
+    render(
+      <CommentSceneReviewButton
+        selection={selection}
+        disabled={!holding}
+        canApply
+      />,
+    );
+    const apply = screen.getByRole<HTMLButtonElement>("button", {
+      name: "Apply changes",
+    });
+    expect(apply.disabled).toBe(true);
+    apply.click();
+    expect(confirm).not.toHaveBeenCalled();
+  },
+);
+
+it("does not start preflight if capture starts before Apply can rerender", () => {
+  confirm.mockResolvedValue(undefined);
+  const mayDispatch = vi.fn(() => false);
   render(
     <CommentSceneReviewButton
       selection={selection}
       disabled={false}
       canApply
+      captureApplyGuard={() => mayDispatch}
     />,
   );
   const apply = screen.getByRole<HTMLButtonElement>("button", {
     name: "Apply changes",
   });
-  expect(apply.disabled).toBe(true);
+  expect(apply.disabled).toBe(false);
   apply.click();
   expect(confirm).not.toHaveBeenCalled();
-});
-
-it("accepts one native activation even before React can disable Apply", async () => {
-  const held = Promise.withResolvers<void>();
-  confirm.mockReturnValue(held.promise);
-  render(
-    <CommentSceneReviewButton
-      selection={selection}
-      disabled={false}
-      canApply
-    />,
-  );
-  const apply = screen.getByRole<HTMLButtonElement>("button", {
-    name: "Apply changes",
-  });
-  expect(confirm).not.toHaveBeenCalled();
-
-  act(() => {
-    apply.click();
-    expect(apply.disabled).toBe(false); // The next activation is in the same turn.
-    apply.click();
-  });
-  expect(confirm).toHaveBeenCalledExactlyOnceWith(presentation, selection);
-  expect(apply.disabled).toBe(true);
-  expect(screen.queryByRole("alertdialog")).toBeNull();
-  expect(screen.queryByRole("dialog")).toBeNull();
-
-  await act(async () => held.resolve());
-  expect(apply.disabled).toBe(false);
+  expect(mayDispatch).toHaveBeenCalledOnce();
 });
 
 it("keeps conflict status but no Apply control in a public thread", () => {

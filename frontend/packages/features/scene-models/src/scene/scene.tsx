@@ -41,9 +41,9 @@ import { useCloudPlacementInteraction } from "./use-cloud-placement-interaction"
 import { useCloudPlacementRaycast } from "./use-cloud-placement-raycast";
 import { useSceneEdits } from "./use-scene-edits";
 import { resolveSceneObjectTransforms } from "./resolve-scene-object-transforms";
-import { isCanonicalModelGeometry } from "./is-canonical-model-geometry";
+import { sameSceneModelGeometry } from "@camera-path/types/same-scene-model-geometry";
 import { isCanonicalGroupSelection } from "./is-canonical-group-selection";
-import { sceneModelSourceKey } from "./scene-model-source-key";
+import { sceneModelSourceKey } from "@camera-path/types/scene-model-source-key";
 import { SceneLightsContent } from "./scene-lights-content";
 import { ExplodedGroupHandle } from "./exploded-group-handle";
 import { useExplodedGroup } from "./use-exploded-group";
@@ -110,11 +110,11 @@ export function SceneModels() {
     return (
       !review &&
       !handoff &&
-      isCanonicalModelGeometry(
+      sameSceneModelGeometry(
         id,
         canonicalById,
         displayedById,
-        after?.recreatedIds,
+        (id) => !after?.recreatedIds?.has(id),
       )
     );
   }
@@ -133,6 +133,7 @@ export function SceneModels() {
   const projectId = useProjectId();
   const { captureGroupCommentPlacement } = useEditorActions();
   const action = useSceneObjectActionMutation();
+  const { readCommentPreviewHit } = useEditorActions();
   const nativeSceneRevision = /^"(\d+)"$/.exec(
     query.data?.headers.get("ETag") ?? "",
   )?.[1];
@@ -399,6 +400,8 @@ export function SceneModels() {
         }
         canonicalGeometry={canonicalGeometry}
         occludeCommentPlacement={canPickMobilePoint || canPickDesktopComment}
+        previewCommentHit={after && ((id) => readCommentPreviewHit(after, id))}
+        previewCommentSurfaces={after?.commentSurfaces}
         transformInteraction={review || capture ? undefined : transform}
         transformEditable={
           !exploded.inspecting &&
@@ -460,7 +463,7 @@ export function SceneModels() {
         }}
         onError={(id, error) => {
           if (presented)
-            services.reportPresentationBounds?.(presented, id, null);
+            services.reportPresentationBounds?.(presented, id, null, "error");
           if (after && !canonicalGeometry(id))
             return services.failReview?.(after, error, displayedById.get(id));
           ready.current.delete(id);

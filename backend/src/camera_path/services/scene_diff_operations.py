@@ -1,6 +1,7 @@
 """Finite, typed scene-diff payloads and in-transaction application (no HTTP dispatch)."""
 
 from typing import Annotated, Literal
+from uuid import UUID
 
 from pydantic import (
     AfterValidator,
@@ -15,13 +16,25 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from typing_extensions import TypedDict
 
+from camera_path.models import (
+    AnchorCreate,
+    CameraKeyframeCreate,
+    CameraOrientationKeyframeCreate,
+    DepthOfFieldKeyframeCreate,
+    LidarSettings,
+    SpeedKeyframeCreate,
+    SpiralSegment,
+    SplineSegment,
+)
 from camera_path.persistence.marker_conversions import ArchivedCommentThreadRecord
 from camera_path.persistence.records import CommentPinRecord, SceneObjectRecord
 from camera_path.repositories.exceptions import ReferenceConflictError
 from camera_path.repositories.scene_object import SceneObjectRepository
+from camera_path.services.job_pass_models import JobDefinition
 from camera_path.services.scene_lights import SceneLight
 from camera_path.services.scene_objects import Quaternion, Scale3, Vec3, require_scene_model_file
 from camera_path.services.scene_primitives import ScenePrimitive
+from camera_path.viewport_appearance import ViewportBackgroundPatch, ViewportVignettePatch
 
 SceneId = Annotated[str, Field(min_length=1, max_length=128)]
 NewPlacementId = Annotated[
@@ -131,6 +144,11 @@ class SceneDiffDeleteLight(SceneDiffObject):
     object_id: SceneId
 
 
+class SceneDiffCreateAnchor(SceneDiffObject):
+    op: Literal["create_anchor"]
+    data: AnchorCreate = Field(description="New scene anchor. Its ID is assigned only on Apply.")
+
+
 class SceneDiffSetSkybox(SceneDiffObject):
     op: Literal["set_skybox"]
     object_id: SceneId = Field(description="Existing skybox ID, or a fresh UUIDv4 when adding one.")
@@ -138,6 +156,18 @@ class SceneDiffSetSkybox(SceneDiffObject):
         description="Primary Library panorama file; null removes the skybox."
     )
     visible: StrictBool = True
+
+
+class SceneDiffSetViewportBackground(SceneDiffObject):
+    op: Literal["set_viewport_background"]
+    changes: ViewportBackgroundPatch = Field(description="Patch theme colors; null clears a color.")
+
+
+class SceneDiffSetViewportVignette(SceneDiffObject):
+    op: Literal["set_viewport_vignette"]
+    changes: ViewportVignettePatch | None = Field(
+        description="Patch vignette fields or reset with null."
+    )
 
 
 def distinct_members(ids: list[str]) -> list[str]:
@@ -175,7 +205,135 @@ class SceneDiffDecomposeGlb(SceneDiffObject):
 STRUCTURAL_COMMANDS = (SceneDiffGroupObjects, SceneDiffUngroupObjects, SceneDiffDecomposeGlb)
 
 
-SceneDiffOperation = Annotated[
+class ProposalSplineSegment(SplineSegment):
+    model_config = ConfigDict(extra="forbid")
+    id: NewPlacementId
+    kind: Literal["spline"]
+    anchor_ids: list[SceneId] = Field(min_length=2, max_length=16)
+
+
+class ProposalSpiralSegment(SpiralSegment):
+    model_config = ConfigDict(extra="forbid")
+    id: NewPlacementId
+    kind: Literal["spiral"]
+    start_anchor_id: SceneId
+    center_anchor_id: SceneId
+    end_anchor_id: SceneId
+
+
+ProposalSegment = Annotated[
+    ProposalSplineSegment | ProposalSpiralSegment, Field(discriminator="kind")
+]
+
+
+class SceneDiffSetTrajectory(SceneDiffObject):
+    op: Literal["set_trajectory"]
+    segments: list[ProposalSegment] = Field(
+        min_length=1, max_length=16, description="Ordered replacement route using saved anchors."
+    )
+
+    @model_validator(mode="after")
+    def unique_segment_ids(self):
+        distinct_members([segment.id for segment in self.segments])
+        return self
+
+
+class ProposalPipelineDefinition(JobDefinition):
+    project_id: UUID
+
+
+class SceneDiffSetPipelineDraft(SceneDiffObject):
+    op: Literal["set_pipeline_draft"]
+    mode: Literal["create", "replace"]
+    job_id: UUID
+    definition: ProposalPipelineDefinition = Field(
+        description="Pass definition for this project. Never queues a job."
+    )
+
+
+class ProposalKeyframeId(SceneDiffObject):
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+    id: NewPlacementId = Field(description="Fresh canonical UUIDv4 to persist for this entry.")
+
+
+class ProposalAimKeyframe(CameraKeyframeCreate, ProposalKeyframeId):
+    kind: Literal["aim"]
+
+
+class ProposalOrientationKeyframe(CameraOrientationKeyframeCreate, ProposalKeyframeId):
+    kind: Literal["orientation"]
+
+
+class ProposalDepthOfFieldKeyframe(DepthOfFieldKeyframeCreate, ProposalKeyframeId):
+    kind: Literal["depth_of_field"]
+
+
+class ProposalSpeedKeyframe(SpeedKeyframeCreate, ProposalKeyframeId):
+    kind: Literal["speed"]
+
+
+class ProposalLidarTimeline(LidarSettings, ProposalKeyframeId):
+    kind: Literal["lidar"]
+
+
+KeyedTimelineKind = Literal["aim", "orientation", "depth_of_field", "speed"]
+ProposalKeyframe = (
+    ProposalAimKeyframe
+    | ProposalOrientationKeyframe
+    | ProposalDepthOfFieldKeyframe
+    | ProposalSpeedKeyframe
+)
+
+
+class KeyedTimelineTarget(SceneDiffObject):
+    kind: KeyedTimelineKind
+
+
+class LidarTimelineTarget(SceneDiffObject):
+    kind: Literal["lidar"]
+    id: SceneId = Field(description="Exact ID of the saved LiDAR presence entry.")
+
+
+class SceneDiffAddTimeline(SceneDiffObject):
+    op: Literal["add_timeline"]
+    timeline: ProposalKeyframe | ProposalLidarTimeline = Field(
+        discriminator="kind",
+        description="Add an absent track with its first keyframe, or static LiDAR settings.",
+    )
+
+
+class SceneDiffRemoveTimeline(SceneDiffObject):
+    op: Literal["remove_timeline"]
+    timeline: KeyedTimelineTarget | LidarTimelineTarget = Field(
+        discriminator="kind",
+        description="Remove only this project-scoped track, including its own keys and defaults.",
+    )
+
+
+class SceneDiffAddKeyframe(SceneDiffObject):
+    op: Literal["add_keyframe"]
+    keyframe: ProposalKeyframe = Field(
+        discriminator="kind", description="Add a keyframe to a currently present keyed track."
+    )
+
+
+class SceneDiffRemoveKeyframe(SceneDiffObject):
+    op: Literal["remove_keyframe"]
+    timeline: KeyedTimelineKind
+    keyframe_id: SceneId = Field(description="Exact keyframe ID in the named project track.")
+
+
+TIMELINE_COMMANDS = (
+    SceneDiffAddTimeline,
+    SceneDiffRemoveTimeline,
+    SceneDiffAddKeyframe,
+    SceneDiffRemoveKeyframe,
+)
+SINGLE_CAMERA_COMMANDS = (SceneDiffSetTrajectory, SceneDiffSetPipelineDraft)
+CAMERA_COMMANDS = (*SINGLE_CAMERA_COMMANDS, *TIMELINE_COMMANDS)
+
+
+SceneDiffPlacementOperation = (
     SceneDiffCreateModel
     | SceneDiffUpdateModel
     | SceneDiffDeleteModel
@@ -183,9 +341,21 @@ SceneDiffOperation = Annotated[
     | SceneDiffUpdateLight
     | SceneDiffDeleteLight
     | SceneDiffSetSkybox
+    | SceneDiffSetViewportBackground
+    | SceneDiffSetViewportVignette
     | SceneDiffGroupObjects
     | SceneDiffUngroupObjects
-    | SceneDiffDecomposeGlb,
+    | SceneDiffDecomposeGlb
+)
+SceneDiffOperation = Annotated[
+    SceneDiffPlacementOperation
+    | SceneDiffCreateAnchor
+    | SceneDiffSetTrajectory
+    | SceneDiffSetPipelineDraft
+    | SceneDiffAddTimeline
+    | SceneDiffRemoveTimeline
+    | SceneDiffAddKeyframe
+    | SceneDiffRemoveKeyframe,
     Field(discriminator="op"),
 ]
 
@@ -218,7 +388,12 @@ class SceneDiffExecutor:
     def __init__(self, repository: SceneObjectRepository):
         self.repository = repository
 
-    async def execute(self, session: AsyncSession, project_id: str, op: SceneDiffOperation) -> bool:
+    async def execute(
+        self,
+        session: AsyncSession,
+        project_id: str,
+        op: SceneDiffPlacementOperation,
+    ) -> bool:
         """Apply one command under the caller's lock, returning whether model bounds are dirty."""
         if isinstance(op, SceneDiffGroupObjects):
             try:

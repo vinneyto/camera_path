@@ -4,6 +4,7 @@ import type {
   SceneObject,
 } from "@camera-path/types/api";
 import { foldProjectedSceneDiff } from "./fold-projected-scene-diff";
+import { isTimelineProposalOperation } from "./is-timeline-proposal-operation";
 import type { ScenePreviewAsset } from "./scene-preview-types";
 
 const NEW_ID =
@@ -135,6 +136,19 @@ export function foldCommentSceneDiff(
   }
 
   for (const [index, op] of operations.entries()) {
+    if (
+      op.op === "set_trajectory" ||
+      op.op === "set_pipeline_draft" ||
+      op.op === "set_viewport_background" ||
+      op.op === "set_viewport_vignette" ||
+      isTimelineProposalOperation(op)
+    )
+      continue;
+    if (op.op === "create_anchor") {
+      // This operation has no placement identity and cannot change the graph.
+      visit?.(op, index, undefined);
+      continue;
+    }
     const id = op.object_id;
     const target = objects.get(id);
     try {
@@ -257,6 +271,16 @@ export function foldCommentSceneDiff(
     }
   }
 
+  if (
+    operations.length &&
+    operations.every(
+      ({ op }) =>
+        op === "create_anchor" ||
+        op === "set_viewport_background" ||
+        op === "set_viewport_vignette",
+    )
+  )
+    return before.slice();
   return [...objects.values()].map((object, sort_order) => {
     const previous = canonical.get(object.id);
     const download_url =

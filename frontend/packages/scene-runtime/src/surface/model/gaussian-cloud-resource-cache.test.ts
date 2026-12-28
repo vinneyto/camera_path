@@ -6,6 +6,7 @@ import type {
   GaussianCloudInstance,
   GaussianRenderingBackend,
 } from "@camera-path/scene-runtime/surface/model/gaussian-rendering-backend";
+import { SceneModelSourceCache } from "./scene-model-source-cache";
 
 const source = { kind: "url", url: "/cloud.ply" } as const;
 
@@ -32,6 +33,100 @@ function createBackend(
 }
 
 describe("GaussianCloudResourceCache", () => {
+  it("retains one source across distinct renderer placements and isolates GPU disposal", async () => {
+    const response = Promise.withResolvers<Response>();
+    const fetch = vi.fn(() => response.promise);
+    vi.stubGlobal("fetch", fetch);
+    const sources = new SceneModelSourceCache();
+    const backend = createBackend(createInstance());
+    const cache = new GaussianCloudResourceCache(backend);
+    const decoded: number[] = [];
+    vi.mocked(backend.createCloud).mockImplementation(async (source) => {
+      if (source.kind !== "buffer") throw new Error("Expected cached bytes");
+      const copy = structuredClone(source.buffer, {
+        transfer: [source.buffer],
+      });
+      decoded.push(new Uint8Array(copy)[0]);
+      return createInstance();
+    });
+    const acquire = (placement: string, url = "/cloud.ply") =>
+      cache.acquire(
+        { kind: "url", url, format: "ply" },
+        {},
+        placement,
+        undefined,
+        undefined,
+        sources,
+        "file",
+      );
+    try {
+      const first = acquire("left");
+      const second = acquire("right");
+      expect(fetch).toHaveBeenCalledOnce();
+      response.resolve(new Response(Uint8Array.of(42)));
+      const [left, right] = await Promise.all([first.promise, second.promise]);
+      expect(left.object).not.toBe(right.object);
+      first.release();
+      await vi.waitFor(() => expect(left.dispose).toHaveBeenCalledOnce());
+      expect(right.dispose).not.toHaveBeenCalled();
+      second.release();
+      await vi.waitFor(() => expect(right.dispose).toHaveBeenCalledOnce());
+      const returned = acquire("restored", "/cloud.ply?another-lease");
+      await returned.promise;
+      returned.release();
+      expect(decoded).toEqual([42, 42, 42]);
+      expect(fetch).toHaveBeenCalledOnce();
+    } finally {
+      sources.dispose();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("accepts a current URL on a reused resource but never decodes its late retry after authority retires", async () => {
+    const expired = Promise.withResolvers<Response>();
+    const renewed = Promise.withResolvers<Response>();
+    const fetch = vi
+      .fn<typeof globalThis.fetch>()
+      .mockReturnValueOnce(expired.promise)
+      .mockReturnValueOnce(renewed.promise);
+    vi.stubGlobal("fetch", fetch);
+    const sources = new SceneModelSourceCache();
+    const backend = createBackend(createInstance());
+    const cache = new GaussianCloudResourceCache(backend);
+    const acquire = (url: string) =>
+      cache.acquire(
+        { ...source, url },
+        {},
+        "placement",
+        undefined,
+        undefined,
+        sources,
+        "file",
+      );
+    try {
+      const a = acquire("/a");
+      const b = acquire("/b");
+      a.release();
+      expect(a.promise).toBe(b.promise);
+      expired.resolve(new Response(null, { status: 403 }));
+      await vi.waitFor(() =>
+        expect(fetch.mock.calls.map(([url]) => url)).toEqual(["/a", "/b"]),
+      );
+      const retired = expect(b.promise).rejects.toMatchObject({
+        name: "AbortError",
+      });
+      sources.dispose();
+      expect(fetch.mock.calls[1][1]?.signal?.aborted).toBe(true);
+      renewed.resolve(new Response(Uint8Array.of(42)));
+      await retired;
+      expect(backend.createCloud).not.toHaveBeenCalled();
+      b.release();
+    } finally {
+      sources.dispose();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("shares a cloud creation between matching consumers", () => {
     const instance = createInstance();
     const backend = createBackend(instance);

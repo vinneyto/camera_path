@@ -27,6 +27,7 @@ from camera_path.services.comment_scene_diffs import (
     CommentSceneDiff,
     CommentSceneDiffReceipt,
     CommentSceneDiffs,
+    CreateCommentSceneProposal,
     PendingCommentSceneDiffs,
     PublicPendingScenePreviews,
     ReplaceCommentSceneDiff,
@@ -42,7 +43,7 @@ PIN_SCENE_DIFF = "/comment-pins/{pin_id}/thread/scene-diff"
 class SceneDiffRoute(AuthenticatedRoute):
     def get_route_handler(self):
         handler = super().get_route_handler()
-        apply = "POST" in self.methods
+        apply = self.path.endswith("/apply")
         limit = MAX_APPLY_REQUEST_BYTES if apply else MAX_DIFF_REQUEST_BYTES
 
         async def bounded_body(request: Request) -> Response:
@@ -106,8 +107,9 @@ def reviewed_scene_revision(
     "/comment-scene-diffs",
     operation_id="listPendingCommentSceneDiffs",
     summary="List pending comment scene proposals as an editor",
-    description="Read only active, unapplied drafts in ascending pin ID order, without reading "
-    "thread history. The scene revision was observed with the list; use the canonical scene "
+    description="Read one row per active, unapplied proposal, ordered by its first active pin ID, "
+    "with its stable proposal ID and all active peer pins, without reading thread history. "
+    "The scene revision was observed with the list; use the canonical scene "
     "response's strong ETag for Apply. Structural drafts include their server-resolved After "
     "delta or null if its dependencies changed. Proposal replacement does not change the scene "
     "revision, so this response has no ETag and is not cacheable.",
@@ -119,12 +121,41 @@ async def list_pending_scene_diffs(project_id: str, service: Service) -> Pending
     return await service.list_pending(project_id)
 
 
+@router.post(
+    "/comment-scene-diffs",
+    operation_id="createCommentSceneProposal",
+    status_code=201,
+    summary="Create one scene proposal for existing comment pins",
+    description="Atomically create an unapplied proposal and link it to 1–64 distinct active "
+    "pins in this project. A missing, foreign, or suspended pin rejects the whole request; an "
+    "already-linked pin conflicts. Pins retain their positions and saved object associations. "
+    "Uses existing private comment authoring credentials and does not change the canonical scene "
+    "or require a project ETag.",
+    responses={
+        **ERROR_RESPONSES,
+        409: {"description": "A pin already has a proposal or a structural dependency conflicts."},
+        413: {"description": "The request exceeds 64 KiB."},
+        503: {"description": "GLB or panorama storage is unavailable; no proposal is created."},
+    },
+    response_model_exclude_unset=True,
+)
+@comment_client_authenticated
+async def create_scene_proposal(
+    project_id: str, data: CreateCommentSceneProposal, service: Service
+) -> CommentSceneDiff:
+    try:
+        return await service.create(project_id, data)
+    except KeyError as error:
+        raise HTTPException(404, "Comment pin not found") from error
+
+
 @router.get(
     PUBLIC_PREVIEW_PATH,
     operation_id="listPublicPendingScenePreviews",
     summary="Discover a public project's pending scene previews",
-    description="Return active unapplied proposals in pin ID order at the observed scene "
-    "revision, and only the exact ready model or panorama dependencies for read-only rendering. "
+    description="Return active unapplied proposals once per stable proposal ID, with active "
+    "peer pins, at the observed scene revision, and only the exact ready model or panorama "
+    "dependencies for read-only rendering. "
     "This response does not write or authorize applying anything.",
     responses={404: {"description": "Project not publicly readable."}},
     response_model_exclude_unset=True,
@@ -218,8 +249,9 @@ async def get_public_scene_preview_file(
     PIN_SCENE_DIFF,
     operation_id="getCommentSceneDiff",
     summary="Read a comment thread's scene diff",
-    description="Read the thread's one private draft or its terminal Apply receipt. A pin without "
-    "a proposal returns state none and revision 0. No project ETag is returned.",
+    description="Read the linked private draft or shared terminal Apply receipt through an "
+    "active peer pin. A pin without a proposal returns state none and revision 0. "
+    "No project ETag is returned.",
     responses=ERROR_RESPONSES,
     response_model_exclude_unset=True,
 )
@@ -234,11 +266,13 @@ async def get_scene_diff(project_id: str, pin_id: str, service: Service) -> Comm
 @router.put(
     PIN_SCENE_DIFF,
     operation_id="replaceCommentSceneDiff",
-    summary="Replace a comment thread's scene diff",
-    description="Replace the whole ordered draft using its current proposal revision in the body "
+    summary="Replace a comment thread's scene diff (supports create_anchor)",
+    description="Replace the shared ordered draft using its current proposal revision in the body "
     "(0 to create). No project If-Match or canonical write. Structural drafts resolve the "
     "ordered commands and exact Library references before publishing the After delta. "
     "GLB decomposition atomically publishes one managed Library item with the draft. "
+    "Use one create_anchor operation per new anchor. Its data is the standalone anchor create "
+    "payload; only editor Apply creates saved anchors and assigns their IDs. "
     "Ordinary drafts still validate references at Apply. An applied draft cannot be replaced.",
     responses={
         **ERROR_RESPONSES,
@@ -262,9 +296,10 @@ async def replace_scene_diff(
     PIN_SCENE_DIFF + "/apply",
     operation_id="applyCommentSceneDiff",
     summary="Apply the reviewed comment scene diff as an editor",
-    description="Explicit editor-session-only Apply using the ETag of the reviewed canonical scene "
-    "and exact proposal revision in the body. The ordered operations and terminal marker commit "
-    "together. An identical retry returns the original receipt and applied ETag without a write. "
+    description="Explicit editor-session-only Apply through any active linked pin, using the ETag "
+    "of the reviewed canonical scene and exact proposal revision in the body. Supply the reviewed "
+    "proposal ID to also verify identity. The ordered operations and shared terminal receipt "
+    "commit together. An identical retry returns the original receipt and ETag without a write. "
     "Refetch canonical state separately; it can advance after the receipt.",
     responses={
         **MUTATION_ERROR_RESPONSES,
@@ -291,7 +326,7 @@ async def apply_scene_diff(
     expected: Annotated[int, Depends(reviewed_scene_revision)],
 ) -> CommentSceneDiffReceipt:
     try:
-        receipt = await service.apply(project_id, pin_id, expected, data.revision)
+        receipt = await service.apply(project_id, pin_id, expected, data)
     except KeyError as error:
         raise HTTPException(404, "Comment pin not found") from error
     set_revision_etag(response, receipt.applied_scene_revision)

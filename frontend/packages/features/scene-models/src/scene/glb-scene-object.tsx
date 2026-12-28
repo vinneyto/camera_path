@@ -8,6 +8,7 @@ import { useEffect, useEffectEvent, useState } from "react";
 import { Vector3 } from "three";
 import { CloudLoadingRing } from "./cloud-loading-ring";
 import { GlbSurface } from "./glb-surface";
+import { sceneModelSourceKey } from "@camera-path/types/scene-model-source-key";
 import {
   useReportMeshBounds,
   type MeshSceneObjectProps,
@@ -36,7 +37,7 @@ export function GlbSceneObject({
   onError,
   onProgress,
   raycastable,
-  commentPickable,
+  commentOnly,
   onSurfacePointerDown,
   onSurfacePointerMove,
   onSurfacePointerUp,
@@ -82,7 +83,11 @@ export function GlbSceneObject({
       >
         {({ selected }) => (
           <GlbSurface
-            fileKey={`${cloud.library_asset_id}:${cloud.library_asset_file_id}`}
+            fileKey={
+              cloud.library_asset_id && cloud.library_asset_file_id
+                ? sceneModelSourceKey(cloud)
+                : undefined
+            }
             sceneObjectId={cloud.id}
             url={cloud.download_url}
             retry={loadRetry}
@@ -106,7 +111,7 @@ export function GlbSceneObject({
               onProgress?.(progress);
             }}
             raycastable={raycastable}
-            commentPickable={commentPickable}
+            commentOnly={commentOnly}
             onSurfacePointerDown={onSurfacePointerDown}
             onSurfacePointerMove={onSurfacePointerMove}
             onSurfacePointerUp={onSurfacePointerUp}

@@ -107,6 +107,7 @@ class ProjectRecord(Base):
     revision: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     cover_version: Mapped[str | None] = mapped_column(Text)
     bbox: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
+    viewport_appearance: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
     cover_image: Mapped[bytes | None] = mapped_column(LargeBinary, deferred=True)
     scene_object_sequence: Mapped[int] = mapped_column(
         Integer, nullable=False, default=0, server_default="0"
@@ -381,6 +382,8 @@ class CommentPinRecord(ProjectChildRecord, Base):
     __tablename__ = "comment_pins"
 
     id: Mapped[str] = mapped_column(Text, primary_key=True)
+    proposal_id: Mapped[str | None] = mapped_column(ForeignKey("scene_proposals.id"), index=True)
+    preview_origin: Mapped[bool] = mapped_column(server_default=false())
     suspended_by_anchor_id: Mapped[str | None] = mapped_column(
         ForeignKey("archived_comment_threads.anchor_id", ondelete="CASCADE")
     )
@@ -439,6 +442,18 @@ class AreaMeasurementRecord(ProjectChildRecord, Base):
     triangles: Mapped[list[list[int]]] = mapped_column(JSON, nullable=False)
     area_world_sq: Mapped[float] = mapped_column(Float, nullable=False)
     anchor: Mapped[list[float]] = mapped_column(JSON, nullable=False)
+
+
+class SceneTextLabelRecord(ProjectChildRecord, Base):
+    __tablename__ = "scene_text_labels"
+
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
+    position: Mapped[list[float]] = mapped_column(JSON, nullable=False)
+    text: Mapped[str] = mapped_column(Text, nullable=False)
+    line_mode: Mapped[str] = mapped_column(Text, nullable=False)
+    format: Mapped[str] = mapped_column(Text, nullable=False)
+    width_px: Mapped[int | None] = mapped_column(Integer)
+    max_height_px: Mapped[int | None] = mapped_column(Integer)
 
 
 class TrajectorySegmentRecord(ProjectChildRecord, Base):

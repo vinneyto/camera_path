@@ -6,6 +6,7 @@
  * OpenAPI spec version: 1.0.0
  */
 import type { BoundingBox } from './boundingBox';
+import type { ViewportAppearance } from './viewportAppearance';
 
 export interface ProjectMetadata {
   anchor_count: number;
@@ -16,4 +17,5 @@ export interface ProjectMetadata {
   name: string;
   revision: number;
   segment_count: number;
+  viewport_appearance?: ViewportAppearance;
 }

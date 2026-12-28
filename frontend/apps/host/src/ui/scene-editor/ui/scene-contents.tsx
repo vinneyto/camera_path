@@ -1,10 +1,13 @@
 "use client";
 import { Slot } from "@camera-path/slots";
 
-import { useCompiledTrajectoryQuery } from "@camera-path/api/project";
-import { useSceneModels } from "@camera-path/api/resources";
+import { FrameTrajectoryContext } from "@camera-path/api/resources/use-displayed-trajectory";
 import { useEditorActions } from "@camera-path/actions";
-import { useEditorTool, useUserSettings } from "@camera-path/store";
+import {
+  useEditorTool,
+  useProjectId,
+  useUserSettings,
+} from "@camera-path/store";
 import { useSceneReview } from "@camera-path/store/use-scene-review";
 import { usePendingScenePreview } from "@camera-path/store/use-pending-scene-preview";
 import { useSceneApplyHandoff } from "@camera-path/store/use-scene-apply-handoff";
@@ -23,8 +26,10 @@ import { readScenePanorama } from "@camera-path/scene-runtime/viewport/read-scen
 import { useViewportServices } from "@camera-path/scene-runtime/viewport/viewport-provider";
 import { useAuth } from "@camera-path/api/identity/auth-provider";
 import { TrajectoryPoseProvider } from "@camera-path/scene-runtime/viewport/trajectory-pose-provider";
-import { useCameraState, useProjectId } from "@camera-path/store";
-import type { Vec3 } from "@camera-path/types/project";
+import { useCameraState } from "@camera-path/store";
+import type { Anchor, Vec3 } from "@camera-path/types/project";
+import type { CompiledTrajectory } from "@camera-path/types/trajectory";
+import type { ProjectedCompiledTrajectory } from "@camera-path/types/api";
 import { useThree } from "@react-three/fiber";
 import {
   useLayoutEffect,
@@ -39,6 +44,9 @@ import { SCENE_DIRECTIONAL_LIGHT_POSITION } from "../constants";
 import { selectSceneLighting } from "../selectors/select-scene-lighting";
 import { useSceneReviewLifetime } from "./use-scene-review-lifetime";
 import { areSceneAssetsReady } from "./are-scene-assets-ready";
+import { useCanonicalViewportFrame } from "./use-canonical-viewport-frame";
+import { readCommentFrameScope } from "./read-comment-frame-scope";
+import { useProjectModelSources } from "./use-project-model-sources";
 import { hasVisibleSceneLights } from "@camera-path/types/has-visible-scene-lights";
 const PICK_LAYERS = [DEPTH_OF_FIELD_AUTOFOCUS_LAYER] as const;
 const EMPTY_BOUNDS = {};
@@ -55,8 +63,9 @@ export function SceneContents({
 }) {
   const camera = useThree((s) => s.camera);
   const { orbitCamera, frameCapture } = useViewportServices();
+  const projectId = useProjectId();
   const lighting = selectSceneLighting(dark);
-  const sceneObjects = useSceneModels();
+  const modelSources = useProjectModelSources(projectId);
   const ownedReview = useSceneReview();
   const pending = usePendingScenePreview();
   const ownedHandoff = useSceneApplyHandoff();
@@ -66,12 +75,34 @@ export function SceneContents({
     frameCapture.readPixelRequest,
     () => undefined,
   );
+  const commentPresentation = pixelRequest?.comment?.presentation;
   const { canEdit, userId, loading } = useAuth();
   const review = canEdit ? ownedReview : null;
   const handoff = canEdit ? ownedHandoff : null;
+  const interactive = useCameraState().cameraMode === "orbit";
+  const {
+    sceneObjects,
+    canonicalBase,
+    savedAppearance,
+    savedTrajectory,
+    capture,
+    successorCurrent,
+    evidenceCurrent,
+    captureHasCamera,
+    authoritativeTrajectory,
+    authoritativeAnchors,
+    authoritativeLidar,
+  } = useCanonicalViewportFrame({
+    pixelRequest,
+    handoff,
+    pending,
+    review,
+    orbit: interactive,
+  });
   const {
     recordSceneReviewFrame,
     invalidateSceneReviewFrame,
+    suspendPendingSceneFrameForCapture,
     setSceneReviewNotice,
     publicSceneAssetAuthorization,
     readPendingSceneAsset,
@@ -83,10 +114,18 @@ export function SceneContents({
   const canShowPending =
     !review &&
     (!activeTool || activeTool === "comment") &&
-    !pixelRequest &&
+    !capture &&
     !!pending;
+  // An explicit Before still needs a frame receipt to hold this side at Apply,
+  // even when excluding the only draft leaves the canonical scene unchanged.
   const normalPreview =
-    canShowPending && pending.presentation.objects !== sceneObjects.data?.data
+    canShowPending &&
+    (pending.presentation === commentPresentation ||
+      pending.before ||
+      pending.presentation.trajectory ||
+      pending.presentation.draftAnchors?.length ||
+      pending.pipelines?.size ||
+      pending.presentation.objects !== sceneObjects.data?.data)
       ? pending.presentation
       : undefined;
   const successor = handoff?.successor;
@@ -97,19 +136,8 @@ export function SceneContents({
   const replacement = successor ?? normalPreview;
   const replacementObjects = useMemo(
     () =>
-      replacement &&
-      readPendingSceneRenderObjects(
-        replacement,
-        canonicalObjects && canonicalEtag
-          ? { objects: canonicalObjects, etag: canonicalEtag }
-          : undefined,
-      ),
-    [
-      replacement,
-      readPendingSceneRenderObjects,
-      canonicalObjects,
-      canonicalEtag,
-    ],
+      replacement && readPendingSceneRenderObjects(replacement, canonicalBase),
+    [replacement, readPendingSceneRenderObjects, canonicalBase],
   );
   // The held display and the hidden incoming owners have distinct receipts.
   const [assetBounds, setAssetBounds] = useState(
@@ -123,6 +151,7 @@ export function SceneContents({
     : undefined;
   const successorReady =
     !!successor &&
+    successorCurrent &&
     areSceneAssetsReady(
       successor,
       assetBounds.get(successor) ?? EMPTY_BOUNDS,
@@ -152,17 +181,49 @@ export function SceneContents({
     virtualObjects ??
     after?.objects ??
     review?.snapshot?.base.objects ??
+    capture?.objects ??
     sceneObjects.data?.data;
-  // Readiness belongs to this exact request and committed canonical snapshot,
-  // never to retained framing bounds or the replaced preview asset's ID.
-  const capture = useMemo<ScenePresentation | undefined>(
-    () =>
-      pixelRequest && !review && !handoff && canonicalObjects
-        ? { objects: canonicalObjects }
-        : undefined,
-    [pixelRequest, review, handoff, canonicalObjects],
-  );
   const presented = after ?? capture;
+  const appearance = presented
+    ? presented.appearance
+    : review?.snapshot
+      ? review.snapshot.base.appearance
+      : savedAppearance;
+  const colorOverride = appearance?.background?.[dark ? "dark" : "light"];
+  // Spark clears to this sRGB solid; WebGPU leaves the fallback under the
+  // composite. Neither needs to change the scene, skybox or tone mapping.
+  const frameBackground: SceneSurfaceBackground = colorOverride
+    ? [
+        parseInt(colorOverride.slice(1, 3), 16) / 255,
+        parseInt(colorOverride.slice(3, 5), 16) / 255,
+        parseInt(colorOverride.slice(5, 7), 16) / 255,
+        1,
+      ]
+    : background;
+  // Use the same committed presentation for the graph, line and camera pose.
+  // The held store overlay is intentionally not advanced until the frame ack.
+  const selectedTrajectory = (
+    handoff && !showingSuccessor
+      ? (handoff.heldTrajectory ?? undefined)
+      : (after?.trajectory ??
+        (showingSuccessor || capture
+          ? authoritativeTrajectory
+          : savedTrajectory.data?.data))
+  ) as
+    | (CompiledTrajectory & Pick<ProjectedCompiledTrajectory, "lidar_timeline">)
+    | undefined;
+  // A remaining peer's exact projection still wins. Otherwise the granular
+  // successor uses the very envelope checked at submission, including a null
+  // keyframe. Ordinary, capture and legacy frames keep their query fallback.
+  const successorLidar = showingSuccessor && authoritativeLidar?.data;
+  const frameTrajectory = useMemo(
+    () =>
+      successorLidar && selectedTrajectory && !selectedTrajectory.lidar_timeline
+        ? { ...selectedTrajectory, lidar_timeline: successorLidar }
+        : selectedTrajectory,
+    [selectedTrajectory, successorLidar],
+  );
+  const frameReadOnly = !!(after?.trajectory || handoff || pixelRequest);
   const panorama = readScenePanorama(
     renderObjects,
     presented,
@@ -171,15 +232,19 @@ export function SceneContents({
   );
   const hasCustomLighting = hasVisibleSceneLights(renderObjects);
   const { gaussianDpr } = useUserSettings();
-  const interactive = useCameraState().cameraMode === "orbit";
   useSceneReviewLifetime(canEdit, userId, loading, depthSupported);
-  useLayoutEffect(() => {
-    if (pixelRequest && pending)
-      invalidateSceneReviewFrame(pending.presentation);
-  }, [pixelRequest, pending, invalidateSceneReviewFrame]);
   const store = useEditorStoreApi();
-  const query = useCompiledTrajectoryQuery(useProjectId());
-  const trajectory = query.data ?? null;
+  useLayoutEffect(() => {
+    function suspendForCapture() {
+      if (!frameCapture.readPixelRequest()) return;
+      const current = store.getState().pendingScenePreview?.presentation;
+      if (current) suspendPendingSceneFrameForCapture(current);
+    }
+    // The pixel request starts synchronously, before React swaps the graph.
+    const unsubscribe = frameCapture.observePixelRequest(suspendForCapture);
+    suspendForCapture();
+    return unsubscribe;
+  }, [frameCapture, store, suspendPendingSceneFrameForCapture]);
   const [orbitTarget, setOrbitTarget] = useState<Vec3>([0, 0, 0]);
   const [bounds, setBounds] = useState<
     Record<string, SceneSurfaceReady["bounds"]>
@@ -206,6 +271,15 @@ export function SceneContents({
       presentedBounds,
       !!panorama && panoramas.get(presented)?.owner === panorama.owner,
     );
+  const comparisonCaptureReady =
+    !!commentPresentation &&
+    after === commentPresentation &&
+    !handoff &&
+    !review &&
+    !!canonicalBase &&
+    (!captureHasCamera ||
+      (!!authoritativeTrajectory &&
+        frameTrajectory === authoritativeTrajectory));
 
   function ownsPresentation(stamp: ScenePresentation) {
     const state = store.getState();
@@ -215,9 +289,23 @@ export function SceneContents({
         state.sceneApplyHandoff.successor === stamp
       );
     return stamp === capture
-      ? pixelRequest === frameCapture.readPixelRequest() && !state.sceneReview
+      ? pixelRequest === frameCapture.readPixelRequest() &&
+          !state.sceneReview &&
+          evidenceCurrent()
       : (state.sceneReview?.after ??
           state.pendingScenePreview?.presentation) === stamp;
+  }
+  function ownsSuccessor(stamp: ScenePresentation) {
+    const state = store.getState();
+    const current = state.sceneApplyHandoff;
+    return (
+      stamp === successor &&
+      current?.successor === stamp &&
+      current.held === handoff?.held &&
+      current.assetRetry === handoff?.assetRetry &&
+      state.pendingScenePreview?.presentation === stamp &&
+      evidenceCurrent()
+    );
   }
   const [depthRequests, setDepthRequests] = useState<Record<string, boolean>>(
     {},
@@ -239,7 +327,7 @@ export function SceneContents({
       ),
   );
   const backend = useGaussianRenderingBackend(
-    background,
+    frameBackground,
     gaussianDpr,
     depthSupported && Object.values(depthRequests).some(Boolean),
     PICK_LAYERS,
@@ -248,7 +336,7 @@ export function SceneContents({
     ? Math.max(...Object.values(bounds).map((b) => b.radius))
     : null;
   return (
-    <SceneSurfaceProvider backend={backend}>
+    <SceneSurfaceProvider backend={backend} modelSources={modelSources}>
       <SceneServicesProvider
         value={{
           backend,
@@ -266,6 +354,20 @@ export function SceneContents({
           applyHandoff: handoff
             ? {
                 heldBase: showingSuccessor ? undefined : handoff.base,
+                heldAnchorOverlay: handoff.heldAnchors
+                  ? {
+                      items: handoff.heldAnchors,
+                      etag: handoff.base.etag,
+                      draftAnchors: handoff.held.draftAnchors,
+                    }
+                  : undefined,
+                successorAnchors:
+                  showingSuccessor && authoritativeAnchors && canonicalEtag
+                    ? {
+                        items: authoritativeAnchors.data as Anchor[],
+                        etag: canonicalEtag,
+                      }
+                    : undefined,
                 successor,
                 successorObjects: successor && replacementObjects,
                 successorPanorama,
@@ -285,9 +387,17 @@ export function SceneContents({
           // Include canonical Before; keep Apply and capture on their normal receipts.
           meshBoundsBeforeFrame:
             canShowPending && !handoff && (!!normalPreview || !!pending.before),
-          reportPresentationBounds: (stamp, id, value) => {
+          reportPresentationBounds: (stamp, id, value, failure) => {
             if (!ownsPresentation(stamp)) return;
-            if (!value && stamp === after) invalidateSceneReviewFrame(stamp);
+            // A returning owner must report fresh bounds. Its initial load is
+            // not a loss of readiness in an already presented frame.
+            if (!value && stamp === after)
+              invalidateSceneReviewFrame(
+                stamp,
+                failure || assetBounds.get(stamp)?.[id]
+                  ? undefined
+                  : "initial-asset-load",
+              );
             setAssetBounds((previous) => {
               const prior = previous.get(stamp);
               if (!value && !prior?.[id]) return previous;
@@ -306,6 +416,8 @@ export function SceneContents({
             )
               return;
             const active = state.sceneReview?.after;
+            if (stamp === after && ownsPresentation(stamp))
+              invalidateSceneReviewFrame(stamp);
             if (active && active === stamp)
               setSceneReviewNotice(active.intent, error.message);
             else if (object) failPendingSceneAsset(stamp, object);
@@ -336,19 +448,50 @@ export function SceneContents({
           },
         }}
       >
-        <TrajectoryPoseProvider trajectory={trajectory}>
+        <TrajectoryPoseProvider trajectory={frameTrajectory ?? null}>
           <SceneFrameCapture
             after={after}
+            backgroundOverride={colorOverride ?? undefined}
+            fallbackBackground={`rgb(${background
+              .slice(0, 3)
+              .map((value) => Math.round(value * 255))
+              .join(" ")})`}
+            vignette={appearance?.vignette}
+            trajectory={frameTrajectory ?? null}
             readOnlyReview={!!review}
-            pixelsReadyFor={capture && assetsReady ? pixelRequest : undefined}
+            readCommentScope={(selection) =>
+              canEdit
+                ? readCommentFrameScope(store, projectId, selection)
+                : undefined
+            }
+            pixelsReadyFor={
+              pixelRequest &&
+              presented &&
+              (capture || comparisonCaptureReady) &&
+              assetsReady
+                ? { request: pixelRequest, presentation: presented }
+                : undefined
+            }
+            canCopyPixels={({ request, presentation }, drawnTrajectory) =>
+              request === pixelRequest &&
+              assetsReady &&
+              (!request.comment || canEdit) &&
+              presentation === presented &&
+              drawnTrajectory === (frameTrajectory ?? null) &&
+              (capture
+                ? ownsPresentation(capture)
+                : comparisonCaptureReady &&
+                  ownsPresentation(presentation) &&
+                  evidenceCurrent())
+            }
+            canSubmitSuccessor={
+              showingSuccessor && successor
+                ? () => ownsSuccessor(successor)
+                : undefined
+            }
             readyHandoff={successorReady ? successor : undefined}
             onHandoffFrame={(stamp, displayed) => {
-              if (
-                stamp !== successor ||
-                !successorReady ||
-                !ownsPresentation(stamp)
-              )
-                return;
+              if (!successorReady || !ownsSuccessor(stamp)) return;
               // Readiness on a held frame permits the swap. Only a completed
               // frame of the exact successor can restore write eligibility.
               if (displayed && showingSuccessor)
@@ -359,13 +502,32 @@ export function SceneContents({
                   panoramaOwner: successorPanorama?.owner,
                 });
             }}
-            onReviewFrame={(stamp) => {
-              if (stamp === after) recordSceneReviewFrame(stamp, assetsReady);
+            onReviewFrame={(stamp, trajectory, rendererCurrent) => {
+              if (
+                !pixelRequest &&
+                !frameCapture.readPixelRequest() &&
+                !handoff &&
+                stamp === after
+              )
+                recordSceneReviewFrame(
+                  stamp,
+                  assetsReady,
+                  trajectory,
+                  rendererCurrent,
+                );
             }}
           />
           <SceneHoverEffect />
           <SceneSelectEffect />
-          <Slot name="project.scene" />
+          <FrameTrajectoryContext.Provider
+            value={{
+              trajectory: frameTrajectory,
+              readOnly: frameReadOnly,
+              error: presented?.trajectory ? null : savedTrajectory.error,
+            }}
+          >
+            <Slot name="project.scene" />
+          </FrameTrajectoryContext.Provider>
           {!hasCustomLighting && (
             <>
               <ambientLight intensity={lighting.ambient} />

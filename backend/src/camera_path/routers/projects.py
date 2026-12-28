@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Response, status
 
-from camera_path.models import Project, ProjectCreate, ProjectUpdate
+from camera_path.models import LegacyProjectRename, Project, ProjectCreate
 from camera_path.routers.auth import AuthenticatedRoute, authenticated
 from camera_path.routers.contract import (
     ERROR_RESPONSES,
@@ -62,12 +62,14 @@ async def get_project(project_id: str, service: ProjectServiceDep, response: Res
 @authenticated
 async def update_project(
     project_id: str,
-    data: ProjectUpdate,
+    data: LegacyProjectRename,
     service: ProjectServiceDep,
     response: Response,
     _guard: MutationGuard,
 ) -> Project:
-    return with_project_etag(response, await service.update_project(project_id, data))
+    return with_project_etag(
+        response, await service.update_project(project_id, {"name": data.name})
+    )
 
 
 @router.delete(

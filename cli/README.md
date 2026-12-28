@@ -42,6 +42,25 @@ from the snapshot you inspected. Fetch and inspect a fresh snapshot after a 409
 before deciding whether to retry. If a write times out, inspect its state before
 retrying because the backend may have accepted it.
 
+To propose anchors rather than save them directly, read `getCommentSceneDiff`
+for the thread and pass this shape to `replaceCommentSceneDiff --project-id …
+--pin-id … --json draft.json`. Use its current proposal revision (`0` for a new
+draft) and one `create_anchor` operation per anchor in the ordered list:
+
+```json
+{
+  "revision": 0,
+  "operations": [
+    {"op": "create_anchor", "data": {"label": "West lookout", "surface_position": [-2, 0, 0]}},
+    {"op": "create_anchor", "data": {"label": "East lookout", "surface_position": [2, 0, 0], "lift": 0.5}}
+  ]
+}
+```
+
+`data` uses the ordinary anchor create payload (including optional surface
+normal, lift, and lift axis). No anchor ID or project `If-Match` is submitted.
+This command publishes only a draft; an editor must review and Apply in the UI.
+
 ```sh
 camera-path-agent listProjects
 camera-path-agent listSceneObjects --project-id "$PROJECT_ID" --with-etag

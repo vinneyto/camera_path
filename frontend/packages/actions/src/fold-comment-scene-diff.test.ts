@@ -7,6 +7,7 @@ import type {
 } from "@camera-path/types/api";
 import { foldCommentSceneDiff } from "./fold-comment-scene-diff";
 import { composeCommentSceneDiffs } from "./compose-comment-scene-diffs";
+import { commentSceneProposalKey } from "./comment-scene-proposal-key";
 
 const parent = "94668708-ad65-4c5f-8003-12fea73a048a";
 const newModel = "5767d722-605e-4e56-a29e-3b842b2c4ae4";
@@ -95,6 +96,89 @@ const assets = new Map([
   [png.id, png],
 ]);
 
+it("keeps independent hit owners and fails closed on a surface composed by two drafts", () => {
+  const control = { ...original, id: light, sort_order: 2 };
+  const other = { ...original, id: skybox, sort_order: 3 };
+  const saved = [original, control, other];
+  const replacement: CommentSceneProposal = {
+    pin_id: "pin-a",
+    pin_ids: ["pin-a"],
+    proposal_id: "a",
+    revision: 3,
+    state: "draft",
+    receipt: null,
+    operations: [
+      {
+        op: "update_model",
+        object_id: original.id,
+        changes: { asset: touched },
+      },
+    ],
+  };
+  const move: CommentSceneProposal = {
+    pin_id: "pin-b",
+    pin_ids: ["pin-b"],
+    proposal_id: "b",
+    revision: 4,
+    state: "draft",
+    receipt: null,
+    operations: [
+      {
+        op: "update_model",
+        object_id: other.id,
+        changes: { position: [1, 0, 0] },
+      },
+    ],
+  };
+  const composed = composeCommentSceneDiffs(
+    "project",
+    saved,
+    [move, replacement],
+    assets,
+    { beforePinId: "pin-b" },
+  );
+  expect([...composed.afterCommentSurfaces]).toEqual([
+    [original.id, { proposalId: "a", revision: 3 }],
+    [other.id, { proposalId: "b", revision: 4 }],
+  ]);
+  expect([...composed.beforeCommentSurfaces.keys()]).toEqual([original.id]);
+  const mixed = composeCommentSceneDiffs(
+    "project",
+    saved,
+    [
+      replacement,
+      {
+        ...move,
+        operations: [
+          ...move.operations,
+          {
+            op: "update_model",
+            object_id: original.id,
+            changes: { position: [30, 0, 0] },
+          },
+        ],
+      },
+    ],
+    assets,
+  );
+  expect(mixed.after.find(({ id }) => id === original.id)).toMatchObject({
+    library_asset_file_id: touched.file_id,
+    position: [30, 0, 0],
+  });
+  expect([...mixed.afterCommentSurfaces.keys()]).toEqual([other.id]);
+  const legacy = {
+    pin_id: replacement.pin_id,
+    revision: replacement.revision,
+    state: replacement.state,
+    receipt: replacement.receipt,
+    operations: replacement.operations,
+  };
+  expect(
+    composeCommentSceneDiffs("project", saved, [legacy], assets)
+      .afterCommentSurfaces.size,
+  ).toBe(0);
+});
+
 describe("server-resolved structural proposals", () => {
   const matrix = [1, 0, 0, 0, 0.25, 1, 0, 0, 0, 0, 1, 0, 12, 4, -2, 1];
   const child = { ...original, id: "child", sort_order: 1, parent_id: parent };
@@ -142,6 +226,8 @@ describe("server-resolved structural proposals", () => {
   };
   const structure: CommentSceneProposal = {
     pin_id: "a",
+    proposal_id: "a",
+    pin_ids: ["a"],
     revision: 1,
     state: "draft",
     receipt: null,
@@ -158,6 +244,8 @@ describe("server-resolved structural proposals", () => {
   const options = { sceneEtag: '"7"', beforePinId: "a" };
   const edit = (object_id: string, pin_id = "b"): CommentSceneProposal => ({
     pin_id,
+    proposal_id: pin_id,
+    pin_ids: [pin_id],
     revision: 1,
     state: "draft",
     receipt: null,
@@ -210,6 +298,39 @@ describe("server-resolved structural proposals", () => {
     );
     expect(result.after[1]).toEqual({ ...moved, download_url: "/primary" });
     expect(result.afterPlacements.has(child.id)).toBe(false);
+  });
+
+  it("keeps anchor additions atomic with a mixed structural projection", () => {
+    const data = {
+      label: "New anchor",
+      surface_position: [1, 2, 3] as [number, number, number],
+    };
+    const mixed: CommentSceneProposal = {
+      ...structure,
+      operations: [{ op: "create_anchor", data }, ...structure.operations],
+    };
+    const compose = (proposal: CommentSceneProposal, available = assets) =>
+      composeCommentSceneDiffs(
+        "project",
+        canonical,
+        [proposal],
+        available,
+        options,
+      );
+    const result = compose(mixed);
+    expect(result.afterAnchors).toEqual([
+      {
+        key: JSON.stringify([
+          commentSceneProposalKey("project", "a", "a"),
+          1,
+          0,
+        ]),
+        data,
+      },
+    ]);
+    expect(result.beforeAnchors).toEqual([]);
+    expect(compose({ ...mixed, projection: null }).afterAnchors).toEqual([]);
+    expect(compose(mixed, new Map()).afterAnchors).toEqual([]);
   });
 
   it("rejects stale, mismatched and unavailable deltas without running mixed operations", () => {
@@ -582,6 +703,35 @@ const create = (object_id: string): CommentSceneDiff["operations"][number] => ({
 });
 
 describe("combined pending comment scene diffs", () => {
+  it("only presents anchors of admitted drafts on the chosen side", () => {
+    const anchor = (label: string, x: number) => ({
+      op: "create_anchor" as const,
+      data: { label, surface_position: [x, 0, 0] as [number, number, number] },
+    });
+    const selected = draft("a", anchor("West", -2), anchor("East", 2));
+    const independent = draft("b", anchor("Independent", 3));
+    const conflicting = draft("c", anchor("Never display", 4), {
+      op: "delete_model",
+      object_id: newModel,
+    });
+    const result = composeCommentSceneDiffs(
+      "project",
+      [original],
+      [independent, selected, conflicting],
+      assets,
+      { beforePinId: "a" },
+    );
+    expect(result.afterAnchors.map(({ data }) => data)).toEqual([
+      ...selected.operations.map((op) => "data" in op && op.data),
+      ...independent.operations.map((op) => "data" in op && op.data),
+    ]);
+    expect(result.beforeAnchors).toEqual(result.afterAnchors.slice(2));
+    expect(result.status.get("c")?.state).toBe("canonical-conflict");
+    expect(result.before).toEqual([original]);
+    expect(result.after).toEqual([original]);
+    expect(result.afterPlacements.size).toBe(0);
+  });
+
   it("keeps a later independent write to the same panorama slot", () => {
     const set = {
       op: "set_skybox",
@@ -603,10 +753,10 @@ describe("combined pending comment scene diffs", () => {
     ]);
     expect(result.before).toEqual(result.after);
     expect(result.afterPlacements.get(skybox)).toBe(
-      JSON.stringify(["a", 1, 0]),
+      JSON.stringify([commentSceneProposalKey("project", "a"), 1, 0]),
     );
     expect(result.beforePlacements.get(skybox)).toBe(
-      JSON.stringify(["b", 1, 0]),
+      JSON.stringify([commentSceneProposalKey("project", "b"), 1, 0]),
     );
   });
 

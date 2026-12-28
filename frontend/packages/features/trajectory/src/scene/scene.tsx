@@ -1,11 +1,12 @@
 "use client";
 import { useClearTrajectoryMutation } from "@camera-path/actions";
 import { useAuth } from "@camera-path/api/identity/auth-provider";
-import { useCompiledTrajectoryResource } from "@camera-path/api/resources";
+import { useDisplayedTrajectory } from "@camera-path/api/resources";
 import {
   useCameraState,
   useEditorTool,
   useSceneInteraction,
+  useTrajectorySelection,
 } from "@camera-path/store";
 
 import { useSceneServices } from "@camera-path/scene-runtime/viewport/scene-services-provider";
@@ -14,8 +15,8 @@ import { trajectoryObjectId } from "@camera-path/types/trajectory-object-id";
 import { useEffect } from "react";
 import { TrajectoryLine } from "./trajectory-line";
 export function TrajectoryScene() {
-  const query = useCompiledTrajectoryResource();
-  const trajectory = query.data?.data;
+  const { trajectory, readOnly } = useDisplayedTrajectory();
+  const selected = useTrajectorySelection();
   const mode = useCameraState().cameraMode;
   const tool = useEditorTool().activeTool;
   const canEdit = useAuth().canEdit;
@@ -42,20 +43,24 @@ export function TrajectoryScene() {
       trajectory={trajectory}
       dark={services.dark}
       interactive={tool === null}
-      onOpenMenu={(position) => {
-        if (canEdit)
-          viewport.openMenu(
-            [
-              {
-                destructive: true,
-                disabled: deletion.isPending,
-                label: "Delete trajectory",
-                onSelect: () => deletion.mutate(undefined),
-              },
-            ],
-            position,
-          );
-      }}
+      previewSelected={readOnly ? selected : undefined}
+      onOpenMenu={
+        canEdit && !readOnly
+          ? (position) => {
+              viewport.openMenu(
+                [
+                  {
+                    destructive: true,
+                    disabled: deletion.isPending,
+                    label: "Delete trajectory",
+                    onSelect: () => deletion.mutate(undefined),
+                  },
+                ],
+                position,
+              );
+            }
+          : undefined
+      }
     />
   );
 }

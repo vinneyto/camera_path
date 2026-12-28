@@ -22,7 +22,7 @@ import {
 
 interface SpeedGraphProps {
   deletingKeyframeId?: string;
-  onDeleteKeyframe: (keyframeId: string) => void;
+  onDeleteKeyframe?: (keyframeId: string) => void;
   pathPosition: number;
   trajectory: Pick<CompiledTrajectory, "motion_profile">;
 }
@@ -135,6 +135,7 @@ export function SpeedGraph({
               key={keyframe.id}
               onBlur={() => setHoveredKeyframeId(null)}
               onContextMenu={(event) => {
+                if (!onDeleteKeyframe) return;
                 event.preventDefault();
                 setMenu({
                   keyframeId: keyframe.id,
@@ -165,7 +166,7 @@ export function SpeedGraph({
       <EditorOnly>
         <ContextMenu
           items={
-            menu
+            menu && onDeleteKeyframe
               ? [
                   {
                     destructive: true,
@@ -177,7 +178,7 @@ export function SpeedGraph({
               : []
           }
           onClose={() => setMenu(null)}
-          position={menu}
+          position={onDeleteKeyframe ? menu : null}
         />
       </EditorOnly>
     </div>
