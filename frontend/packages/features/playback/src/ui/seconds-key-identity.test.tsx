@@ -330,6 +330,94 @@ it("keeps explicit click selection and an intentional free move", () => {
   });
 });
 
+it.each(["survives", "deleted"] as const)(
+  "rebases an unconfirmed 3 → 34 entry without binding the prefix key (%s)",
+  (prefix) => {
+    const form = mountEditor("focus");
+    const retained =
+      prefix === "survives"
+        ? ["original", "sibling", "thirty"]
+        : ["sibling", "thirty"];
+    form.input().focus();
+    form.time("3");
+    expect(form.button(form.labels.source).getAttribute("aria-pressed")).toBe(
+      "true",
+    );
+    form.refresh(retained, 12);
+    expect(document.activeElement).toBe(form.input());
+    expect(form.input().readOnly).toBe(true);
+    form.submit();
+    expect(form.writes).toEqual([]);
+
+    const rebase = screen.queryByRole<HTMLButtonElement>("button", {
+      name: "Rebase draft",
+    });
+    if (rebase) {
+      // Focusing the pressed button blurs Time before its click runs.
+      fireEvent.pointerDown(rebase);
+      rebase.focus();
+      expect(document.activeElement).toBe(rebase);
+      fireEvent.pointerUp(rebase);
+      fireEvent.click(rebase);
+    }
+    expect(form.writes).toEqual([]);
+    const rebasedTime = form.input().value;
+    form.input().focus();
+    form.time("34");
+    form.field().focus();
+    form.edit();
+    form.submit();
+    console.info(
+      JSON.stringify({
+        prefix,
+        offeredRebase: Boolean(rebase),
+        rebasedTime,
+        writes: form.writes,
+      }),
+    );
+
+    expect(form.writes).toHaveLength(1);
+    const [{ revision, track }] = form.writes;
+    expect(revision).toBe(8);
+    expect(track.keys.slice(0, -1)).toMatchObject(
+      retained.map((id) => ({
+        id,
+        time_seconds: id === "original" ? 3 : id === "sibling" ? 8 : 30,
+        bokeh_scale: id === "original" ? 12 : id === "sibling" ? 20 : 30,
+        focus_range_scale: 0.25,
+      })),
+    );
+    expect(track.keys.at(-1)).toMatchObject({
+      time_seconds: 34,
+      bokeh_scale: 6,
+      focus_range_scale: 0.5,
+    });
+    expect(["original", "sibling", "thirty"]).not.toContain(
+      track.keys.at(-1)?.id,
+    );
+    expect(rebase).not.toBeNull();
+    expect(rebasedTime).toBe("3");
+  },
+);
+
+it("keeps the confirmed 3s key through rebase when intentionally moving it to 34s", () => {
+  const form = mountEditor("focus");
+  form.input().focus();
+  form.time("3");
+  form.field().focus();
+  form.refresh(["original", "sibling", "thirty"], 12);
+  fireEvent.click(form.button("Rebase draft"));
+  form.time("34");
+  form.submit();
+  expect(form.writes).toHaveLength(1);
+  expect(form.writes[0].revision).toBe(8);
+  expect(form.writes[0].track.keys.at(-1)).toMatchObject({
+    id: "original",
+    time_seconds: 34,
+    bokeh_scale: 12,
+  });
+});
+
 it.each(["blur", "submit"] as const)(
   "pins a Time-only selection on %s without requiring a second field edit",
   (confirmation) => {

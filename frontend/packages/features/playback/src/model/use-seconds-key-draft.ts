@@ -37,21 +37,27 @@ export function useSecondsKeyDraft<
       return current;
     return { ...current, sourceId: keyAtEnteredTime(current)?.id ?? null };
   }
-  const base =
-    draft && draft.sourceId !== null
-      ? draft.sourceId === undefined
-        ? keyAtEnteredTime(draft)
-        : draft.keys.find((key) => key.id === draft.sourceId)
+  const sourceId = draft?.sourceId;
+  const source =
+    typeof sourceId === "string"
+      ? draft?.keys.find((key) => key.id === sourceId)
       : undefined;
+  const base =
+    draft && sourceId === undefined ? keyAtEnteredTime(draft) : source;
   const baseline = base ? readKey(base) : defaults;
   const values = { ...baseline, ...draft?.changes };
   const time = values.time !== "" ? Number(values.time) : NaN;
-  const latest = base && keys?.find((key) => key.id === base.id);
   const occupied =
     keys?.some((key) => key.time_seconds === time && key.id !== base?.id) ??
     false;
   const stale = draft !== null && draft.revision !== revision;
-  const replaced = stale && (!keys || (base ? !latest : occupied));
+  // A numeric prefix can preview a key, but only confirmed edits own a key or slot.
+  const replaced =
+    stale &&
+    (!keys ||
+      (typeof sourceId === "string" &&
+        !keys.some((key) => key.id === sourceId)) ||
+      (sourceId === null && occupied));
   const retired = draft?.retired === true || replaced;
   const dirty = Boolean(draft && Object.keys(draft.changes).length);
   const canSave =
@@ -86,8 +92,13 @@ export function useSecondsKeyDraft<
       setDraft({ revision, keys, sourceId: key.id, changes: {} });
     },
     confirmTime() {
+      // Clicking Rebase moves focus off Time while the draft is still stale.
       if (!stale && !retired)
-        setDraft((current) => current && bindTime(current));
+        setDraft((current) =>
+          current && current.revision === revision && !current.retired
+            ? bindTime(current)
+            : current,
+        );
     },
     change<Field extends keyof Fields>(field: Field, value: Fields[Field]) {
       if (!keys || stale || retired) return;
@@ -104,18 +115,15 @@ export function useSecondsKeyDraft<
       draft && revision > draft.revision && !retired && keys
         ? () => {
             const changes = { ...draft.changes };
-            // Entering an existing key's displayed time chose that key. An
-            // unchanged time must not undo an intervening move of the same key.
-            if (base && time === base.time_seconds) delete changes.time;
-            for (const field in changes) {
-              if (changes[field] === baseline[field]) delete changes[field];
+            // Rebase reviews a revision, not an unfinished Time entry.
+            if (draft.sourceId !== undefined) {
+              // An unchanged time must not undo an intervening move of the same key.
+              if (source && time === source.time_seconds) delete changes.time;
+              for (const field in changes) {
+                if (changes[field] === baseline[field]) delete changes[field];
+              }
             }
-            setDraft({
-              revision,
-              keys,
-              sourceId: bindTime(draft).sourceId,
-              changes,
-            });
+            setDraft({ ...draft, revision, keys, changes });
           }
         : undefined,
     discard: () => setDraft(null),
