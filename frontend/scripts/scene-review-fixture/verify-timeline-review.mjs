@@ -92,6 +92,20 @@ export async function verifyTimelineReview({ browser, origin, token, config }) {
   const markerSelector = "[data-keyframe-id]";
 
   async function raceSuccessor(canvas) {
+    function canvasColor() {
+      return canvas.evaluate((element) => element.style.backgroundColor);
+    }
+    const expectedColor = await page.evaluate((color) => {
+      const element = document.createElement("div");
+      element.style.backgroundColor = color;
+      return element.style.backgroundColor;
+    }, config.background);
+    assert.ok(expectedColor);
+    assert.equal(
+      await canvasColor(),
+      expectedColor,
+      "After viewport background",
+    );
     // Apply from Before: the held renderer has the old, nonempty sensor.
     await button("Before").click();
     await pressed("Before").waitFor();
@@ -99,12 +113,19 @@ export async function verifyTimelineReview({ browser, origin, token, config }) {
     await page.waitForFunction(
       () => window.readLidarDraws().at(-1)?.sensors[0]?.shader?.size[0] === 12,
     );
+    assert.equal(await canvasColor(), "", "Before viewport background");
     allowApply = true;
     await apply.click();
     await page.getByText("Scene proposal applied.", { exact: true }).waitFor();
     const applied = await fetch(`${backend}${lidarPath}`, { headers: auth });
     assert.equal(applied.headers.get("ETag"), '"14"');
     assert.deepEqual(await applied.json(), { lidar_keyframe: null });
+    const metadata = await fetch(`${backend}${root}`, { headers: auth });
+    assert.equal(metadata.headers.get("ETag"), applied.headers.get("ETag"));
+    assert.equal(
+      (await metadata.json()).viewport_appearance.background.dark,
+      config.background,
+    );
     await page.waitForFunction(
       () => window.readLidarDraws().at(-1)?.kind === "held",
     );
@@ -197,6 +218,7 @@ export async function verifyTimelineReview({ browser, origin, token, config }) {
     assert.equal(provisional, false);
     assert.equal((await frame()).held, true);
     assert.equal((await frame()).applyEnabled, false);
+    assert.equal(await canvasColor(), "", "held Before viewport background");
     assert.ok(
       heldPixels.equals(await canvas.screenshot({ animations: "disabled" })),
       "the last completed held frame stays visible",
@@ -216,6 +238,11 @@ export async function verifyTimelineReview({ browser, origin, token, config }) {
     });
     await page.evaluate(() => window.stepSubmissionFrame());
     const successor = await snapshot();
+    assert.equal(
+      await canvasColor(),
+      expectedColor,
+      "paired successor background",
+    );
     assert.deepEqual(
       successor.draw,
       await page.evaluate(() =>
@@ -250,7 +277,15 @@ export async function verifyTimelineReview({ browser, origin, token, config }) {
     ]);
     await savedAnchor.waitFor();
     assert.equal((await frame()).x, config.independentX);
-    return { held, waiting, blocked, successor, live, acknowledged: true };
+    return {
+      held,
+      waiting,
+      blocked,
+      successor,
+      live,
+      background: await canvasColor(),
+      acknowledged: true,
+    };
   }
 
   async function checkLanes(side) {

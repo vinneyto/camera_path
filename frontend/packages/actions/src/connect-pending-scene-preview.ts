@@ -3,6 +3,7 @@ import {
   listPublicPendingScenePreviews,
   getListSceneObjectsQueryKey,
   getListCommentPinsQueryKey,
+  getGetProjectQueryKey,
 } from "@camera-path/api/client/generated/client";
 import type { SceneReviewBase } from "@camera-path/store/editor-store";
 import type { QueryClient } from "@tanstack/react-query";
@@ -120,7 +121,13 @@ export function connectPendingScenePreview(
       recordPendingSceneProposalPins(discovery, access);
       let base = readBase();
       if (!base || base.etag !== `"${discovery.scene_revision}"`) {
-        await client.invalidateQueries({ queryKey: key, exact: true });
+        await Promise.all([
+          client.invalidateQueries({ queryKey: key, exact: true }),
+          client.invalidateQueries({
+            queryKey: getGetProjectQueryKey(projectId),
+            exact: true,
+          }),
+        ]);
         if (signal.aborted || !access.isCurrent()) return;
         base = readBase();
       }

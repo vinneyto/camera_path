@@ -286,6 +286,9 @@ def test_timeline_proposal_browser(editor, mode):
     saved_anchors = project.get("/anchors").json()
     anchor = {"label": "Timeline anchor", "surface_position": [-1, 1, 1], "lift": 1.5}
     ops = [*timeline_edits(remove), remove_timeline("lidar", id=lidar_id), create_anchor(anchor)]
+    background = "#45267d" if lidar_successor else None
+    if background:
+        ops.append({"op": "set_viewport_background", "changes": {"dark": background}})
     draft = replace(editor, project, diff, *ops).json()
     capture = os.environ.get("CP_TIMELINE_CAPTURE_DIR") if mode == "editor" else None
     browser_token = editor.token
@@ -299,6 +302,7 @@ def test_timeline_proposal_browser(editor, mode):
         "layout": "desktop",
         "guest": guest,
         "lidarSuccessor": lidar_successor,
+        "background": background,
         "otherPin": other.split("/")[2],
         "applyPath": project.path + diff + "/apply",
         "etag": before.headers["etag"],
@@ -369,6 +373,12 @@ def test_timeline_proposal_browser(editor, mode):
             }
             assert saved_lidar.json()["lidar_keyframe"]["id"] != lidar_id
             assert project.get("/scene-objects").headers["ETag"] == f'"{revision}"'
+            metadata = project.get()
+            assert metadata.headers["ETag"] == saved_lidar.headers["ETag"]
+            assert metadata.json()["viewport_appearance"]["background"] == {
+                "light": None,
+                "dark": background,
+            }
         else:
             assert saved_lidar.json() == {"lidar_keyframe": None}
         assert saved.json() == {

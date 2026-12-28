@@ -37,6 +37,7 @@ from camera_path.repositories.scene_object import SceneObjectRepository
 from camera_path.repositories.scene_point import ScenePointRepository
 from camera_path.repositories.speed_timeline import SpeedTimelineRepository
 from camera_path.repositories.trajectory import TrajectoryRepository
+from camera_path.viewport_appearance import ViewportAppearance
 
 
 class ProjectRepository:
@@ -69,7 +70,14 @@ class ProjectRepository:
     async def create(self, project: Project) -> Project:
         await self.initialize()
         async with self.session_factory.begin() as session:
-            session.add(ProjectRecord(id=project.id, name=project.name, revision=project.revision))
+            session.add(
+                ProjectRecord(
+                    id=project.id,
+                    name=project.name,
+                    revision=project.revision,
+                    viewport_appearance=project.viewport_appearance.to_storage(),
+                )
+            )
             await session.flush()
             await self._insert_resources(session, project)
         return project.model_copy(deep=True)
@@ -97,7 +105,7 @@ class ProjectRepository:
         await self.initialize()
         async with self.session_factory() as session:
             rows = (await session.execute(self._metadata_query().order_by(ProjectRecord.id))).all()
-            return [ProjectMetadata.model_validate(dict(row._mapping)) for row in rows]
+            return [self._metadata(row._mapping) for row in rows]
 
     async def get_metadata(self, project_id: str) -> ProjectMetadata:
         await self.initialize()
@@ -107,7 +115,13 @@ class ProjectRepository:
             ).one_or_none()
             if row is None:
                 raise ProjectNotFoundError(project_id)
-            return ProjectMetadata.model_validate(dict(row._mapping))
+            return self._metadata(row._mapping)
+
+    @staticmethod
+    def _metadata(values) -> ProjectMetadata:
+        data = dict(values)
+        data["viewport_appearance"] = ViewportAppearance.from_storage(data["viewport_appearance"])
+        return ProjectMetadata.model_validate(data)
 
     @staticmethod
     def readable_project_names():
@@ -139,6 +153,7 @@ class ProjectRepository:
                 ProjectRecord.revision,
                 ProjectRecord.cover_version,
                 ProjectRecord.bbox,
+                ProjectRecord.viewport_appearance,
                 func.coalesce(anchors.c.anchor_count, 0).label("anchor_count"),
                 func.coalesce(segments.c.segment_count, 0).label("segment_count"),
             )
@@ -194,6 +209,7 @@ class ProjectRepository:
             if clear_clouds:
                 await SceneObjectRepository.clear_project(session, draft.id)
             committed.bbox = None if clear_clouds else previous.bbox
+            committed.viewport_appearance = previous.viewport_appearance
             await self._sync_project_changes(session, previous, committed)
         return committed.model_copy(deep=True)
 
@@ -219,6 +235,7 @@ class ProjectRepository:
             name=record.name,
             cover_version=record.cover_version,
             bbox=record.bbox,
+            viewport_appearance=ViewportAppearance.from_storage(record.viewport_appearance),
             revision=record.revision,
             anchors=anchors,
             scene_points=scene_points,

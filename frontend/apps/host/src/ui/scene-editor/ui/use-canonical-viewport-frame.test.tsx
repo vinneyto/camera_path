@@ -2,10 +2,12 @@
 import {
   getGetCompiledTrajectoryQueryKey,
   getGetLidarTimelineQueryKey,
+  getGetProjectQueryKey,
   getListAnchorsQueryKey,
   getListSceneObjectsQueryKey,
   type getCompiledTrajectoryResponseSuccess,
   type getLidarTimelineResponseSuccess,
+  type getProjectResponseSuccess,
   type listSceneObjectsResponseSuccess,
 } from "@camera-path/api/client/generated/client";
 import {
@@ -30,10 +32,22 @@ vi.mock("@camera-path/store", async (load) => ({
 const projectId = "canonical-frame-test";
 const sceneKey = getListSceneObjectsQueryKey(projectId);
 const routeKey = getGetCompiledTrajectoryQueryKey(projectId);
+const projectKey = getGetProjectQueryKey(projectId);
 const scene = (revision: number): listSceneObjectsResponseSuccess => ({
   status: 200,
   headers: new Headers({ ETag: `"${revision}"` }),
   data: [],
+});
+const metadata = (revision: number): getProjectResponseSuccess => ({
+  status: 200,
+  headers: new Headers({ ETag: `"${revision}"` }),
+  data: {
+    id: projectId,
+    name: "Project",
+    revision,
+    anchor_count: 0,
+    segment_count: 0,
+  },
 });
 const route = (
   revision: number,
@@ -92,6 +106,7 @@ it.each(["scene first", "route first"])(
     const newRoute = route(10, true);
     act(() => {
       client.setQueryData(sceneKey, reviewedScene);
+      client.setQueryData(projectKey, metadata(9));
       client.setQueryData(routeKey, oldRoute);
     });
     await waitFor(() =>
@@ -125,12 +140,21 @@ it.each(["scene first", "route first"])(
     else client.setQueryData(routeKey, newRoute);
     rerender(props);
     expect(result.current.successorCurrent).toBe(false);
+    expect(result.current.canonicalBase).toBeUndefined();
     expect(result.current.capture).toBeUndefined();
     act(() => {
       if (order === "scene first") client.setQueryData(routeKey, newRoute);
       else client.setQueryData(sceneKey, newScene);
     });
+    expect(result.current.successorCurrent).toBe(false);
+    expect(result.current.canonicalBase).toBeUndefined();
+    act(() => client.setQueryData(projectKey, metadata(10)));
     await waitFor(() => expect(result.current.successorCurrent).toBe(true));
+    expect(result.current.canonicalBase).toEqual({
+      etag: '"10"',
+      objects: newScene.data,
+      appearance: undefined,
+    });
     expect(result.current.authoritativeTrajectory?.position_segments).toEqual(
       [],
     );
@@ -152,6 +176,7 @@ it.each(["scene first", "route first"])(
     const newerRoute = route(11);
     act(() => {
       client.setQueryData(sceneKey, scene(11));
+      client.setQueryData(projectKey, metadata(11));
       client.setQueryData(routeKey, newerRoute);
     });
     await waitFor(() =>
@@ -177,6 +202,7 @@ it("keeps a mixed Apply held until the latest anchor list matches the scene and 
   });
   act(() => {
     client.setQueryData(sceneKey, scene(next));
+    client.setQueryData(projectKey, metadata(next));
     client.setQueryData(routeKey, route(next));
     client.setQueryData(anchorKey, anchorList('"10"'));
   });
@@ -238,6 +264,7 @@ it("pins the exact LiDAR snapshot for a granular successor, including explicit a
   act(() => {
     client.setQueryData(sceneKey, scene(15));
     client.setQueryData(routeKey, route(15));
+    client.setQueryData(projectKey, metadata(14));
     client.setQueryData(lidarKey, lidar(14, null));
   });
   const props = {
@@ -262,6 +289,8 @@ it("pins the exact LiDAR snapshot for a granular successor, including explicit a
   act(() => client.setQueryData(lidarKey, lidar(15, undefined)));
   expect(result.current.successorCurrent).toBe(false);
   act(() => client.setQueryData(lidarKey, readded));
+  expect(result.current.successorCurrent).toBe(false);
+  act(() => client.setQueryData(projectKey, metadata(15)));
   await waitFor(() => expect(result.current.successorCurrent).toBe(true));
   expect(result.current.authoritativeLidar).toBe(client.getQueryData(lidarKey));
   expect(result.current.authoritativeLidar?.data).toEqual(readded.data);
@@ -309,7 +338,10 @@ it("distinguishes an empty saved route from pending and failed data", async () =
   );
   expect(result.current.capture).toBeUndefined();
   const empty = route(8, true);
-  act(() => client.setQueryData(routeKey, empty));
+  act(() => {
+    client.setQueryData(projectKey, metadata(8));
+    client.setQueryData(routeKey, empty);
+  });
   await waitFor(() =>
     expect(result.current.capture?.trajectory).toBe(empty.data),
   );
@@ -334,6 +366,7 @@ it("distinguishes an empty saved route from pending and failed data", async () =
   act(() => {
     client.setQueryData(routeKey, recoveredRoute);
     client.setQueryData(sceneKey, scene(9));
+    client.setQueryData(projectKey, metadata(9));
   });
   await waitFor(() =>
     expect(result.current.capture?.trajectory).toEqual(recoveredRoute.data),
@@ -346,7 +379,10 @@ it("does not gate a geometry-only Apply or ordinary orbit annotation on an unava
   const ordinary = { requiresPresentation: false };
   const { result, initialProps, rerender } = setup({ pixelRequest: ordinary });
   const saved = scene(8);
-  act(() => client.setQueryData(sceneKey, saved));
+  act(() => {
+    client.setQueryData(projectKey, metadata(8));
+    client.setQueryData(sceneKey, saved);
+  });
   await waitFor(() => expect(result.current.capture?.objects).toBe(saved.data));
   expect(result.current.capture?.trajectory).toBeUndefined();
   const successor = { objects: saved.data };
@@ -383,7 +419,10 @@ it("keeps a camera annotation fenced if its pending projection is retired", asyn
       before: null,
     },
   });
-  act(() => client.setQueryData(sceneKey, scene(8)));
+  act(() => {
+    client.setQueryData(projectKey, metadata(8));
+    client.setQueryData(sceneKey, scene(8));
+  });
   await waitFor(() =>
     expect(result.current.sceneObjects.data?.status).toBe(200),
   );
@@ -406,4 +445,39 @@ it("keeps a camera annotation fenced if its pending projection is retired", asyn
   });
   expect(result.current.capture?.trajectory).toBeUndefined();
   expect(result.current.capture).toBeDefined();
+});
+
+it("does not copy a newer scene using retained or lagging viewport appearance", async () => {
+  const { result } = setup({ pixelRequest: { requiresPresentation: false } });
+  act(() => {
+    client.setQueryData(sceneKey, scene(9));
+    client.setQueryData(projectKey, metadata(8));
+  });
+  expect(result.current.capture).toBeUndefined();
+  const appearance = {
+    background: { light: "#d8c8b7" },
+    vignette: { enabled: true },
+  };
+  const fresh = metadata(9);
+  act(() =>
+    client.setQueryData(projectKey, {
+      ...fresh,
+      data: { ...fresh.data, viewport_appearance: appearance },
+    }),
+  );
+  await waitFor(() =>
+    expect(result.current.capture?.appearance).toEqual(appearance),
+  );
+  const drawn = result.current.evidenceCurrent;
+  act(() =>
+    client
+      .getQueryCache()
+      .find({ queryKey: projectKey })!
+      .setState({
+        status: "error",
+        error: new Error("Project read failed"),
+      }),
+  );
+  expect(drawn()).toBe(false);
+  await waitFor(() => expect(result.current.capture).toBeUndefined());
 });

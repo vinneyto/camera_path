@@ -34,6 +34,7 @@ from camera_path.services.job_pass_models import JobDefinition
 from camera_path.services.scene_lights import SceneLight
 from camera_path.services.scene_objects import Quaternion, Scale3, Vec3, require_scene_model_file
 from camera_path.services.scene_primitives import ScenePrimitive
+from camera_path.viewport_appearance import ViewportBackgroundPatch, ViewportVignettePatch
 
 SceneId = Annotated[str, Field(min_length=1, max_length=128)]
 NewPlacementId = Annotated[
@@ -155,6 +156,18 @@ class SceneDiffSetSkybox(SceneDiffObject):
         description="Primary Library panorama file; null removes the skybox."
     )
     visible: StrictBool = True
+
+
+class SceneDiffSetViewportBackground(SceneDiffObject):
+    op: Literal["set_viewport_background"]
+    changes: ViewportBackgroundPatch = Field(description="Patch theme colors; null clears a color.")
+
+
+class SceneDiffSetViewportVignette(SceneDiffObject):
+    op: Literal["set_viewport_vignette"]
+    changes: ViewportVignettePatch | None = Field(
+        description="Patch vignette fields or reset with null."
+    )
 
 
 def distinct_members(ids: list[str]) -> list[str]:
@@ -328,6 +341,8 @@ SceneDiffPlacementOperation = (
     | SceneDiffUpdateLight
     | SceneDiffDeleteLight
     | SceneDiffSetSkybox
+    | SceneDiffSetViewportBackground
+    | SceneDiffSetViewportVignette
     | SceneDiffGroupObjects
     | SceneDiffUngroupObjects
     | SceneDiffDecomposeGlb

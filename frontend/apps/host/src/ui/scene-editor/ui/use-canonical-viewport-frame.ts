@@ -1,5 +1,6 @@
 import {
   useGetLidarTimeline,
+  useGetProject,
   useListAnchors,
 } from "@camera-path/api/client/generated/client";
 import {
@@ -12,6 +13,7 @@ import type {
   SceneApplyHandoff,
   ScenePresentation,
   SceneReview,
+  SceneReviewBase,
 } from "@camera-path/store/editor-store";
 import type { CompiledTrajectory } from "@camera-path/types/trajectory";
 import { useQueryClient } from "@tanstack/react-query";
@@ -35,6 +37,9 @@ export function useCanonicalViewportFrame({
   const savedTrajectory = useCompiledTrajectoryResource();
   const client = useQueryClient();
   const projectId = useProjectId();
+  const projectQuery = useGetProject(projectId, {
+    query: { notifyOnChangeProps: ["status", "data", "fetchStatus"] },
+  });
   const successor = handoff?.successor;
   const needsAnchors = handoff?.heldAnchors !== undefined;
   // Only granular trajectory projections carry an explicit LiDAR envelope.
@@ -63,7 +68,7 @@ export function useCanonicalViewportFrame({
     needsLidar,
   );
   const saved = savedTrajectory.data?.data;
-  const { revision, scene, trajectory, anchors, lidar } = evidence;
+  const { revision, scene, trajectory, anchors, lidar, project } = evidence;
   const etag = scene?.headers.get("ETag");
   const [lastPairedCamera, setLastPairedCamera] = useState<typeof trajectory>();
   if (!handoff && etag && trajectory && lastPairedCamera !== trajectory)
@@ -78,6 +83,7 @@ export function useCanonicalViewportFrame({
     !!successor &&
     pending?.presentation === successor &&
     etag === pending.etag &&
+    !!project &&
     (!needsAnchors || !!anchors) &&
     (!needsLidar || !!lidar) &&
     (!successorHasCamera || !!trajectory);
@@ -97,16 +103,38 @@ export function useCanonicalViewportFrame({
   if (cameraRequest !== (captureHasCamera ? pixelRequest : undefined))
     setCameraRequest(captureHasCamera ? pixelRequest : undefined);
   const objects = scene?.data;
+  // Pair the scene's renewable URLs with project metadata at the same
+  // revision. Keep this transport sample separate from frame presentations.
+  const canonicalBase = useMemo<SceneReviewBase | undefined>(
+    () =>
+      objects && etag && project
+        ? { objects, etag, appearance: project.data.viewport_appearance }
+        : undefined,
+    [objects, etag, project],
+  );
   const capture = useMemo<ScenePresentation | undefined>(
     () =>
       pixelRequest &&
       !review &&
       !handoff &&
       scene &&
+      project &&
       (!captureHasCamera || trajectory)
-        ? { objects: scene.data, trajectory }
+        ? {
+            objects: scene.data,
+            trajectory,
+            appearance: project.data.viewport_appearance,
+          }
         : undefined,
-    [pixelRequest, review, handoff, scene, captureHasCamera, trajectory],
+    [
+      pixelRequest,
+      review,
+      handoff,
+      scene,
+      project,
+      captureHasCamera,
+      trajectory,
+    ],
   );
 
   const demand = !review && (handoff ? successor : pixelRequest);
@@ -114,6 +142,7 @@ export function useCanonicalViewportFrame({
   const { refetch: refetchScene, fetchStatus: sceneFetch } = sceneObjects;
   const { refetch: refetchRoute, fetchStatus: routeFetch } = savedTrajectory;
   const { refetch: refetchAnchors, fetchStatus: anchorFetch } = anchorList;
+  const { refetch: refetchProject, fetchStatus: projectFetch } = projectQuery;
   const { refetch: refetchLidar, fetchStatus: lidarFetch } = lidarRead;
   const attempts = useRef(
     new WeakMap<
@@ -123,6 +152,7 @@ export function useCanonicalViewportFrame({
         scene?: boolean;
         route?: boolean;
         anchors?: boolean;
+        project?: boolean;
         lidar?: boolean;
       }
     >(),
@@ -138,6 +168,10 @@ export function useCanonicalViewportFrame({
     if (!objects && sceneFetch === "idle" && !tried.scene) {
       tried.scene = true;
       void refetchScene({ cancelRefetch: false });
+    }
+    if (!project && projectFetch === "idle" && !tried.project) {
+      tried.project = true;
+      void refetchProject({ cancelRefetch: false });
     }
     if (
       needsTrajectory &&
@@ -167,6 +201,9 @@ export function useCanonicalViewportFrame({
     routeFetch,
     refetchScene,
     refetchRoute,
+    project,
+    projectFetch,
+    refetchProject,
     needsTrajectory,
     needsAnchors,
     anchorFetch,
@@ -187,6 +224,7 @@ export function useCanonicalViewportFrame({
     );
     return (
       current.scene === scene &&
+      current.project === project &&
       current.trajectory === trajectory &&
       current.anchors === anchors &&
       current.lidar === lidar
@@ -194,6 +232,12 @@ export function useCanonicalViewportFrame({
   }
   return {
     sceneObjects,
+    canonicalBase,
+    savedAppearance:
+      projectQuery.data?.status === 200 &&
+      projectQuery.data.data.id === projectId
+        ? projectQuery.data.data.viewport_appearance
+        : undefined,
     savedTrajectory,
     capture,
     successorCurrent,

@@ -139,6 +139,8 @@ export function foldCommentSceneDiff(
     if (
       op.op === "set_trajectory" ||
       op.op === "set_pipeline_draft" ||
+      op.op === "set_viewport_background" ||
+      op.op === "set_viewport_vignette" ||
       isTimelineProposalOperation(op)
     )
       continue;
@@ -269,7 +271,15 @@ export function foldCommentSceneDiff(
     }
   }
 
-  if (operations.length && operations.every(({ op }) => op === "create_anchor"))
+  if (
+    operations.length &&
+    operations.every(
+      ({ op }) =>
+        op === "create_anchor" ||
+        op === "set_viewport_background" ||
+        op === "set_viewport_vignette",
+    )
+  )
     return before.slice();
   return [...objects.values()].map((object, sort_order) => {
     const previous = canonical.get(object.id);

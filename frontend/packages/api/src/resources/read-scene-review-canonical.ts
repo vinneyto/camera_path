@@ -72,6 +72,7 @@ export async function readSceneReviewCanonical(
     !revision ||
     !Number.isSafeInteger(Number(revision)) ||
     detail.data.id !== projectId ||
+    detail.data.revision !== Number(revision) ||
     thread.data.pin.id !== pinId ||
     scene.data.some((object) => object.project_id !== projectId) ||
     (trajectory !== undefined &&
@@ -102,6 +103,7 @@ export async function readSceneReviewCanonical(
     etag,
     revision: Number(revision),
     objects: scene.data,
+    appearance: detail.data.viewport_appearance,
     pins: pins.data,
     ...(trajectory && { trajectory: trajectory.data }),
     ...(lidar && { lidar: lidar.data }),
@@ -132,7 +134,11 @@ export async function readSceneReviewCanonical(
         retainMountedScene && current?.headers.get("ETag") === etag
           ? current
           : client.setQueryData<typeof scene>(sceneKey, scene)!;
-      return { etag, objects: canonical.data };
+      return {
+        etag,
+        objects: canonical.data,
+        appearance: detail.data.viewport_appearance,
+      };
     },
   };
 }

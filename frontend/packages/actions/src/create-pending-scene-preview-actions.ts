@@ -20,6 +20,7 @@ import {
   type CommentSceneComposition,
 } from "./compose-comment-scene-diffs";
 import { foldCommentSceneDiff } from "./fold-comment-scene-diff";
+import { foldViewportAppearance } from "./fold-viewport-appearance";
 import { samePendingSceneBase } from "./same-pending-scene-base";
 import { sameSceneApplyHandoffBase } from "./same-scene-apply-handoff-base";
 import { PublicPreviewFiles } from "./public-preview-files";
@@ -199,6 +200,7 @@ export function createPendingScenePreviewActions(
         beforePinId: preview.before?.id,
         pinLinks: new Set(discovery.protected_object_ids),
         sceneEtag: base.etag,
+        appearance: base.appearance,
       },
     );
     if (
@@ -215,6 +217,7 @@ export function createPendingScenePreviewActions(
       presentation: {
         objects: base.objects,
         trajectory: preview.presentation.trajectory,
+        appearance: base.appearance,
       },
       trajectoryPinId: preview.trajectoryPinId,
       before: preview.before,
@@ -461,6 +464,7 @@ export function createPendingScenePreviewActions(
             beforePinId: effectiveBefore.id,
             pinLinks: new Set(discovery.protected_object_ids),
             sceneEtag: base.etag,
+            appearance: base.appearance,
           },
         )
       : null;
@@ -486,6 +490,9 @@ export function createPendingScenePreviewActions(
     // Keep an active playback loop on the same input across equivalent reads.
     const presentation: ScenePresentation = {
       objects: counterfactual?.before ?? combined.after,
+      appearance: counterfactual
+        ? counterfactual.beforeAppearance
+        : combined.afterAppearance,
       trajectory:
         previous?.trajectoryPinId === trajectoryPinId &&
         sameTrajectory(previous?.presentation.trajectory, trajectory)
@@ -563,6 +570,10 @@ export function createPendingScenePreviewActions(
         createsAnchors: true as const,
       }),
       // Receipt readback must match the admitted standalone draft, never the overlay.
+      appearance: foldViewportAppearance(
+        draft.base.appearance,
+        proposal.operations,
+      ),
       objects: standalone
         ? withCurrentLeases(standalone, draft.base, draft.assets)
         : foldCommentSceneDiff(
@@ -629,6 +640,7 @@ export function createPendingScenePreviewActions(
       {
         pinLinks: new Set(discovery.protected_object_ids),
         sceneEtag: base.etag,
+        appearance: base.appearance,
       },
     );
     const status = new Map(combined.status);

@@ -10,6 +10,7 @@ import {
 } from "@camera-path/api/client/generated/client";
 import { getLatestObservedProjectRevision } from "@camera-path/api/client/orval-fetch";
 import type { QueryClient } from "@tanstack/react-query";
+import { readViewportProject } from "./read-viewport-project";
 
 // Read live query states: a failed refetch can retain a previous successful
 // response, and an announcement can supersede both before either GET settles.
@@ -70,6 +71,8 @@ export function readCanonicalViewportFrame(
   const sceneRevision = readRevision(objects);
   const routeRevision = readRevision(compiled);
   const anchorRevision = readRevision(anchors);
+  const project = readViewportProject(client, projectId);
+  const projectRevision = project?.data.revision ?? -1;
   const lidarRevision = readRevision(lidar);
   const camera =
     routeRevision >= 0 && compiled?.data.revision === routeRevision
@@ -78,12 +81,14 @@ export function readCanonicalViewportFrame(
   const revision = Math.max(
     getLatestObservedProjectRevision(projectId),
     sceneRevision,
+    projectRevision,
     camera ? routeRevision : -1,
     anchorRevision,
     lidarRevision,
   );
   return {
     revision,
+    project: projectRevision === revision ? project : undefined,
     scene:
       sceneRevision >= 0 && sceneRevision === revision ? objects : undefined,
     // An empty 200 is a camera snapshot; missing or failed data is not.

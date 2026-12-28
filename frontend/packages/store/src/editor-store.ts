@@ -3,6 +3,7 @@ import type {
   ProjectedCompiledTrajectory,
   ProjectedPipelineDraft,
   SceneObject,
+  ViewportAppearance,
 } from "@camera-path/types/api";
 import type { Anchor } from "@camera-path/types/project";
 import type {
@@ -30,6 +31,7 @@ export type SceneReviewIntent = Readonly<{
 export type SceneReviewBase = Readonly<{
   objects: SceneObject[];
   etag: string;
+  appearance?: ViewportAppearance;
   anchors?: readonly Anchor[];
 }>;
 export type ProposedSceneAnchor = Readonly<{
@@ -40,6 +42,7 @@ export type ProposedSceneAnchor = Readonly<{
 export type ScenePresentation = Readonly<{
   objects: readonly SceneObject[];
   trajectory?: ProjectedCompiledTrajectory;
+  appearance?: ViewportAppearance;
   recreatedIds?: ReadonlySet<string>;
   draftPlacements?: ReadonlyMap<string, string>;
   draftAnchors?: readonly ProposedSceneAnchor[];
