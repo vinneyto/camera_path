@@ -371,7 +371,7 @@ export function DesktopCommentThread({
                 onFile={files.open}
                 project={projectLink}
                 onProject={(next) => {
-                  draft.change();
+                  draft.change("projectLink");
                   setSendError(undefined);
                   setProjectLink(next);
                 }}
@@ -442,7 +442,7 @@ export function DesktopCommentThread({
                     name={projectLink.name}
                     locked={attachmentsLocked}
                     onRemove={() => {
-                      draft.change();
+                      draft.change("projectLink");
                       attachmentTrigger.current?.focus({ preventScroll: true });
                       setSendError(undefined);
                       setProjectLink(undefined);

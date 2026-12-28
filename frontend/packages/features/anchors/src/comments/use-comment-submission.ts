@@ -56,6 +56,7 @@ export type SavedGroupContent = {
     "annotation" | "file_attachments" | "linked_project_id"
   >;
   textVersion?: symbol;
+  projectLinkVersion?: symbol;
 };
 type RecoveryCopy = {
   id: string;
@@ -77,6 +78,7 @@ export type CommentAttempt<T extends Target = Target> = CommentDraft<T> & {
     isCurrent: () => boolean;
   };
   groupTextVersion?: symbol;
+  groupProjectLinkVersion?: symbol;
   savedGroupPinId?: string;
   receiptCheck?: "checking" | "absent" | "stale" | "unavailable";
   retired?: boolean;
@@ -132,6 +134,7 @@ export function useCommentSubmission<T extends Target>(
     selection: T;
     isCurrent: (version: symbol) => boolean;
     textVersion: () => symbol;
+    projectLinkVersion: () => symbol;
     complete: (
       version: symbol | undefined,
       deleted: boolean,
@@ -316,6 +319,7 @@ export function useCommentSubmission<T extends Target>(
         preserveDraft: active.complete(source.draftVersion, false, {
           body: source.submission.body,
           textVersion: source.groupTextVersion,
+          projectLinkVersion: source.groupProjectLinkVersion,
         }),
         editorGeneration: scope.generation,
       });
@@ -430,6 +434,12 @@ export function useCommentSubmission<T extends Target>(
         ? previous?.groupTextVersion
         : composer.current?.textVersion()
       : undefined;
+    // Replayed or reviewed bytes do not acquire the live draft's newer link.
+    const groupProjectLinkVersion = !groupContact
+      ? undefined
+      : ordinary
+        ? composer.current?.projectLinkVersion()
+        : (replay ? previous : currentReview.current)?.groupProjectLinkVersion;
     const pending = {
       selection,
       submission,
@@ -438,6 +448,7 @@ export function useCommentSubmission<T extends Target>(
       assertDispatch,
       groupContact,
       groupTextVersion,
+      groupProjectLinkVersion,
     };
     function completeDraft(deleted: boolean) {
       const active = composer.current;
@@ -584,6 +595,7 @@ export function useCommentSubmission<T extends Target>(
             selection,
             submission,
             draftVersion,
+            groupProjectLinkVersion,
             pending: false,
             unavailableLink: true,
           });
@@ -595,7 +607,13 @@ export function useCommentSubmission<T extends Target>(
         )
           return "session-unverified";
         if (revisionConflict) {
-          const stale = { selection, submission, draftVersion, pending: false };
+          const stale = {
+            selection,
+            submission,
+            draftVersion,
+            groupProjectLinkVersion,
+            pending: false,
+          };
           if (replay) trackReview(stale);
           else conflict.current = stale;
           return "conflict";
@@ -1015,7 +1033,7 @@ export function useCommentSubmission<T extends Target>(
       complete: NonNullable<typeof composer.current>["complete"],
       editable: Pick<
         NonNullable<typeof composer.current>,
-        "snapshot" | "restore" | "textVersion"
+        "snapshot" | "restore" | "textVersion" | "projectLinkVersion"
       >,
     ) => {
       const mounted = { selection, isCurrent, complete, ...editable };

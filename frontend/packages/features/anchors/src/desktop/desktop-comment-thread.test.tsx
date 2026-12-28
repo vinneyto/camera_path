@@ -2931,11 +2931,12 @@ it.each([false, true])(
 );
 
 it.each([
-  { mobile: false, removeScreenshot: false },
-  { mobile: true, removeScreenshot: true },
-])(
-  "SPEC probe: preserves edits and attachment removals after receipt check (mobile=$mobile, removal=$removeScreenshot)",
-  async ({ mobile, removeScreenshot }) => {
+  { mobile: false, screenshot: "unchanged" },
+  { mobile: true, screenshot: "remove" },
+  { mobile: false, screenshot: "replace" },
+] as const)(
+  "SPEC probe: preserves edits and attachment removals after receipt check (mobile=$mobile, screenshot=$screenshot)",
+  async ({ mobile, screenshot }) => {
     identity.mobile = mobile;
     const test = setup({
       capture: true,
@@ -2984,7 +2985,17 @@ it.each([
         : "Original with files and screenshot";
       if (!mobile)
         fireEvent.change(input(), { target: { value: expectedDraft } });
-      if (removeScreenshot) fireEvent.keyDown(input(), { key: "Escape" });
+      if (screenshot !== "unchanged") {
+        fireEvent.keyDown(input(), { key: "Escape" });
+        expect(screen.queryByLabelText("Annotation canvas")).toBeNull();
+      }
+      if (screenshot === "replace") {
+        vi.mocked(HTMLCanvasElement.prototype.toDataURL).mockReturnValue(
+          "data:image/png;base64,BBBB",
+        );
+        startScreenshot();
+        await screen.findByLabelText("Annotation canvas");
+      }
       const remove = screen.getByRole<HTMLButtonElement>("button", {
         name: "Remove removed.pdf",
       });
@@ -2995,7 +3006,9 @@ it.each([
       await release();
       await screen.findByText("Your unsent draft is now a reply to this pin.");
       expect(input().value).toBe(expectedDraft);
-      expect(screen.queryByLabelText("Annotation canvas")).toBeNull();
+      expect(Boolean(screen.queryByLabelText("Annotation canvas"))).toBe(
+        screenshot === "replace",
+      );
       expect(
         screen.queryByRole("button", { name: "Remove original.pdf" }),
       ).toBeNull();
@@ -3019,9 +3032,125 @@ it.each([
       expect(
         test.writes[1].body.file_attachments?.map(({ filename }) => filename),
       ).toEqual(["late.pdf"]);
-      expect(test.writes[1].body.annotation).toBeUndefined();
+      expect(test.writes[1].body.annotation?.png_base64).toBe(
+        screenshot === "replace" ? "BBBB" : undefined,
+      );
     } finally {
       restoreScreenshot();
+    }
+  },
+);
+
+it.each([
+  { path: "receipt", mobile: false, edit: "untouched" },
+  { path: "receipt", mobile: false, edit: "same project" },
+  { path: "receipt", mobile: true, edit: "same project" },
+  { path: "receipt", mobile: false, edit: "different project" },
+  { path: "receipt", mobile: false, edit: "removed" },
+  { path: "retry", mobile: false, edit: "same project" },
+  { path: "retry", mobile: false, edit: "untouched" },
+  { path: "initial POST", mobile: true, edit: "untouched" },
+] as const)(
+  "settles only the submitted group link ($path, $edit, mobile=$mobile)",
+  async ({ path, mobile, edit }) => {
+    identity.mobile = mobile;
+    const test = setup({ observePins: true });
+    const pendingLink = { name: "Pending project link" };
+    const newerText = "New unsent reply";
+    async function attach(project: (typeof linkedProjects)[number]) {
+      chooseAttachment("Link another project");
+      fireEvent.click(
+        await screen.findByRole("button", { name: project.name }),
+      );
+      expect(
+        within(screen.getByRole("group", pendingLink)).getByText(project.name),
+      ).toBeTruthy();
+    }
+
+    if (!mobile) await screen.findByText("Scene marker pin-a");
+    test.createGroup();
+    type("Original group comment");
+    const original = linkedProjects[1];
+    await attach(original);
+    const replacement =
+      edit === "same project"
+        ? original
+        : edit === "different project"
+          ? linkedProjects[2]
+          : undefined;
+    const release = test.holdReceipt();
+    try {
+      if (path === "receipt") test.fail("network");
+      if (path === "retry") test.fail("unsent");
+      fireEvent.click(send());
+      if (path === "receipt") {
+        fireEvent.click(
+          await screen.findByRole("button", { name: "Check original save" }),
+        );
+        await waitFor(() =>
+          expect(test.receiptReads).toEqual([
+            `${pinsUrl}/thread-receipts/${test.writes[0].body.client_message_id}`,
+          ]),
+        );
+      } else if (path === "retry") {
+        await screen.findByRole("button", { name: "Retry original comment" });
+      } else {
+        await waitFor(() => expect(test.threads.has("new-pin")).toBe(true));
+      }
+
+      type(newerText);
+      if (edit !== "untouched") {
+        const remove = within(
+          screen.getByRole("group", pendingLink),
+        ).getByRole<HTMLButtonElement>("button", {
+          name: "Remove project link",
+        });
+        expect(remove.disabled).toBe(false);
+        fireEvent.click(remove);
+        expect(screen.queryByRole("group", pendingLink)).toBeNull();
+        if (replacement) await attach(replacement);
+      }
+      if (path === "retry") {
+        fireEvent.click(
+          screen.getByRole("button", { name: "Retry original comment" }),
+        );
+        await waitFor(() => expect(test.threads.has("new-pin")).toBe(true));
+        expect(test.wireBodies[1]).toBe(test.wireBodies[0]);
+      }
+      expect(test.writes[0].body.linked_project_id).toBe(original.id);
+      await release();
+      await screen.findByText("Your unsent draft is now a reply to this pin.");
+      expect(field().value).toBe(newerText);
+      expect(test.writes).toHaveLength(path === "retry" ? 2 : 1);
+      if (path !== "receipt") expect(test.receiptReads).toEqual([]);
+      expect(test.threads.get("new-pin")?.messages).toEqual([
+        expect.objectContaining({
+          text: "Original group comment",
+          linked_project: expect.objectContaining({ project_id: original.id }),
+        }),
+      ]);
+      const link = screen.queryByRole("group", pendingLink);
+      if (replacement) {
+        expect(
+          link,
+          "the reattached project belongs to the newer draft",
+        ).not.toBeNull();
+        expect(within(link!).getByText(replacement.name)).toBeTruthy();
+      } else {
+        expect(link).toBeNull();
+      }
+
+      fireEvent.click(send());
+      await waitFor(() =>
+        expect(test.threads.get("new-pin")?.messages).toHaveLength(2),
+      );
+      expect(test.writes.at(-1)).toMatchObject({
+        url: `${pinsUrl}/new-pin/thread`,
+        body: { text: newerText },
+      });
+      expect(test.writes.at(-1)?.body.linked_project_id).toBe(replacement?.id);
+    } finally {
+      await release();
     }
   },
 );
@@ -3419,6 +3548,8 @@ it("QUALITY: a fresh receipt after an unrelated revision confirms the same key w
   await screen.findByText("Scene marker pin-a");
   test.createGroup();
   type("Original group note");
+  chooseAttachment("Link another project");
+  fireEvent.click(await screen.findByRole("button", { name: "Reference one" }));
   test.fail("network");
   fireEvent.click(send());
   const check = () =>
@@ -3432,6 +3563,10 @@ it("QUALITY: a fresh receipt after an unrelated revision confirms the same key w
   try {
     await screen.findByText("Editor reply B");
     type("Unrelated draft stays here");
+    chooseAttachment("Link another project");
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Reference one" }),
+    );
     const catchUp = test.delayThread(pinB.id);
     test.replyFromAnotherEditor(pinA.id, "A different pin changes revision");
     try {
@@ -3445,6 +3580,11 @@ it("QUALITY: a fresh receipt after an unrelated revision confirms the same key w
     fireEvent.click(check());
     await screen.findByText(/the original comment was saved/i);
     expect(field().value).toBe("Unrelated draft stays here");
+    expect(
+      within(
+        screen.getByRole("group", { name: "Pending project link" }),
+      ).getByText("Reference one"),
+    ).toBeTruthy();
     expect(test.writes).toHaveLength(1);
     expect(test.receiptReads).toEqual([
       test.receiptReads[0],
@@ -3453,6 +3593,7 @@ it("QUALITY: a fresh receipt after an unrelated revision confirms the same key w
     fireEvent.click(send());
     await screen.findByText("Unrelated draft stays here");
     expect(test.writes[1].url).toBe(`${pinsUrl}/pin-b/thread`);
+    expect(test.writes[1].body.linked_project_id).toBe(linkedProjects[1].id);
   } finally {
     await pins();
   }

@@ -211,7 +211,7 @@ export function MobileCommentComposer({
             onFile={files.open}
             project={projectLink}
             onProject={(next) => {
-              draft.change();
+              draft.change("projectLink");
               setSendError(undefined);
               setProjectLink(next);
             }}
@@ -275,7 +275,7 @@ export function MobileCommentComposer({
                 name={projectLink.name}
                 locked={attachmentsLocked}
                 onRemove={() => {
-                  draft.change();
+                  draft.change("projectLink");
                   attachmentTrigger.current?.focus({ preventScroll: true });
                   setSendError(undefined);
                   setProjectLink(undefined);

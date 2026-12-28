@@ -31,6 +31,7 @@ export function createGroupDraftRecovery({
   return {
     busy,
     textVersion: draft.textVersion,
+    projectLinkVersion: draft.projectLinkVersion,
     snapshot(): EditedGroupDraft | null | undefined {
       if (busy || !draft.isCurrent(version)) return;
       return hasContent
@@ -44,7 +45,7 @@ export function createGroupDraftRecovery({
     },
     restore(next: EditedGroupDraft) {
       if (busy || hasContent || !draft.isCurrent(version)) return false;
-      draft.change("text");
+      draft.change("text", "projectLink");
       replaceTextAndLink(next.text, next.projectLink);
       files.restore(next.files);
       annotation.restore(next.screenshot);
@@ -58,8 +59,10 @@ export function createGroupDraftRecovery({
       const remainingScreenshot = annotation.forgetSubmitted(
         sent.body.annotation ?? undefined,
       );
+      // Selecting the same project again is a new attachment, not the one sent.
       const remainingLink =
-        projectLink?.project_id === sent.body.linked_project_id
+        projectLink?.project_id === sent.body.linked_project_id &&
+        draft.projectLinkVersion() === sent.projectLinkVersion
           ? undefined
           : projectLink;
       const remainingText =
