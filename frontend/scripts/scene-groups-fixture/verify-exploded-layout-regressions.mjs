@@ -112,7 +112,9 @@ export async function verifyLateExplodedBounds(fixture, releasePart) {
     "re-grab must retain the starting presentation",
   );
   await releaseDrag();
-  await page.evaluate(() => window.groupFixture.setActiveTool("comment"));
+  await page.evaluate(() =>
+    window.groupFixture.setActiveTool("object-transform"),
+  );
   await handle.waitFor({ state: "detached" });
   const neutral = await state();
   assert.deepEqual(pose(neutral), pose(assembled));

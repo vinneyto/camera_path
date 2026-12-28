@@ -19,6 +19,11 @@ export interface SceneSurfaceHit {
   position: SceneSurfacePoint;
   /** Project instance that owns the intersected surface, if attributable. */
   sceneObjectId?: string;
+  /** A saved group contact; position above remains the actual raycast point. */
+  groupCommentPlacement?: {
+    assembledPosition: SceneSurfacePoint;
+    isCurrent: () => boolean;
+  };
   commentPreview?: CommentPreviewHit;
   /** Some splat raycasters return depth only. Resolve a local normal only for tools that need it. */
   resolveSurfaceNormal?: () => SceneSurfacePoint | null;

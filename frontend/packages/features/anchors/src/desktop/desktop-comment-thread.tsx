@@ -34,6 +34,7 @@ import {
   type DesktopCommentPanelProps,
 } from "./desktop-comment-panel";
 import { CommentRecovery } from "../comments/comment-recovery";
+import { createGroupDraftRecovery } from "../comments/create-group-draft-recovery";
 import { CommentSubmissionReview } from "../comments/comment-submission-review";
 import { COMMENT_SEND_ERRORS } from "../comments/comment-file-limits";
 import { useCommentAnnotation } from "../comments/use-comment-annotation";
@@ -107,7 +108,7 @@ export function DesktopCommentThread({
   const attachmentsLocked =
     !!review ||
     disabled ||
-    submission.ownsAttempt(selection) ||
+    submission.locksAttachments(selection) ||
     reviewingThisPin;
   const files = useCommentFileDraft(
     attachmentsLocked,
@@ -120,12 +121,25 @@ export function DesktopCommentThread({
   const hasDraft = Boolean(
     message || projectLink || files.uploads || files.blocked || annotating,
   );
+  const groupDraft = createGroupDraftRecovery({
+    draft,
+    text: message,
+    projectLink,
+    files,
+    annotation,
+    replaceTextAndLink(text, link) {
+      setMessage(text);
+      setProjectLink(link);
+    },
+  });
   useLayoutEffect(() => {
     if (!canEdit) return;
     return submission.registerComposer(
       selection,
       draft.isCurrent,
-      (version) => {
+      (version, _deleted, savedGroup) => {
+        if (savedGroup && !draft.isCurrent(version))
+          return groupDraft.retainEditsAfterSave(savedGroup);
         if (!draft.isCurrent(version))
           return hasDraft || draft.hasUnrenderedEdits();
         draft.change();
@@ -135,6 +149,7 @@ export function DesktopCommentThread({
         setProjectLink(undefined);
         return false;
       },
+      groupDraft,
     );
   });
   const blocksSend =
@@ -181,7 +196,7 @@ export function DesktopCommentThread({
   function changeMessage(value: string) {
     if (disabled) return;
     if (value.trim() !== message.trim()) setSendError(undefined);
-    draft.change();
+    draft.change("text");
     setMessage(value);
   }
 
@@ -268,7 +283,9 @@ export function DesktopCommentThread({
           panelSide={panel.side}
           frame={annotation.frame}
           annotation={annotation}
-          locked={Boolean(attempt) || reviewingThisPin}
+          locked={
+            Boolean(attempt && !attempt.groupContact) || attachmentsLocked
+          }
           onClose={closeAnnotation}
         />
       )}
@@ -354,7 +371,7 @@ export function DesktopCommentThread({
                 onFile={files.open}
                 project={projectLink}
                 onProject={(next) => {
-                  draft.change();
+                  draft.change("projectLink");
                   setSendError(undefined);
                   setProjectLink(next);
                 }}
@@ -364,7 +381,7 @@ export function DesktopCommentThread({
               <CommentScreenshotButton
                 disabled={Boolean(
                   attachmentsLocked ||
-                  attempt ||
+                  (attempt && !attempt.groupContact) ||
                   annotation.frame ||
                   annotation.capturing,
                 )}
@@ -425,7 +442,7 @@ export function DesktopCommentThread({
                     name={projectLink.name}
                     locked={attachmentsLocked}
                     onRemove={() => {
-                      draft.change();
+                      draft.change("projectLink");
                       attachmentTrigger.current?.focus({ preventScroll: true });
                       setSendError(undefined);
                       setProjectLink(undefined);
@@ -450,10 +467,24 @@ export function DesktopCommentThread({
                 )}
                 {(attempt ||
                   deletedPin ||
+                  submission.confirmedGroupSave ||
                   submission.recoveryCopies.length > 0) && (
                   <CommentRecovery
                     submission={submission}
                     onRetry={() => void retryOriginal()}
+                    preparingGroupDraft={
+                      submission.ownsAttempt(selection) && groupDraft.busy
+                    }
+                    onRestoreEditedDraft={
+                      !hasDraft &&
+                      !attempt &&
+                      !replyReview &&
+                      selection.kind === "surface" &&
+                      selection.placementCurrent &&
+                      !selection.browserDraft
+                        ? (id) => submission.restoreEditedDraft(id, selection)
+                        : undefined
+                    }
                   />
                 )}
                 {!attempt && !deletedPin && sendError && (

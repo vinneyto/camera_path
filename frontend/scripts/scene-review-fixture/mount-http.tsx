@@ -71,6 +71,8 @@ import { ThemeProvider } from "@camera-path/ui-kit/theme/theme-provider";
 import { ProjectProviders } from "@host/providers/project-providers";
 import { ProjectScene } from "@host/ui/project-workspace/ui/project-scene";
 import { useElementHeight } from "@host/ui/project-workspace/ui/use-element-height";
+import { useClearSceneSelectionOnEscape } from "@host/ui/project-workspace/ui/use-clear-scene-selection-on-escape";
+import { GroupCommentProbe } from "./group-comment-probe";
 import { AnchorReviewProbe } from "./anchor-review-probe";
 import { LidarSubmissionProbe } from "./lidar-submission-probe";
 
@@ -120,6 +122,7 @@ const reviewFrames: { frameKind?: string }[] = [];
 // Monotonic for this fixture page even if the frame probe effect restarts.
 let acknowledgedAfter = false;
 const placement = params.has("placement");
+const groupComments = params.has("groupComments");
 const shared = params.has("shared");
 const anchorReview = params.has("anchorReview");
 const appearanceLease = params.has("appearanceLease");
@@ -801,6 +804,10 @@ function ReviewScene() {
     </div>
   );
 }
+function GroupCommentScene() {
+  useClearSceneSelectionOnEscape();
+  return <ReviewScene />;
+}
 function Fixture() {
   const [activeProject, setProject] = useState(projectId);
   useLayoutEffect(() => {
@@ -816,7 +823,10 @@ function Fixture() {
                 features={[
                   anchors,
                   playback,
-                  ...(placement || trajectoryReview || anchorReview
+                  ...(placement ||
+                  groupComments ||
+                  trajectoryReview ||
+                  anchorReview
                     ? [grid]
                     : []),
                   ...(trajectoryReview ? [cameraView, trajectory] : []),
@@ -830,6 +840,7 @@ function Fixture() {
                         SceneModels,
                         ...(trajectoryReview ? [] : [CameraViewScene]),
                         FrameProbe,
+                        ...(groupComments ? [GroupCommentProbe] : []),
                         ...(anchorReview ? [AnchorReviewProbe] : []),
                         ...(lidarSuccessor ? [LidarSubmissionProbe] : []),
                       ],
@@ -837,7 +848,7 @@ function Fixture() {
                   },
                 ]}
               >
-                <ReviewScene />
+                {groupComments ? <GroupCommentScene /> : <ReviewScene />}
               </SlotProvider>
             </ProjectProviders>
           </UserSettingsStoreProvider>

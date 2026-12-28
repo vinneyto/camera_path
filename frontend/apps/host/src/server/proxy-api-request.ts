@@ -19,6 +19,11 @@ export async function proxyApiRequest(
   const backendAddress =
     process.env.CAMERA_PATH_BACKEND_URL ?? "http://127.0.0.1:8000";
   const path = request.nextUrl.pathname;
+  const commentReceipt =
+    /^\/api\/v1\/projects\/[^/]+\/comment-pins\/thread-receipts\/[^/]+$/.test(
+      path,
+    );
+  const cacheControl = commentReceipt ? "private, no-store" : "no-store";
   const editorSettings = path === EDITOR_SETTINGS_PATH;
   const writing = !["GET", "HEAD", "OPTIONS"].includes(request.method);
   const origin = request.headers.get("origin");
@@ -42,14 +47,19 @@ export async function proxyApiRequest(
   if (request.method === "OPTIONS") {
     return new NextResponse(null, {
       status: 204,
-      headers: { Allow: "DELETE, GET, HEAD, OPTIONS, PATCH, POST, PUT" },
+      headers: commentReceipt
+        ? { Allow: "GET, OPTIONS", "Cache-Control": cacheControl }
+        : { Allow: "DELETE, GET, HEAD, OPTIONS, PATCH, POST, PUT" },
     });
   }
   // Cookie-authenticated writes, including login/logout, must come from our UI.
   if (writing && !sameOrigin) {
     return NextResponse.json(
       { detail: "Same-origin request required" },
-      { status: 403 },
+      {
+        status: 403,
+        ...(commentReceipt && { headers: { "Cache-Control": cacheControl } }),
+      },
     );
   }
   const backend = new URL(backendAddress);
@@ -68,6 +78,7 @@ export async function proxyApiRequest(
     REVIEWED_COMMENT_SESSION_HEADER,
   );
   const sessionBoundComment =
+    commentReceipt ||
     reviewedComment ||
     (request.method === "POST" &&
       commentThreadPath &&
@@ -79,13 +90,17 @@ export async function proxyApiRequest(
         detail:
           "Could not verify the editor session for this reviewed comment.",
       },
-      { status: 409, headers: { "Cache-Control": "no-store" } },
+      { status: 409, headers: { "Cache-Control": cacheControl } },
     );
   if (sessionBoundComment) {
-    if (request.method !== "POST") {
+    const method = commentReceipt ? "GET" : "POST";
+    if (request.method !== method) {
       return new NextResponse(null, {
         status: 405,
-        headers: { Allow: "POST" },
+        headers: {
+          Allow: method,
+          ...(commentReceipt && { "Cache-Control": cacheControl }),
+        },
       });
     }
     if (
@@ -137,14 +152,17 @@ export async function proxyApiRequest(
   } catch {
     return NextResponse.json(
       { detail: "Backend unavailable" },
-      { status: 502 },
+      {
+        status: 502,
+        ...(commentReceipt && { headers: { "Cache-Control": cacheControl } }),
+      },
     );
   }
-  // The write rechecks authentication itself. Revocation between the checks
+  // Upstream rechecks authentication itself. Revocation between the checks
   // must not clear a replacement cookie or expire the replacement editor UI.
   if (sessionBoundComment && upstream.status === 401)
     return sessionUnverified();
-  const responseHeaders = new Headers({ "Cache-Control": "no-store" });
+  const responseHeaders = new Headers({ "Cache-Control": cacheControl });
   for (const name of [
     "content-type",
     "content-disposition",

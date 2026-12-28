@@ -88,6 +88,7 @@ vi.mock("@camera-path/scene-runtime/viewport/use-mobile-scene", () => ({
 }));
 vi.mock("@camera-path/scene-runtime/viewport/viewport-provider", () => ({
   useViewportServices: () => fixtures.viewport,
+  useGroupPresentationOffsets: () => undefined,
 }));
 vi.mock("@camera-path/scene-runtime/viewport/scene-services-provider", () => ({
   useSceneServices: () => fixtures.services,

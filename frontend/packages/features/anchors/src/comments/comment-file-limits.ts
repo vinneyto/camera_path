@@ -17,6 +17,8 @@ export const COMMENT_REQUEST_TOO_LARGE =
   "This message exceeds the attachment upload limit. Remove a file or the screenshot, or use smaller files.";
 
 export const COMMENT_SEND_ERRORS = {
+  "surface-changed":
+    "The scene changed. Place a new comment on the current surface.",
   conflict: "The project changed. Review the latest data, then send again.",
   rejected: "The comment was not saved. Your draft is still here.",
   "preview-unavailable":

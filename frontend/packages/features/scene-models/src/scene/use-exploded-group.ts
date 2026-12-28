@@ -70,12 +70,9 @@ export function useExplodedGroup(
   const pose = layout && sameScope ? inspection.pose : null;
   const center = layout ? (reference?.center ?? layout.center) : null;
   const distance = pose?.offset.length() ?? 0;
-  return {
-    generation: inspection.generation,
-    center,
-    offset: pose?.offset ?? null,
-    inspecting: Boolean(pose?.dragging || distance),
-    offsets:
+  // The models and pin presentation subscribers consume the same snapshot.
+  const offsets = useMemo(
+    () =>
       layout && center && directCenters && distance
         ? explodedGroupOffsets(
             { directCenters, memberById: layout.memberById },
@@ -83,6 +80,14 @@ export function useExplodedGroup(
             distance,
           )
         : undefined,
+    [layout, center, directCenters, distance],
+  );
+  return {
+    generation: inspection.generation,
+    center,
+    offset: pose?.offset ?? null,
+    inspecting: Boolean(pose?.dragging || distance),
+    offsets,
     setPose: (next: ExplodedGroupPose | null) =>
       setInspection((current) => {
         if (current.generation !== inspection.generation) return current;

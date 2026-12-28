@@ -6,17 +6,23 @@ import { useSubmitCommentThreadMessage } from "@camera-path/actions/mutations/co
 import { SceneWriteRetiredError } from "@camera-path/actions/use-scene-write-mutation";
 import { useSceneWriteGuard } from "@camera-path/actions/use-scene-write-guard";
 import { useOnSceneWriteRetirement } from "@camera-path/actions/use-on-scene-write-retirement";
+import { getCommentThreadCreateReceipt } from "@camera-path/api/client/generated/client";
 import {
   ApiError,
+  getLatestObservedProjectRevision,
   ProjectRevisionUnavailableError,
 } from "@camera-path/api/client/orval-fetch";
-import { REVIEWED_COMMENT_SESSION_UNVERIFIED } from "@camera-path/api/identity/reviewed-comment-session";
+import {
+  REVIEWED_COMMENT_SESSION_HEADER,
+  REVIEWED_COMMENT_SESSION_UNVERIFIED,
+} from "@camera-path/api/identity/reviewed-comment-session";
 import { useEditorSessionCache } from "@camera-path/api/identity/use-editor-session-cache";
 import { useProjectId } from "@camera-path/store";
 import type {
   CommentAnnotationCreate,
   CommentFileUpload,
   CommentPin,
+  CommentProjectLink,
   SessionResponse,
 } from "@camera-path/types/api";
 import {
@@ -30,12 +36,37 @@ import {
   COMMENT_SEND_ERRORS,
   MAX_COMMENT_REQUEST_BYTES,
 } from "./comment-file-limits";
+import type { CommentScreenshotDraft } from "./use-comment-annotation";
+import type { CommentFileDraft } from "./use-comment-file-draft";
 
 type Submission = Parameters<
   ReturnType<typeof useSubmitCommentThreadMessage>["submit"]
 >[0];
 
 type Target = DesktopCommentSelection | MobilePointSelection;
+export type EditedGroupDraft = {
+  text: string;
+  files?: CommentFileDraft;
+  screenshot?: CommentScreenshotDraft;
+  projectLink?: CommentProjectLink;
+};
+type GroupDraftVersions = {
+  textVersion: symbol;
+  projectLinkVersion: symbol;
+};
+export type SavedGroupContent = Partial<GroupDraftVersions> & {
+  body: Pick<
+    Submission["body"],
+    "annotation" | "file_attachments" | "linked_project_id"
+  >;
+};
+type RecoveryCopy = {
+  id: string;
+  text: string;
+  wasSaved?: boolean;
+  attachments?: readonly CommentFileUpload[];
+  editedDraft?: EditedGroupDraft;
+};
 type CommentDraft<T extends Target> = {
   selection: T;
   draftVersion: symbol;
@@ -44,6 +75,13 @@ export type CommentAttempt<T extends Target = Target> = CommentDraft<T> & {
   submission: Submission;
   pending: boolean;
   assertDispatch?: () => void;
+  groupContact?: {
+    ownsSelection: () => boolean;
+    isCurrent: () => boolean;
+  };
+  groupDraftVersions?: GroupDraftVersions;
+  savedGroupPinId?: string;
+  receiptCheck?: "checking" | "absent" | "stale" | "unavailable";
   retired?: boolean;
   unavailableLink?: true;
 };
@@ -55,6 +93,11 @@ export type CommentLinkEdit = {
   text: string;
   projectId?: string;
   assertOpen: () => void;
+};
+
+type GroupReceiptBoundary = {
+  sessionId: string | undefined;
+  revision: number;
 };
 
 export function useCommentSubmission<T extends Target>(
@@ -79,20 +122,28 @@ export function useCommentSubmission<T extends Target>(
   const allowed = useSceneWriteGuard();
   const { frameCapture, commentComposer } = useViewportServices();
   // The overlay outlives the keyed composer. Keep just one unresolved write
-  // there. Retired attempts retain only recovery text, not a replayable draft.
+  // there. Retired attempts keep local content, never a replayable placement.
   const [attempt, setAttempt] = useState<CommentAttempt<T>>();
   const [recovered, setRecovered] = useState<CommentAttempt<T>>();
   const [deletedPin, setDeletedPin] = useState(false);
-  const [recoveryCopies, setRecoveryCopies] = useState<
-    { id: string; text: string }[]
-  >([]);
+  const [confirmedGroupSave, setConfirmedGroupSave] = useState(false);
+  const [recoveryCopies, setRecoveryCopies] = useState<RecoveryCopy[]>([]);
   const current = useRef<CommentAttempt<T> | undefined>(undefined);
   const currentReview = useRef<CommentAttempt<T> | undefined>(undefined);
   const conflict = useRef<CommentAttempt<T> | undefined>(undefined);
   const composer = useRef<{
     selection: T;
     isCurrent: (version: symbol) => boolean;
-    complete: (version: symbol | undefined, deleted: boolean) => boolean;
+    textVersion: () => symbol;
+    projectLinkVersion: () => symbol;
+    complete: (
+      version: symbol | undefined,
+      deleted: boolean,
+      savedGroup?: SavedGroupContent,
+    ) => boolean;
+    // undefined means an attachment is still being prepared; null is empty.
+    snapshot: () => EditedGroupDraft | null | undefined;
+    restore: (draft: EditedGroupDraft) => boolean;
   }>(undefined);
   const selectionLifetime = useRef<{ selection: Target | null }>(undefined);
   useLayoutEffect(
@@ -101,6 +152,18 @@ export function useCommentSubmission<T extends Target>(
         // Observe every transition, including close/reopen of the same selection
         // object in a batch that won't unmount the React composer.
         selectionLifetime.current = { selection };
+        const previous = current.current;
+        if (
+          previous?.groupContact &&
+          !previous.pending &&
+          !previous.retired &&
+          !previous.groupContact.ownsSelection() &&
+          previous.receiptCheck !== "checking"
+        ) {
+          const retired = { ...previous, retired: true };
+          current.current = retired;
+          setAttempt(retired);
+        }
       }),
     [layout, observeCommentSelection],
   );
@@ -154,6 +217,7 @@ export function useCommentSubmission<T extends Target>(
     setAttempt(undefined);
     setRecovered(undefined);
     setDeletedPin(false);
+    setConfirmedGroupSave(false);
     setRecoveryCopies([]);
   }
   const activeScope = useRef<{
@@ -189,6 +253,7 @@ export function useCommentSubmission<T extends Target>(
       setAttempt(undefined);
       setRecovered(undefined);
       setDeletedPin(false);
+      setConfirmedGroupSave(false);
       setRecoveryCopies([]);
     });
     return () => {
@@ -212,6 +277,58 @@ export function useCommentSubmission<T extends Target>(
     setAttempt(next);
   }
 
+  function groupReceiptBoundary(): GroupReceiptBoundary {
+    return {
+      sessionId: activeScope.current?.session?.session_id,
+      revision: getLatestObservedProjectRevision(projectId),
+    };
+  }
+
+  function finishGroupSave(
+    source: CommentAttempt<T>,
+    boundary: GroupReceiptBoundary,
+    pin: CommentPin,
+    headers: Headers,
+  ) {
+    const revision = Number(/^"(\d+)"$/.exec(headers.get("ETag") ?? "")?.[1]);
+    if (
+      current.current !== source ||
+      !ownsScope() ||
+      !allowed() ||
+      !boundary.sessionId ||
+      sessionCache.read()?.session_id !== boundary.sessionId ||
+      !source.groupContact ||
+      typeof pin?.id !== "string" ||
+      !pin.id ||
+      (source.savedGroupPinId !== undefined &&
+        source.savedGroupPinId !== pin.id) ||
+      !Number.isSafeInteger(revision) ||
+      revision <
+        Math.max(boundary.revision, getLatestObservedProjectRevision(projectId))
+    )
+      return false;
+
+    // Both POST and GET prove the pin at their own ETag, not at delivery.
+    track(undefined);
+    const active = composer.current;
+    if (
+      source.groupContact.ownsSelection() &&
+      active?.selection === source.selection
+    ) {
+      onCreate(source.selection, pin, {
+        annotated: Boolean(source.submission.body.annotation),
+        preserveDraft: active.complete(source.draftVersion, false, {
+          body: source.submission.body,
+          ...source.groupDraftVersions,
+        }),
+        editorGeneration: scope.generation,
+      });
+    } else {
+      setConfirmedGroupSave(true);
+    }
+    return true;
+  }
+
   function trackReview(next: CommentAttempt<T> | undefined) {
     currentReview.current = next;
     setRecovered(next);
@@ -230,13 +347,14 @@ export function useCommentSubmission<T extends Target>(
   }
 
   async function send(
-    { selection, draftVersion }: CommentDraft<T>,
+    draft: CommentDraft<T> & Pick<CommentAttempt<T>, "groupDraftVersions">,
     submission: Submission,
     replay: boolean,
     reviewedScope?: NonNullable<typeof activeScope.current>,
     assertRepairOpen?: () => void,
   ) {
     if (!allowed() || !ownsScope()) return "blocked";
+    const { selection, draftVersion } = draft;
     const previous = current.current;
     const preview =
       selection.kind === "surface" ? selection.hit.preview : undefined;
@@ -247,16 +365,37 @@ export function useCommentSubmission<T extends Target>(
     }
     const ordinary = !replay && !reviewedScope;
     const initiatingSelection = selectionLifetime.current;
+    const placement =
+      selection.kind === "surface" && selection.placementCurrent;
+    function ownsSelection() {
+      return (
+        initiatingSelection?.selection === selection &&
+        selectionLifetime.current === initiatingSelection
+      );
+    }
+    const groupContact = replay
+      ? previous?.groupContact
+      : placement
+        ? {
+            ownsSelection,
+            isCurrent: () => ownsSelection() && placement(),
+          }
+        : undefined;
     function ownsOrdinaryDraft() {
       const active = composer.current;
       return (
-        initiatingSelection?.selection === selection &&
-        selectionLifetime.current === initiatingSelection &&
+        ownsSelection() &&
         active?.selection === selection &&
         active.isCurrent(draftVersion)
       );
     }
     if (ordinary && !ownsOrdinaryDraft()) return "blocked";
+    if (replay && previous?.receiptCheck === "checking") return "blocked";
+    if (groupContact && (previous?.retired || !groupContact.isCurrent())) {
+      if (replay && previous) track({ ...previous, retired: true });
+      return "surface-changed";
+    }
+    const retiredContact = new Error("Group comment contact retired");
     let assertDispatch = replay ? previous?.assertDispatch : undefined;
     if (selection.kind === "surface" && (selection.browserDraft || preview)) {
       try {
@@ -290,12 +429,26 @@ export function useCommentSubmission<T extends Target>(
       }
     }
     setDeletedPin(false);
+    setConfirmedGroupSave(false);
+    // Only ordinary Send captures live composer versions. Retry and review
+    // submit from a separate snapshot and cannot claim later text or links.
+    const active = composer.current;
+    const groupDraftVersions = !groupContact
+      ? undefined
+      : !ordinary
+        ? draft.groupDraftVersions
+        : active && {
+            textVersion: active.textVersion(),
+            projectLinkVersion: active.projectLinkVersion(),
+          };
     const pending = {
       selection,
       submission,
       draftVersion,
       pending: true,
       assertDispatch,
+      groupContact,
+      groupDraftVersions,
     };
     function completeDraft(deleted: boolean) {
       const active = composer.current;
@@ -311,9 +464,11 @@ export function useCommentSubmission<T extends Target>(
       if (!annotation && !file_attachments?.length && !linked_project_id)
         completeDraft(true);
     }
+    let groupBoundary: GroupReceiptBoundary | undefined;
     track(pending);
     try {
-      const saved = await mutation.submit(submission, () => {
+      function beforeDispatch() {
+        if (groupContact && !groupContact.isCurrent()) throw retiredContact;
         assertDispatch?.();
         assertRepairOpen?.();
         if (
@@ -332,7 +487,33 @@ export function useCommentSubmission<T extends Target>(
           // Keep any prior definite conflict until an explicit Send dispatches.
           conflict.current = undefined;
         }
-      });
+        if (groupContact) groupBoundary = groupReceiptBoundary();
+      }
+      if (groupContact) {
+        const { data, headers, pinMissing } = await mutation.submitWithReceipt(
+          submission,
+          beforeDispatch,
+        );
+        if (current.current !== pending || !ownsScope()) return "blocked";
+        if (
+          !pinMissing &&
+          groupBoundary &&
+          finishGroupSave(pending, groupBoundary, data.pin, headers)
+        )
+          return "saved";
+
+        // The POST was accepted. Its snapshot no longer proves the pin active,
+        // so retain both drafts and allow only a read of the original key.
+        track({
+          ...pending,
+          pending: false,
+          retired: true,
+          savedGroupPinId: data.pin.id,
+          receiptCheck: "stale",
+        });
+        return "unconfirmed";
+      }
+      const saved = await mutation.submit(submission, beforeDispatch);
       if (current.current !== pending || !ownsScope()) return "blocked";
       track(undefined);
       if (!saved) {
@@ -353,6 +534,7 @@ export function useCommentSubmission<T extends Target>(
       if (current.current !== pending || !ownsScope()) return "blocked";
       if (error instanceof CommentDispatchBlockedError) {
         track(replay && previous ? { ...previous, retired: true } : previous);
+        if (error.cause === retiredContact) return "surface-changed";
         if (preview && !isCommentPreviewHitCurrent(preview))
           return "preview-unavailable";
         throw error;
@@ -413,6 +595,7 @@ export function useCommentSubmission<T extends Target>(
             selection,
             submission,
             draftVersion,
+            groupDraftVersions,
             pending: false,
             unavailableLink: true,
           });
@@ -424,7 +607,13 @@ export function useCommentSubmission<T extends Target>(
         )
           return "session-unverified";
         if (revisionConflict) {
-          const stale = { selection, submission, draftVersion, pending: false };
+          const stale = {
+            selection,
+            submission,
+            draftVersion,
+            groupDraftVersions,
+            pending: false,
+          };
           if (replay) trackReview(stale);
           else conflict.current = stale;
           return "conflict";
@@ -446,7 +635,12 @@ export function useCommentSubmission<T extends Target>(
   function unresolved(previous: CommentAttempt<T>) {
     try {
       previous.assertDispatch?.();
-      return { ...previous, pending: false };
+      return {
+        ...previous,
+        pending: false,
+        ...(previous.groupContact &&
+          !previous.groupContact.isCurrent() && { retired: true }),
+      };
     } catch {
       return { ...previous, pending: false, retired: true };
     }
@@ -469,11 +663,13 @@ export function useCommentSubmission<T extends Target>(
       !text ||
       text.length > MAX_COMMENT_TEXT_LENGTH ||
       previous?.pending ||
+      previous?.receiptCheck === "checking" ||
       currentReview.current
     )
       return "blocked";
     if (previous) {
       if (
+        previous.groupContact ||
         !matches(previous, selection, text) ||
         previous.submission.body.linked_project_id !== linkedProjectId ||
         previous.submission.body.file_attachments !== files
@@ -549,7 +745,8 @@ export function useCommentSubmission<T extends Target>(
       owner !== null &&
       previous &&
       previous === attempt &&
-      !previous.pending
+      !previous.pending &&
+      previous.receiptCheck !== "checking"
     ) {
       try {
         return await send(previous, previous.submission, true);
@@ -559,20 +756,138 @@ export function useCommentSubmission<T extends Target>(
     }
   }
 
+  async function checkGroupReceipt() {
+    const previous = current.current;
+    if (
+      !allowed() ||
+      !ownsScope() ||
+      !previous?.groupContact ||
+      previous !== attempt ||
+      previous.pending ||
+      previous.receiptCheck === "checking"
+    )
+      return;
+    const boundary = groupReceiptBoundary();
+    const { sessionId } = boundary;
+    if (!sessionId) {
+      track({ ...previous, receiptCheck: "unavailable" });
+      return;
+    }
+    const checking = { ...previous, receiptCheck: "checking" as const };
+    track(checking);
+    let found: { data: CommentPin; headers: Headers } | undefined;
+    let receiptCheck: "absent" | "unavailable" = "unavailable";
+    try {
+      const read = await getCommentThreadCreateReceipt(
+        projectId,
+        previous.submission.body.client_message_id,
+        {
+          headers: { [REVIEWED_COMMENT_SESSION_HEADER]: sessionId },
+          signal: AbortSignal.timeout(10_000),
+        },
+      );
+      if (read.status === 200) found = read;
+    } catch (error) {
+      if (
+        error instanceof ApiError &&
+        error.status === 404 &&
+        error.payload?.detail === "Comment receipt not found"
+      )
+        receiptCheck = "absent";
+    }
+    if (current.current !== checking || !ownsScope()) return;
+    if (!allowed() || sessionCache.read()?.session_id !== sessionId) {
+      track(unresolved(previous));
+      return;
+    }
+    if (found && finishGroupSave(checking, boundary, found.data, found.headers))
+      return;
+    // A redacted 404 has no ETag, so don't report it as current across a change.
+    const stale =
+      found ||
+      (receiptCheck === "absent" &&
+        boundary.revision !== getLatestObservedProjectRevision(projectId));
+    track({
+      ...unresolved(previous),
+      receiptCheck: stale ? "stale" : receiptCheck,
+    });
+  }
+
   function retireAttempt() {
     if (
       !ownsScope() ||
       !allowed() ||
-      !attempt?.assertDispatch ||
+      !(attempt?.assertDispatch || attempt?.groupContact) ||
       attempt.pending ||
       current.current !== attempt
     )
       return;
-    const { client_message_id: id, text } = attempt.submission.body;
+    const {
+      client_message_id: id,
+      text,
+      file_attachments,
+      annotation,
+    } = attempt.submission.body;
+    const active = composer.current;
+    const ownsGroupComposer = Boolean(attempt.groupContact?.ownsSelection());
+    let editedDraft: EditedGroupDraft | null = null;
+    if (
+      ownsGroupComposer &&
+      active?.selection === attempt.selection &&
+      !active.isCurrent(attempt.draftVersion)
+    ) {
+      const latest = active.snapshot();
+      if (latest === undefined) return;
+      editedDraft = latest;
+    }
     retiredDrafts.current.add(attempt.selection);
-    setRecoveryCopies((copies) => [...copies, { id, text }]);
+    setRecoveryCopies((copies) => [
+      ...copies,
+      {
+        id,
+        text,
+        wasSaved: attempt.savedGroupPinId !== undefined,
+        ...(attempt.groupContact && {
+          attachments: [
+            ...(file_attachments ?? []),
+            ...(annotation
+              ? [
+                  {
+                    filename: "comment-screenshot.png",
+                    content_base64: annotation.png_base64,
+                  },
+                ]
+              : []),
+          ],
+        }),
+      },
+      ...(editedDraft
+        ? [{ id: `${id}:edits`, text: editedDraft.text, editedDraft }]
+        : []),
+    ]);
     track(undefined);
-    onRetire(attempt.selection);
+    if (!attempt.groupContact || ownsGroupComposer) onRetire(attempt.selection);
+  }
+
+  function restoreEditedDraft(id: string, selection: T) {
+    const active = composer.current;
+    const draft = recoveryCopies.find((copy) => copy.id === id)?.editedDraft;
+    if (
+      !draft ||
+      !ownsScope() ||
+      !allowed() ||
+      current.current ||
+      currentReview.current ||
+      selection.kind !== "surface" ||
+      selection.browserDraft ||
+      !selection.placementCurrent?.() ||
+      retiredDrafts.current.has(selection) ||
+      selectionLifetime.current?.selection !== selection ||
+      active?.selection !== selection ||
+      !active.restore(draft)
+    )
+      return;
+    setRecoveryCopies((copies) => copies.filter((copy) => copy.id !== id));
   }
 
   function reopenReview(reopen: (selection: T) => void) {
@@ -686,7 +1001,10 @@ export function useCommentSubmission<T extends Target>(
     attempt,
     review,
     deletedPin,
+    confirmedGroupSave,
+    dismissConfirmedGroupSave: () => setConfirmedGroupSave(false),
     recoveryCopies,
+    restoreEditedDraft,
     retireAttempt,
     dismissRecoveryCopy: (id: string) => {
       if (ownsScope() && recoveryCopies.some((copy) => copy.id === id))
@@ -708,12 +1026,17 @@ export function useCommentSubmission<T extends Target>(
     sendReviewedComment,
     submit,
     retry,
+    checkGroupReceipt,
     registerComposer: (
       selection: T,
       isCurrent: NonNullable<typeof composer.current>["isCurrent"],
       complete: NonNullable<typeof composer.current>["complete"],
+      editable: Pick<
+        NonNullable<typeof composer.current>,
+        "snapshot" | "restore" | "textVersion" | "projectLinkVersion"
+      >,
     ) => {
-      const mounted = { selection, isCurrent, complete };
+      const mounted = { selection, isCurrent, complete, ...editable };
       composer.current = mounted;
       return () => {
         if (composer.current === mounted) composer.current = undefined;
@@ -723,6 +1046,11 @@ export function useCommentSubmission<T extends Target>(
       attempt?.pending === true && targets(attempt, selection),
     ownsAttempt: (selection: T) =>
       attempt !== undefined && targets(attempt, selection),
+    // The pending request owns immutable bytes, not subsequent group edits.
+    locksAttachments: (selection: T) =>
+      attempt !== undefined &&
+      targets(attempt, selection) &&
+      (!attempt.groupContact || attempt.pending),
     blocks: (
       selection: T,
       text: string,
@@ -731,7 +1059,9 @@ export function useCommentSubmission<T extends Target>(
     ) =>
       review !== undefined ||
       (attempt !== undefined &&
-        (attempt.retired === true ||
+        (attempt.groupContact !== undefined ||
+          attempt.retired === true ||
+          attempt.receiptCheck === "checking" ||
           !matches(attempt, selection, text) ||
           attempt.submission.body.linked_project_id !== linkedProjectId ||
           attempt.submission.body.file_attachments !== files)),
