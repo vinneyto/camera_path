@@ -18,6 +18,7 @@ import { ViewportVignetteLayer } from "./viewport-vignette-layer";
 import type { ScenePresentation } from "@camera-path/store/editor-store";
 import type {
   CommentFrameScope,
+  ReadOrdinaryCommentScope,
   ScenePixelRequest,
 } from "./viewport-frame-capture";
 
@@ -33,9 +34,13 @@ export function SceneFrameCapture({
   vignette,
   trajectory = null,
   readOnlyReview = false,
+  captureOnly = false,
   pixelsReadyFor,
   canCopyPixels,
   readCommentScope,
+  readOrdinaryCommentScope,
+  canRetainOrdinaryPhoto,
+  observeOrdinaryPhotoSurface,
   canSubmitSuccessor,
   onReviewFrame,
   readyHandoff,
@@ -47,12 +52,16 @@ export function SceneFrameCapture({
   vignette?: ViewportVignette;
   trajectory?: NonNullable<ScenePresentation["trajectory"]> | null;
   readOnlyReview?: boolean;
+  captureOnly?: boolean;
   pixelsReadyFor?: ReadyPixels;
   canCopyPixels?: (
     ready: ReadyPixels,
     trajectory: NonNullable<ScenePresentation["trajectory"]> | null,
   ) => boolean;
   readCommentScope?: (selection?: object) => CommentFrameScope | undefined;
+  readOrdinaryCommentScope?: ReadOrdinaryCommentScope;
+  canRetainOrdinaryPhoto?: () => boolean;
+  observeOrdinaryPhotoSurface?: (listener: () => void) => () => void;
   /** Present only while this committed successor still owns the handoff. */
   canSubmitSuccessor?: () => boolean;
   onReviewFrame?: (
@@ -72,7 +81,9 @@ export function SceneFrameCapture({
   const webGpuRenderer = pipeline?.renderer;
   const readyRequest = pixelsReadyFor?.request;
   const readyPresentation = pixelsReadyFor?.presentation;
+  const captureOrdinary = readOrdinaryCommentScope !== undefined;
   const rendererUsable = useRef<() => boolean>(undefined);
+  const releaseOrdinaryPhoto = useRef<() => void>(undefined);
   const frame = useRef<{
     after?: ScenePresentation;
     backgroundOverride?: string;
@@ -80,6 +91,7 @@ export function SceneFrameCapture({
     vignette?: ViewportVignette;
     trajectory: typeof trajectory;
     readOnlyReview: boolean;
+    captureOnly: boolean;
     pixelsReadyFor?: ReadyPixels;
     readyHandoff?: ScenePresentation;
   }>(undefined);
@@ -96,6 +108,12 @@ export function SceneFrameCapture({
   );
   const readComment = useEffectEvent((selection?: object) =>
     readCommentScope?.(selection),
+  );
+  const readOrdinaryComment = useEffectEvent((selection?: object) =>
+    readOrdinaryCommentScope?.(selection),
+  );
+  const canRetainPhoto = useEffectEvent(
+    () => canRetainOrdinaryPhoto?.() === true,
   );
   const reportHandoffFrame = useEffectEvent(
     (stamp: ScenePresentation, displayed: boolean) =>
@@ -128,6 +146,7 @@ export function SceneFrameCapture({
         vignette,
         trajectory,
         readOnlyReview,
+        captureOnly,
         pixelsReadyFor,
         readyHandoff,
       };
@@ -148,6 +167,32 @@ export function SceneFrameCapture({
   useLayoutEffect(() => {
     const canvas = gl.domElement;
     const vignetteLayer = new ViewportVignetteLayer(canvas);
+    // The WebGPU swap texture expires at presentation. Retain its actual
+    // composited pixels before expiry, reusing one bounded backing canvas.
+    // The native editor WebGL context retains its buffer until the next draw.
+    const needsRetainedPixels =
+      captureOrdinary &&
+      (webGpuRenderer ||
+        !gl.getContext().getContextAttributes()?.preserveDrawingBuffer);
+    let retained: HTMLCanvasElement | undefined;
+    let displayedView: CommentSceneView | undefined;
+    function releasePhoto() {
+      if (frameCapture.ownsRenderer(disconnect)) frameCapture.recordDisplayed();
+      displayedView = undefined;
+      if (!retained) return;
+      retained.width = retained.height = 0;
+      retained = undefined;
+    }
+    function matchesSize(view: CommentSceneView) {
+      const { width, height } = canvas.getBoundingClientRect();
+      return (
+        canvas.isConnected &&
+        canvas.width === view.raster_width &&
+        canvas.height === view.raster_height &&
+        width === view.css_width &&
+        height === view.css_height
+      );
+    }
     const previousBackground = canvas.style.backgroundColor;
     let presentedBackground: string | undefined;
     const lossError = "The scene graphics context was lost.";
@@ -159,7 +204,22 @@ export function SceneFrameCapture({
           return lossError;
       },
       (selection) => readComment(selection),
+      captureOrdinary
+        ? (selection) => readOrdinaryComment(selection)
+        : undefined,
     );
+    releaseOrdinaryPhoto.current = releasePhoto;
+    const stopWatchingSurface = observeOrdinaryPhotoSurface?.(() => {
+      if (!canRetainPhoto()) releasePhoto();
+    });
+    const stopWatchingSession =
+      frameCapture.observeRendererSession(releasePhoto);
+    const resize = captureOrdinary
+      ? new ResizeObserver(() => {
+          if (displayedView && !matchesSize(displayedView)) releasePhoto();
+        })
+      : undefined;
+    resize?.observe(canvas);
     const rendererCurrent = () => {
       if (!frameCapture.ownsRenderer(disconnect) || get().gl !== gl)
         return false;
@@ -203,6 +263,46 @@ export function SceneFrameCapture({
       // The default preview uses the live camera. Pose/frame observers do
       // not need canonical pixels, while a historical review is isolated.
       if (!presented.readOnlyReview) frameCapture.recordView(view);
+      if (captureOrdinary) {
+        if (
+          view &&
+          !presented.readOnlyReview &&
+          !presented.captureOnly &&
+          canRetainPhoto()
+        ) {
+          const shown = view;
+          const backdrop = canvas.style.backgroundColor || fallbackBackground;
+          try {
+            if (needsRetainedPixels)
+              retained ??= canvas.ownerDocument.createElement("canvas");
+            if (retained)
+              copySceneFrame(
+                canvas,
+                shown,
+                {},
+                { destination: retained, markerSource: false },
+              );
+            displayedView = shown;
+            frameCapture.recordDisplayed(() => {
+              if (!canRetainPhoto() || !matchesSize(shown)) {
+                releasePhoto();
+                throw new Error(
+                  "The scene viewport changed. Try Screenshot again.",
+                );
+              }
+              return copySceneFrame(
+                retained ?? canvas,
+                shown,
+                { backdrop, mask },
+                { markerSource: canvas },
+              );
+            });
+          } catch {
+            // A failed copy cannot publish the last frame under the new pose.
+            releasePhoto();
+          }
+        } else releasePhoto();
+      }
       if (view && presented.after)
         reportReviewFrame(
           presented.after,
@@ -245,6 +345,11 @@ export function SceneFrameCapture({
       if (presentedBackground !== undefined)
         canvas.style.backgroundColor = previousBackground;
       rendererUsable.current = undefined;
+      releaseOrdinaryPhoto.current = undefined;
+      resize?.disconnect();
+      stopWatchingSurface?.();
+      stopWatchingSession();
+      releasePhoto();
       stopObserving?.();
       canvas.removeEventListener("webglcontextlost", loseContext);
       canvas.removeEventListener("webglcontextrestored", restoreContext);
@@ -253,12 +358,18 @@ export function SceneFrameCapture({
       disconnect();
     };
   }, [
+    captureOrdinary,
     frameCapture,
     get,
     gl,
+    observeOrdinaryPhotoSurface,
     registerAfterRender,
     registerFrameGuard,
     webGpuRenderer,
   ]);
+  // Auth and input-layout changes need not coincide with a draw or a store event.
+  useLayoutEffect(() => {
+    if (!canRetainPhoto()) releaseOrdinaryPhoto.current?.();
+  });
   return null;
 }

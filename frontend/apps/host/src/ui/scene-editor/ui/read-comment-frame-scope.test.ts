@@ -7,6 +7,8 @@ import { ViewportFrameCapture } from "@camera-path/scene-runtime/viewport/viewpo
 import { createEditorStore } from "@camera-path/store/editor-store";
 import { afterEach, expect, it, vi } from "vitest";
 import { readCommentFrameScope } from "./read-comment-frame-scope";
+import { hasOrdinaryCommentSurface } from "./has-ordinary-comment-surface";
+import { readOrdinaryCommentScope } from "./read-ordinary-comment-scope";
 
 const project = "comment-pixels";
 afterEach(() => forgetProjectRevision(project));
@@ -92,4 +94,46 @@ it("leaves explicitly canonical requests independent of the current comment pres
   expect(capture.readPixelRequest()).toBe(request);
   controller.abort();
   await cancelled;
+});
+
+it("does not switch capture modes or queue a newer side when freezing mobile comparison emits a synchronous control event", async () => {
+  const { store, selection, preview, capture, read } = mount();
+  const invalidate = vi.fn();
+  capture.connect(invalidate, undefined, read, (owner) =>
+    readOrdinaryCommentScope(store, owner),
+  );
+  const stop = vi.fn(() => {
+    store.setState({
+      pendingScenePreview: {
+        ...preview,
+        before: selection,
+        presentation: { objects: [] },
+      },
+    });
+  });
+  await expect(
+    capture.request(new AbortController().signal, selection, stop),
+  ).rejects.toThrow(/comparison changed/i);
+  expect(stop).toHaveBeenCalledOnce();
+  expect(invalidate).not.toHaveBeenCalled();
+  expect(capture.readPixelRequest()).toBeUndefined();
+});
+
+it("arms the editable surface before a composer mounts, but not during mobile playback or another tool", () => {
+  const store = createEditorStore();
+  const start = store.getState();
+  expect(start.mobilePointSelection).toBeNull();
+  expect(hasOrdinaryCommentSurface(start, true)).toBe(true);
+  expect(
+    hasOrdinaryCommentSurface(
+      { ...start, playback: { ...start.playback, playing: true } },
+      true,
+    ),
+  ).toBe(false);
+  const placing = {
+    ...start,
+    tool: { ...start.tool, activeTool: "comment" as const },
+  };
+  expect(hasOrdinaryCommentSurface(placing, true)).toBe(false);
+  expect(hasOrdinaryCommentSurface(placing, false)).toBe(true);
 });
