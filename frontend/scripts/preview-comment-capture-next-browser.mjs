@@ -54,6 +54,7 @@ function holdDiscovery(revision, { announce = false } = {}) {
     release,
     changed: Promise.withResolvers(),
     outstanding: new Map(),
+    canceled: [],
     announce,
     released: false,
   };
@@ -175,7 +176,10 @@ try {
     if (!discoveryIds.has(request)) return;
     failedRequests.add(request);
     for (const gate of gates) {
-      if (gate.outstanding.delete(request)) notifyHold(gate);
+      if (gate.outstanding.delete(request)) {
+        gate.canceled.push(discoveryIds.get(request));
+        notifyHold(gate);
+      }
     }
   });
   await page.route(`${origin}/api/v1/**`, async (route) => {
@@ -276,6 +280,28 @@ try {
     exact: true,
   });
   const pointerSites = [];
+  const browserTurn = () =>
+    page.evaluate(
+      () =>
+        new Promise((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(resolve)),
+        ),
+    );
+  async function waitForStableHold(gate, afterId) {
+    return reached(
+      (async () => {
+        for (;;) {
+          const held = await waitForHeld(gate, afterId);
+          // Both canonical GETs can finish on the wire before the connector
+          // has observed their paired cache state. Let that UI turn retire
+          // earlier requests; do not retry an actual camera click.
+          await browserTurn();
+          if (activeHoldId(held) === held.proof.requestId) return held;
+        }
+      })(),
+      `No stable real discovery at revision ${gate.revision}`,
+    );
+  }
   async function waitForPixels(after) {
     await page.waitForFunction(
       ({ canvas, after }) => {
@@ -562,11 +588,12 @@ try {
       "No real newer discovery was released to the connector",
     );
     phases.push(stale.announcement);
-    // The canonical responses can supersede an in-flight discovery. Trigger
-    // a separate read after those responses, then pin that exact wire request.
-    const beforeRefresh = lastDiscoveryId;
-    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-    const staleRead = await waitForHeld(stale, beforeRefresh);
+    // Let the connector's canonical-query subscription start its own delayed
+    // refresh. A second artificial focus here could cancel that very request.
+    const staleRead = await waitForStableHold(
+      stale,
+      stale.announcement.requestId,
+    );
     phases.push({
       label: "stale-read-held",
       ...staleRead.proof,
@@ -591,12 +618,7 @@ try {
     assert.ok(released?.ok(), "The exact delayed discovery must finish");
     assert.equal(await released.finished(), null);
     const confirmation = await confirmed;
-    await page.evaluate(
-      () =>
-        new Promise((resolve) =>
-          requestAnimationFrame(() => requestAnimationFrame(resolve)),
-        ),
-    );
+    await browserTurn();
     phases.push({
       label: "stale-read-released",
       revision: revision + 1,
@@ -627,6 +649,7 @@ try {
   const discovery = gates.map((gate) => ({
     revision: gate.revision,
     announcement: gate.announcement,
+    canceled: gate.canceled,
     outstanding: [...gate.outstanding.values()].map(({ proof }) => proof),
   }));
   for (const gate of gates) releaseDiscovery(gate);
