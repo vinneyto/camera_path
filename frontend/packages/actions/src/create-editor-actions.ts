@@ -18,6 +18,7 @@ import type { SceneObject } from "@camera-path/types/api";
 import { appendChatReference } from "./append-chat-reference";
 import { createSceneReviewActions } from "./create-scene-review-actions";
 import { readPreviewTrajectory } from "@camera-path/store/read-preview-trajectory";
+import { hasProjectCameraView } from "@camera-path/trajectory-math";
 import { trajectoryObjectId } from "@camera-path/types/trajectory-object-id";
 /** Stable, ordinary Zustand actions, owned by the same project lifetime as the store. */
 export function createEditorActions(store: EditorStoreApi) {
@@ -422,7 +423,7 @@ export function createEditorActions(store: EditorStoreApi) {
         if (state.sceneReview) return state;
         if (cameraMode === "orbit") return { camera: { cameraMode } };
         const preview = readPreviewTrajectory(state);
-        if (preview && !preview.position_segments.length) return state;
+        if (preview && !hasProjectCameraView(preview)) return state;
         const selection = enteringTrajectorySelection(state);
         return {
           ...selection,

@@ -52,6 +52,27 @@ backend/.venv/bin/pytest -x -s integration/tests/test_project_timeline.py -k bro
 from the repository root. The desktop and touch-emulated cases forward real
 revision-guarded editor writes through the disposable FastAPI fixture. They check
 the mounted seconds slider and native WebGL camera without capturing PNGs.
+They also check target creation, replacement, clearing, and repair of a retained
+missing scene point. WebGL checks authoring and the camera pose, not DOF pixels.
+
+For the mixed-version rehearsal, set `CP_TIMELINE_PREDECESSOR` to a disposable
+source archive of the exact old revision (`810431e816107d1702df2dd554ae5651591bb7e0`
+for #484). Prepare that archive's lockfile-matched frontend dependencies with
+workspace links resolving inside the archive; the harness uses its backend source
+with the current test interpreter, so compare the two backend lockfiles first.
+From the candidate root:
+
+```bash
+CP_TIMELINE_PREDECESSOR=/absolute/predecessor/archive \
+  backend/.venv/bin/pytest -x -s integration/tests/test_timeline_rollout.py \
+  --api-report=/absolute/scratch/timeline-api-report.json
+```
+
+The test seeds predecessor-migrated SQLite, switches actual loopback API processes,
+and mounts both viewport sources through isolated Vite roots. It retains the same
+database across code-only rollback and roll-forward and intentionally exercises reset
+on a disposable project. It does not start Next, touch a deployed instance, or
+normalize any persisted legacy data.
 
 Desktop tests an intervening real scene write and a `409` on the exact stale
 pair. It holds the browser refresh to inspect the rejection and red dot, then

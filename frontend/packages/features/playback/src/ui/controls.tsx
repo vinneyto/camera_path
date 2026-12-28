@@ -1,6 +1,7 @@
 "use client";
 import { useEditorActions } from "@camera-path/actions";
 import { useAuth } from "@camera-path/api/identity/auth-provider";
+import { useProjectTimelineCapability } from "@camera-path/api/project/use-project-timeline-capability";
 import { useDisplayedTrajectory } from "@camera-path/api/resources";
 import { useTrajectorySelection } from "@camera-path/store";
 
@@ -11,6 +12,9 @@ import { ProjectTimelineEditor } from "./project-timeline-editor";
 export function PlaybackControls() {
   const { trajectory, readOnly } = useDisplayedTrajectory();
   const { canEdit } = useAuth();
+  const canAuthor = useProjectTimelineCapability(
+    canEdit && !readOnly && !!trajectory,
+  );
   const expanded = useTrajectorySelection();
   const select = useEditorActions().selectObject;
   const playback = useTrajectoryPlayback(trajectory ?? null);
@@ -30,7 +34,7 @@ export function PlaybackControls() {
         onSeek={playback.seek}
         onToggle={playback.toggle}
       />
-      {canEdit && !readOnly && trajectory && (
+      {canAuthor && trajectory && (
         <ProjectTimelineEditor
           trajectory={trajectory}
           duration={playback.duration}

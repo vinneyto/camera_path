@@ -3,6 +3,7 @@ import type {
   TimelinePresentationProperties,
   TimelinePresentationSample,
 } from "@camera-path/types/timeline-presentation";
+import { PresentationTargetMap } from "./presentation-target-map";
 
 /** Combine samples already evaluated for one time. Unowned properties stay absent. */
 export function composeTimelinePresentation(
@@ -18,7 +19,17 @@ export function composeTimelinePresentation(
         `Duplicate timeline property ${property} on ${target.kind} ${target.id}`,
       );
     }
-    targets.set(target.id, { ...current, [property]: value });
+    targets.set(
+      target.id,
+      Object.freeze({
+        ...current,
+        [property]:
+          property === "worldOffset" ? Object.freeze([...value]) : value,
+      }),
+    );
   }
-  return { placements, groups };
+  return Object.freeze({
+    placements: Object.freeze(new PresentationTargetMap(placements)),
+    groups: Object.freeze(new PresentationTargetMap(groups)),
+  });
 }

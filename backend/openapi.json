@@ -6754,6 +6754,20 @@
         "title": "ProjectMetadata",
         "type": "object"
       },
+      "ProjectTimelineCapability": {
+        "properties": {
+          "version": {
+            "const": 1,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version"
+        ],
+        "title": "ProjectTimelineCapability",
+        "type": "object"
+      },
       "ProjectTimelinePatch": {
         "additionalProperties": false,
         "minProperties": 1,
@@ -12190,6 +12204,28 @@
         "summary": "Confirm the one-time sign-in code",
         "tags": [
           "Auth"
+        ]
+      }
+    },
+    "/api/v1/capabilities/project-timeline": {
+      "get": {
+        "description": "Advertise the seconds timeline create and patch contract for mixed-version clients.",
+        "operationId": "getProjectTimelineCapability",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectTimelineCapability"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Read project timeline authoring support",
+        "tags": [
+          "Projects"
         ]
       }
     },

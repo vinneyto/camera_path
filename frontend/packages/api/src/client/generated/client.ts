@@ -122,6 +122,7 @@ import type {
   ProjectCoverUpdate,
   ProjectCreate,
   ProjectMetadata,
+  ProjectTimelineCapability,
   ProjectTimelinePatch,
   ProjectUpdate,
   PublicCommentThread,
@@ -2236,6 +2237,120 @@ export const useVerifyEditorCode = <TError = HTTPValidationError,
       > => {
       return useMutation(getVerifyEditorCodeMutationOptions(options), queryClient);
     }
+
+export type getProjectTimelineCapabilityResponse200 = {
+  data: ProjectTimelineCapability
+  status: 200
+}
+
+export type getProjectTimelineCapabilityResponseSuccess = (getProjectTimelineCapabilityResponse200) & {
+  headers: Headers;
+};
+;
+
+export type getProjectTimelineCapabilityResponse = (getProjectTimelineCapabilityResponseSuccess)
+
+export const getGetProjectTimelineCapabilityUrl = () => {
+
+
+
+
+  return `/api/v1/capabilities/project-timeline`
+}
+
+/**
+ * Advertise the seconds timeline create and patch contract for mixed-version clients.
+ * @summary Read project timeline authoring support
+ */
+export const getProjectTimelineCapability = async ( options?: Parameters<typeof orvalFetch>[1]): Promise<getProjectTimelineCapabilityResponse> => {
+
+  return orvalFetch<getProjectTimelineCapabilityResponse>(getGetProjectTimelineCapabilityUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetProjectTimelineCapabilityQueryKey = () => {
+    return [
+    `/api/v1/capabilities/project-timeline`
+    ] as const;
+    }
+
+
+export const getGetProjectTimelineCapabilityQueryOptions = <TData = Awaited<ReturnType<typeof getProjectTimelineCapability>>, TError = unknown>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getProjectTimelineCapability>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetProjectTimelineCapabilityQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getProjectTimelineCapability>>> = ({ signal }) => getProjectTimelineCapability({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getProjectTimelineCapability>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetProjectTimelineCapabilityQueryResult = NonNullable<Awaited<ReturnType<typeof getProjectTimelineCapability>>>
+export type GetProjectTimelineCapabilityQueryError = unknown
+
+
+export function useGetProjectTimelineCapability<TData = Awaited<ReturnType<typeof getProjectTimelineCapability>>, TError = unknown>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getProjectTimelineCapability>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getProjectTimelineCapability>>,
+          TError,
+          Awaited<ReturnType<typeof getProjectTimelineCapability>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetProjectTimelineCapability<TData = Awaited<ReturnType<typeof getProjectTimelineCapability>>, TError = unknown>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getProjectTimelineCapability>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getProjectTimelineCapability>>,
+          TError,
+          Awaited<ReturnType<typeof getProjectTimelineCapability>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetProjectTimelineCapability<TData = Awaited<ReturnType<typeof getProjectTimelineCapability>>, TError = unknown>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getProjectTimelineCapability>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Read project timeline authoring support
+ */
+
+export function useGetProjectTimelineCapability<TData = Awaited<ReturnType<typeof getProjectTimelineCapability>>, TError = unknown>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getProjectTimelineCapability>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetProjectTimelineCapabilityQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
 
 export type claimInferenceJobResponse200 = {
   data: Claim | PassJobClaim

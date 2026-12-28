@@ -6,7 +6,8 @@ export async function verifyProjectTimeline({
   token,
   config,
 }) {
-  const { project, backend, layout, anchorIds } = config;
+  const { project, backend, layout, anchorIds, focusIds, deletedFocusId } =
+    config;
   const mobile = layout === "mobile";
   const page = await browser.newPage({
     viewport: mobile
@@ -51,6 +52,7 @@ export async function verifyProjectTimeline({
   const button = (name) => page.getByRole("button", { name, exact: true });
   const press = async (control) => (mobile ? control.tap() : control.click());
   const scrub = page.getByRole("slider", { name: "Playback position" });
+  const settings = page.getByText("Timeline settings", { exact: true });
   const frame = () => page.evaluate(() => window.readReviewFrame());
   const ready = async () => {
     await page.waitForFunction(
@@ -58,12 +60,20 @@ export async function verifyProjectTimeline({
     );
     await scrub.waitFor();
   };
+  const afterDraw = () =>
+    page.evaluate(
+      () =>
+        new Promise((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+        ),
+    );
   const seek = async (seconds) => {
     await scrub.fill(String(seconds));
     await page.waitForFunction(
       (t) => window.readReviewFrame().playback.elapsed === t,
       seconds,
     );
+    await afterDraw();
   };
   const read = async () => {
     const response = await fetch(`${backend}${root}/trajectory/compiled`);
@@ -71,6 +81,48 @@ export async function verifyProjectTimeline({
     return { data: await response.json(), etag: response.headers.get("etag") };
   };
   const url = `${origin}/scripts/scene-review-fixture/http.html?project=${project}&trajectory=1&layout=${layout}`;
+  const position = (camera) => camera.slice(0, 3);
+  const angle = (a, b) =>
+    2 *
+    Math.acos(
+      Math.min(
+        1,
+        Math.abs(a.slice(3).reduce((dot, v, i) => dot + v * b[i + 3], 0)),
+      ),
+    );
+  const playFor = async (until) => {
+    await press(button("Play"));
+    await page.waitForFunction(
+      (seconds) => window.readReviewFrame().playback.elapsed > seconds,
+      until,
+    );
+    await press(button("Pause"));
+    await afterDraw();
+    return frame();
+  };
+  const checkStationary = async (label) => {
+    const writeCount = writes.length;
+    await seek(1);
+    const early = (await frame()).camera;
+    const played = await playFor(1.4);
+    assert.deepEqual(position(played.camera), position(early), label);
+    const yawPerSecond = (50 * Math.PI) / 180 / 6;
+    assert.ok(
+      Math.abs(
+        angle(early, played.camera) -
+          yawPerSecond * (played.playback.elapsed - 1),
+      ) < 1e-6,
+      label,
+    );
+    await seek(4);
+    const later = (await frame()).camera;
+    assert.deepEqual(position(later), position(early), label);
+    assert.ok(Math.abs(angle(later, early) - 3 * yawPerSecond) < 1e-6, label);
+    await seek(1);
+    assert.deepEqual((await frame()).camera, early, label);
+    assert.equal(writes.length, writeCount, label);
+    return { position: position(early), yawDelta: angle(later, early) };
+  };
   let phase = "no route";
   try {
     await page.goto(url, { waitUntil: "commit" });
@@ -79,23 +131,111 @@ export async function verifyProjectTimeline({
       await page.evaluate(() => matchMedia("(any-pointer: coarse)").matches),
       mobile,
     );
-    assert.equal(
-      await button("View from trajectory camera").isDisabled(),
-      true,
-    );
     assert.equal(await scrub.getAttribute("max"), "6");
+    if (config.timelineScenario === "focus") {
+      phase = "focus authoring and repair";
+      await press(settings);
+      const target = page.getByLabel("Focus target", { exact: true });
+      const time = page.getByLabel("Focus time (s)", { exact: true });
+      await target
+        .getByRole("option", { name: "Focus A", exact: true })
+        .waitFor({ state: "attached", timeout: 5000 });
+      assert.equal(
+        await target.locator(`option[value="${deletedFocusId}"]`).count(),
+        0,
+      );
+      const save = async (point, expected, timeValue, bokeh = 7) => {
+        await time.fill(String(timeValue));
+        await page.getByLabel("Bokeh", { exact: true }).fill(String(bokeh));
+        await target.selectOption(point);
+        const reply = page.waitForResponse(
+          (response) =>
+            response.url().endsWith(`${root}/timeline`) &&
+            response.request().method() === "PATCH",
+        );
+        await press(button("Save depth of field key"));
+        assert.equal((await reply).status(), 200);
+        const saved = await read();
+        const key = saved.data.timeline.depth_of_field.keys.find(
+          (key) => key.time_seconds === timeValue,
+        );
+        assert.deepEqual(key.focus, expected);
+        assert.equal(key.bokeh_scale, bokeh);
+        return key;
+      };
+      const point = (scene_point_id) => ({
+        kind: "scene_point",
+        scene_point_id,
+      });
+      await save(focusIds[0], point(focusIds[0]), 5);
+      assert.deepEqual(
+        (await read()).data.timeline.depth_of_field.keys[0].focus,
+        point(deletedFocusId),
+      );
+      await page
+        .getByText("Missing target · center fallback", { exact: true })
+        .waitFor();
+      await press(button("3 s · bokeh 7"));
+      assert.equal(await time.inputValue(), "3");
+      const repaired = await save(focusIds[0], point(focusIds[0]), 3);
+      assert.equal(repaired.id, "shared");
+      assert.deepEqual(repaired.focus_position, [2, 3, 4]);
+      const replaced = await save(focusIds[1], point(focusIds[1]), 5, 8);
+      const cleared = await save("center", { kind: "center_weighted_9" }, 5, 8);
+      assert.equal(replaced.id, cleared.id);
+      assert.equal(writes.length, 4);
+      assert.deepEqual(errors, []);
+      console.log(
+        JSON.stringify({
+          layout,
+          scenario: "focus",
+          writes: writes.length,
+          repaired: repaired.id,
+          cleared: cleared.id,
+        }),
+      );
+      return;
+    }
+
+    const cameraView = button("View from trajectory camera");
+    assert.equal(await cameraView.isDisabled(), true);
     await seek(1);
     const stationary = (await frame()).camera;
-    await press(button("Play"));
-    await page.waitForFunction(
-      () => window.readReviewFrame().playback.elapsed > 1.15,
-    );
-    await press(button("Pause"));
-    const paused = await frame();
+    const paused = await playFor(1.15);
     assert.deepEqual(paused.camera, stationary);
     await seek(0.75);
     assert.deepEqual((await frame()).camera, stationary);
     assert.equal(writes.length, 0);
+
+    phase = "stationary orientation without route";
+    await press(settings);
+    const orientation = page.getByRole("region", {
+      name: "Seconds orientation track",
+    });
+    for (const [time, yaw] of [
+      [0, 0],
+      [6, 50],
+    ]) {
+      await orientation.getByLabel("Orientation time (s)").fill(String(time));
+      await orientation.getByLabel("Yaw (°)").fill(String(yaw));
+      await orientation
+        .getByLabel("Orientation interpolation")
+        .selectOption("linear");
+      await press(button("Save orientation key"));
+      await button(`${time} s · ${yaw}° yaw`).waitFor();
+    }
+    await press(settings);
+    assert.equal(
+      await cameraView.isEnabled(),
+      true,
+      "authored yaw keys must enable rotation without a route",
+    );
+    await press(cameraView);
+    const stationaryNoRoute = await checkStationary("no route");
+    assert.deepEqual(stationaryNoRoute.position, position(stationary));
+    await press(button("Return to orbit camera"));
+    await afterDraw();
+    assert.deepEqual((await frame()).camera, stationary);
 
     phase = "attach route and author progress";
     const before = await read();
@@ -112,7 +252,9 @@ export async function verifyProjectTimeline({
     await page.reload({ waitUntil: "commit" });
     await ready();
     assert.equal(await scrub.getAttribute("max"), "6");
-    const settings = page.getByText("Timeline settings", { exact: true });
+    await press(cameraView);
+    const missingMotion = await checkStationary("route with absent motion");
+    await press(button("Return to orbit camera"));
     await press(settings);
     await page.getByLabel("Duration (s)", { exact: true }).fill("7");
     await press(button("Save duration"));
@@ -124,45 +266,31 @@ export async function verifyProjectTimeline({
     );
     await press(button("Add camera progress"));
     await button("Disable camera progress").waitFor();
-    await page.getByLabel("Time (s)", { exact: true }).fill("2");
-    await page.getByLabel("Progress (0–1)", { exact: true }).fill("0.25");
-    await page
-      .getByLabel("Interpolation", { exact: true })
-      .selectOption("hold");
-    await press(button("Save progress key"));
-    await button("2 s · 0.25").waitFor();
-    await page.getByLabel("Time (s)", { exact: true }).fill("4");
-    await page.getByLabel("Progress (0–1)", { exact: true }).fill("0.75");
-    await page
-      .getByLabel("Interpolation", { exact: true })
-      .selectOption("linear");
-    await press(button("Save progress key"));
-    await button("4 s · 0.75").waitFor();
+    for (const [time, progress, interpolation] of [
+      [2, "0.25", "hold"],
+      [4, "0.75", "linear"],
+    ]) {
+      await page.getByLabel("Time (s)", { exact: true }).fill(String(time));
+      await page.getByLabel("Progress (0–1)", { exact: true }).fill(progress);
+      await page
+        .getByLabel("Interpolation", { exact: true })
+        .selectOption(interpolation);
+      await press(button("Save progress key"));
+      await button(`${time} s · ${progress}`).waitFor();
+    }
+
     phase = "camera pose during seek and play";
     await press(settings);
-    await press(button("View from trajectory camera"));
+    await press(cameraView);
     await seek(3.2);
-    await page.waitForFunction(
-      () => Math.abs(window.readReviewFrame().camera[2] - 3) < 0.05,
-    );
     const direct = (await frame()).camera;
+    assert.ok(Math.abs(direct[2] - 3) < 0.05);
     await seek(5.5);
-    await page.waitForFunction(() => window.readReviewFrame().camera[2] < 0);
+    assert.ok((await frame()).camera[2] < 0);
     await seek(3.2);
-    await page.waitForFunction(
-      (expected) =>
-        window
-          .readReviewFrame()
-          .camera.every((v, i) => Math.abs(v - expected[i]) < 1e-8),
-      direct,
-    );
-    await seek(2.9);
-    await press(button("Play"));
-    await page.waitForFunction(
-      () => window.readReviewFrame().playback.elapsed > 3.1,
-    );
-    await press(button("Pause"));
     assert.deepEqual((await frame()).camera, direct);
+    await seek(2.9);
+    assert.deepEqual(position((await playFor(3.1)).camera), position(direct));
 
     phase = "disable and remove";
     await press(settings);
@@ -175,15 +303,21 @@ export async function verifyProjectTimeline({
       disabled.data.timeline.camera_progress.keys,
       authored.data.timeline.camera_progress.keys,
     );
-    const frozen = await frame();
-    await seek(5);
-    assert.deepEqual((await frame()).camera, frozen.camera);
+    await press(settings);
+    const disabledMotion = await checkStationary("disabled progress");
+    assert.deepEqual(disabledMotion.position, position(direct));
+    await press(settings);
     await press(button("Enable camera progress"));
     await button("Disable camera progress").waitFor();
+    await afterDraw();
+    const beforeRemoval = (await frame()).camera;
     await press(button("Remove camera progress"));
     await button("Add camera progress").waitFor();
+    await press(settings);
     const removed = await read();
     assert.equal(removed.data.timeline.camera_progress, null);
+    const removedMotion = await checkStationary("removed progress");
+    assert.deepEqual(removedMotion.position, position(beforeRemoval));
     assert.deepEqual(
       removed.data.position_segments,
       authored.data.position_segments,
@@ -197,21 +331,29 @@ export async function verifyProjectTimeline({
       before.data.timeline.depth_of_field,
     );
     assert.equal(removed.data.timeline.duration_seconds, 7);
-    assert.equal((await frame()).playback.elapsed, 5);
-    assert.equal(writes.length, 7);
+    phase = "retire orientation contribution without replacing the held frame";
+    await press(settings);
+    await press(button("Restore legacy orientation"));
+    await button("Use seconds orientation").waitFor();
+    await press(settings);
+    await afterDraw();
+    const released = (await frame()).camera;
+    await seek(4.5);
+    assert.deepEqual((await frame()).camera, released);
+    assert.equal((await frame()).cameraMode, "trajectory");
+    assert.equal(writes.length, 10);
     assert.deepEqual(errors, []);
     console.log(
       JSON.stringify({
         layout,
         renderer: "webgl/SwiftShader",
-        noRoute: paused.playback.elapsed,
+        noContributor: paused.playback.elapsed,
         directPose: direct,
-        writes: writes.map(({ method, path, body }) => [
-          method,
-          path,
-          Object.keys(body),
-        ]),
-        duration: removed.data.timeline.duration_seconds,
+        stationaryNoRoute,
+        missingMotion,
+        disabledMotion,
+        removedMotion,
+        writes: writes.length,
       }),
     );
   } catch (error) {

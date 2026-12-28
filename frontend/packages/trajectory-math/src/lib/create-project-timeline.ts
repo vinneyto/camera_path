@@ -44,6 +44,10 @@ export function createProjectTimeline(trajectory: CompiledTrajectory | null) {
   const clock = getProjectClock(trajectory);
   const orientationTrack = trajectory?.timeline?.orientation;
   const dofTrack = trajectory?.timeline?.depth_of_field;
+  const keyedOrientation =
+    orientationTrack &&
+    orientationTrack !== "legacy" &&
+    orientationTrack.keys.length > 0;
   const orientationAt = (frame: ReturnType<typeof clock.frameAt>) => {
     if (!trajectory) return null;
     if (!orientationTrack || orientationTrack === "legacy") {
@@ -90,6 +94,16 @@ export function createProjectTimeline(trajectory: CompiledTrajectory | null) {
   return {
     ...clock,
     poseAt: (seconds: number) => poseAt(clock.frameAt(seconds)),
+    cameraAt(seconds: number) {
+      const frame = clock.frameAt(seconds);
+      const orientation = orientationAt(frame);
+      return {
+        pose: poseAt(frame, orientation),
+        // A legacy/static fallback is meaningful for a route pose, but without
+        // translation only a keyed seconds track owns the camera's rotation.
+        localOrientation: keyedOrientation ? orientation : null,
+      };
+    },
     depthOfFieldAt: (seconds: number) => depthOfFieldAt(clock.frameAt(seconds)),
     at(seconds: number) {
       const frame = clock.frameAt(seconds);

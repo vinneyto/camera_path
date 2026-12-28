@@ -222,6 +222,7 @@ export * from './projectedSceneObject';
 export * from './projectedSceneObjectFormat';
 export * from './projectedTrajectory';
 export * from './projectMetadata';
+export * from './projectTimelineCapability';
 export * from './projectTimelinePatch';
 export * from './projectUpdate';
 export * from './promptInput';

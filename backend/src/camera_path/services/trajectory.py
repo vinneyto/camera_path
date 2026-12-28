@@ -83,10 +83,19 @@ class TrajectoryService(ServiceBase):
                     if any(key.id not in retained for key in before.keys):
                         require_destructive_permission(destructive)
             if "depth_of_field" in patch and updated.depth_of_field != "legacy":
+                previous_focus = (
+                    {key.id: key.focus for key in previous.depth_of_field.keys}
+                    if previous.depth_of_field != "legacy"
+                    else {}
+                )
                 for key in updated.depth_of_field.keys:
                     if (
                         isinstance(key.focus, ScenePointDepthOfFieldFocus)
                         and key.focus.scene_point_id not in project.scene_points
+                        # Old point deletion can leave dangling references. A
+                        # retained key may keep its own, but cannot create or
+                        # transfer one, even if another key still has that target.
+                        and previous_focus.get(key.id) != key.focus
                     ):
                         raise GeometryError("Depth of field must reference a saved scene point")
             record = await session.get(ProjectTimelineRecord, project_id)

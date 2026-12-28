@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { setTimeout as sleep } from "node:timers/promises";
 import { verifyComparison } from "./scene-review-fixture/verify-comparison.mjs";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import tailwind from "@tailwindcss/postcss";
 import { chromium } from "playwright";
 import { createServer } from "vite";
@@ -77,13 +77,20 @@ const holdSubmissionResponse = ["submission", "submission-mixed"].includes(
 );
 // Tile rendering under SwiftShader is substantially slower with a live PLY.
 const compactGaussian = renderer === "webgpu" && Boolean(gaussianId);
-const root = new URL("../", import.meta.url);
+const root =
+  config.trajectoryCase === "timeline-rollout" && config.frontendRoot
+    ? pathToFileURL(`${config.frontendRoot}/`)
+    : new URL("../", import.meta.url);
 const tsconfig = JSON.parse(
   await readFile(new URL("tsconfig.json", root), "utf8"),
 );
 const server = await createServer({
   configFile: false,
   root: fileURLToPath(root),
+  ...(config.frontendRoot && {
+    cacheDir: fileURLToPath(new URL(".timeline-rollout-vite/", root)),
+    optimizeDeps: { entries: ["scripts/scene-review-fixture/http.html"] },
+  }),
   plugins: holdSubmissionResponse
     ? [
         {
@@ -121,7 +128,7 @@ const server = await createServer({
       {
         find: /^next\/link$/,
         replacement: fileURLToPath(
-          new URL("./scene-review-fixture/fixture-link.tsx", import.meta.url),
+          new URL("scripts/scene-review-fixture/fixture-link.tsx", root),
         ),
       },
       ...Object.entries(tsconfig.compilerOptions.paths)
@@ -254,6 +261,11 @@ async function run() {
     return verifyStructuralReview({ browser, origin, renderer, token, config });
   }
   if (trajectory) {
+    if (config.trajectoryCase === "timeline-rollout") {
+      const { verifyTimelineRollout } =
+        await import("./scene-review-fixture/verify-timeline-rollout.mjs");
+      return verifyTimelineRollout({ browser, origin, token, config });
+    }
     if (config.trajectoryCase === "project-seconds") {
       const { verifyProjectTimeline } =
         await import("./scene-review-fixture/verify-project-timeline.mjs");

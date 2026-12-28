@@ -11,13 +11,14 @@ export type TimelineGroupTarget = Readonly<{ kind: "group"; id: string }>;
 export interface TimelinePresentationProperties {
   visible: boolean;
   opacityFactor: number;
+  /** World-space displacement in metres, independent of radial spread. */
   worldOffset: readonly [number, number, number];
-  /** Dimensionless offset from assembled state: 0 is neutral. */
-  radialSpread: number;
+  /** World metres of radial displacement from assembled state, not the manual Explode multiplier. */
+  radialSpreadMetres: number;
 }
 
 type Property = keyof TimelinePresentationProperties;
-type Target<P extends Property> = P extends "radialSpread"
+type Target<P extends Property> = P extends "radialSpreadMetres"
   ? TimelineGroupTarget
   : TimelinePlacementTarget | TimelineGroupTarget;
 
@@ -53,10 +54,24 @@ export type TimelinePresentationSample = {
 export interface TimelinePresentationFrame {
   readonly placements: ReadonlyMap<
     string,
-    Readonly<Partial<Omit<TimelinePresentationProperties, "radialSpread">>>
+    Readonly<
+      Partial<Omit<TimelinePresentationProperties, "radialSpreadMetres">>
+    >
   >;
   readonly groups: ReadonlyMap<
     string,
     Readonly<Partial<TimelinePresentationProperties>>
   >;
+}
+
+/** An immutable snapshot of the exact displayed side. Two sides can share a revision but not a source identity. */
+export interface TimelinePresentationSource {
+  readonly revision: number;
+  readonly tracks: readonly TimelinePresentationTrack[];
+}
+
+/** The same transient snapshot submitted by rendering and read by picking. */
+export interface TimelinePresentedFrame extends TimelinePresentationFrame {
+  readonly revision: number;
+  readonly elapsedSeconds: number;
 }

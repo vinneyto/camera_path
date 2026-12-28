@@ -44,6 +44,7 @@ from camera_path.models import (
     ProjectCoverUpdate,
     ProjectCreate,
     ProjectMetadata,
+    ProjectTimelineCapability,
     ProjectTimelinePatch,
     ProjectUpdateBody,
     ScenePoint,
@@ -88,6 +89,20 @@ from camera_path.services.anchors import AnchorAssetReplacement, AnchorReplaceme
 from camera_path.services.project_covers import get_cover, set_cover
 
 router = APIRouter(route_class=AuthenticatedRoute)
+
+
+@router.get(
+    "/capabilities/project-timeline",
+    tags=["Projects"],
+    summary="Read project timeline authoring support",
+    description=(
+        "Advertise the seconds timeline create and patch contract for mixed-version clients."
+    ),
+    operation_id="getProjectTimelineCapability",
+)
+async def get_project_timeline_capability(response: Response) -> ProjectTimelineCapability:
+    response.headers["Cache-Control"] = "no-store"
+    return ProjectTimelineCapability(version=1)
 
 
 def _metadata(project: Project) -> ProjectMetadata:

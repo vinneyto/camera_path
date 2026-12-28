@@ -5,6 +5,7 @@ import { evaluateCameraOrientation } from "@camera-path/trajectory-math/lib/eval
 import { locateOnPath } from "@camera-path/trajectory-math/lib/locate-on-path";
 import type { CameraOrientation } from "@camera-path/types/project";
 import type { CompiledTrajectory } from "@camera-path/types/trajectory";
+import { applyCameraOrientation } from "./apply-camera-orientation";
 
 export interface TrajectoryCameraPose {
   position: Vector3;
@@ -43,26 +44,10 @@ export function evaluateTrajectoryCameraPose(
     baseUp,
   );
 
-  const quaternion = new Quaternion().setFromRotationMatrix(rotation);
-  quaternion
-    .multiply(
-      new Quaternion().setFromAxisAngle(
-        new Vector3(0, 1, 0),
-        (orientation.yaw_deg * Math.PI) / 180,
-      ),
-    )
-    .multiply(
-      new Quaternion().setFromAxisAngle(
-        new Vector3(1, 0, 0),
-        (orientation.pitch_deg * Math.PI) / 180,
-      ),
-    )
-    .multiply(
-      new Quaternion().setFromAxisAngle(
-        new Vector3(0, 0, -1),
-        (orientation.roll_deg * Math.PI) / 180,
-      ),
-    );
+  const quaternion = applyCameraOrientation(
+    new Quaternion().setFromRotationMatrix(rotation),
+    orientation,
+  );
 
   return {
     position: sample.position,

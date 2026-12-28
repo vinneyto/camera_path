@@ -1,5 +1,6 @@
 "use client";
 import { useEditorStoreApi } from "@camera-path/store";
+import type { CameraOrientation } from "@camera-path/types/project";
 import {
   createProjectTimeline,
   type CompiledTrajectory,
@@ -17,7 +18,14 @@ export interface TrajectoryPose {
   orientation: [number, number, number, number];
   up: [number, number, number];
 }
-const Context = createContext<RefObject<TrajectoryPose | null> | null>(null);
+interface TrajectoryCameraDrive {
+  pose: TrajectoryPose | null;
+  localOrientation: CameraOrientation | null;
+}
+const Context = createContext<{
+  pose: RefObject<TrajectoryPose | null>;
+  drive: RefObject<TrajectoryCameraDrive | null>;
+} | null>(null);
 export function TrajectoryPoseProvider({
   trajectory,
   children,
@@ -27,23 +35,32 @@ export function TrajectoryPoseProvider({
 }) {
   const store = useEditorStoreApi();
   const pose = useRef<TrajectoryPose | null>(null);
+  const drive = useRef<TrajectoryCameraDrive | null>(null);
   const timeline = createProjectTimeline(trajectory);
   useFrame(() => {
-    const value = timeline.poseAt(store.getState().playback.elapsed);
-    if (!value) {
-      pose.current = null;
-      return;
-    }
-    pose.current = {
-      position: value.position.toArray(),
-      orientation: value.quaternion.toArray(),
-      up: value.up.toArray(),
-    };
+    const { pose: value, localOrientation } = timeline.cameraAt(
+      store.getState().playback.elapsed,
+    );
+    pose.current = value
+      ? {
+          position: value.position.toArray(),
+          orientation: value.quaternion.toArray(),
+          up: value.up.toArray(),
+        }
+      : null;
+    drive.current = { pose: pose.current, localOrientation };
   }, -2);
-  return <Context.Provider value={pose}>{children}</Context.Provider>;
+  return (
+    <Context.Provider value={{ pose, drive }}>{children}</Context.Provider>
+  );
 }
 export function useTrajectoryPose() {
-  const pose = useContext(Context);
-  if (!pose) throw new Error("TrajectoryPoseProvider is required");
-  return pose;
+  const value = useContext(Context);
+  if (!value) throw new Error("TrajectoryPoseProvider is required");
+  return value.pose;
+}
+export function useTrajectoryCameraDrive() {
+  const value = useContext(Context);
+  if (!value) throw new Error("TrajectoryPoseProvider is required");
+  return value.drive;
 }

@@ -406,6 +406,10 @@ class Project(BaseModel):
     chat_history: list[ChatHistoryMessage] = Field(default_factory=list)
 
 
+class ProjectTimelineCapability(BaseModel):
+    version: Literal[1]
+
+
 class ProjectCreate(BaseModel):
     name: str = Field(default="Untitled camera path", min_length=1, max_length=128)
     timeline_duration_seconds: ProjectDuration | None = Field(

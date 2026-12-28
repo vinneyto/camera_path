@@ -1,5 +1,6 @@
 import * as api from "@camera-path/api/client/generated/client";
 import { DEFAULT_PROJECT_DURATION_SECONDS } from "@camera-path/types/timeline-views";
+import { readProjectTimelineCapability } from "./read-project-timeline-capability";
 import {
   forgetProjectRevision,
   rememberProjectRevision,
@@ -20,9 +21,12 @@ import type {
 // successful response bodies to the editor's existing feature hooks.
 export const projectApi = {
   create: async (name: string) => {
+    const supported = await readProjectTimelineCapability();
     const response = await api.createProject({
       name,
-      timeline_duration_seconds: DEFAULT_PROJECT_DURATION_SECONDS,
+      ...(supported && {
+        timeline_duration_seconds: DEFAULT_PROJECT_DURATION_SECONDS,
+      }),
     });
     if (response.status !== 201) throw new Error("Could not create project");
     rememberProjectRevision(response.data.id, response.data.revision);

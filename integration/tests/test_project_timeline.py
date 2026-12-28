@@ -4,7 +4,7 @@ import subprocess
 from copy import deepcopy
 
 import pytest
-from conftest import ROOT, Project
+from conftest import ROOT, Backend, Project
 from test_api_keys import issue
 from test_comment_scene_diff import new_diff, replace
 from test_comment_trajectory_proposal import anchors, trajectory
@@ -23,6 +23,9 @@ def progress(enabled=True):
 
 
 def test_new_seconds_project_does_not_infer_motion_from_added_geometry(editor):
+    capability = editor.request("GET", "/api/v1/capabilities/project-timeline", auth=False)
+    assert capability.json() == {"version": 1}
+    assert capability.headers["cache-control"] == "no-store"
     response = editor.request(
         "POST",
         "/api/v1/projects",
@@ -170,12 +173,87 @@ def test_preexisting_route_proposal_pairs_with_the_current_independent_clock(edi
     }
 
 
+def scene_point(project, name):
+    return project.mutate(
+        "POST", "/scene-points", 201, json={"label": name, "position": [2, 3, 4]}
+    ).json()["id"]
+
+
+def test_seconds_focus_allows_only_the_same_retained_deleted_reference(editor):
+    project = editor.project("Focus target repair")
+    dead = scene_point(project, "Deleted")
+    valid = scene_point(project, "Replacement")
+    foreign = scene_point(editor.project("Other project"), "Foreign")
+
+    def target(point):
+        return {"kind": "scene_point", "scene_point_id": point}
+
+    center = {"kind": "center_weighted_9"}
+    stale = {"id": "stale", "time_seconds": 1, "focus": target(dead)}
+    independent = {"id": "other", "time_seconds": 2, "focus": center}
+
+    def patch(*keys, status=200):
+        return project.mutate(
+            "PATCH",
+            "/timeline",
+            status,
+            json={"depth_of_field": {"kind": "depth_of_field", "keys": keys}},
+        )
+
+    unconfigured = project.get("/trajectory/compiled")
+    patch({**stale, "focus": target(foreign)}, status=422)
+    assert project.get("/trajectory/compiled").content == unconfigured.content
+    patch(stale, independent)
+    project.mutate("DELETE", f"/scene-points/{dead}", 204)
+    before = project.get("/trajectory/compiled")
+    retained = before.json()["timeline"]["depth_of_field"]["keys"][0]
+    assert retained["focus"] == target(dead)
+    assert retained.get("focus_position") is None
+    updated = patch(stale, {**independent, "bokeh_scale": 9})
+    assert updated.headers["etag"] != before.headers["etag"]
+    assert updated.json()["timeline"]["depth_of_field"]["keys"][0] == retained
+    updated = patch({**stale, "bokeh_scale": 8}, independent)
+    assert updated.json()["timeline"]["depth_of_field"]["keys"][0]["bokeh_scale"] == 8
+    for rejected in [
+        ({**stale, "focus": target(foreign)}, independent),
+        ({**stale, "focus": target("missing")}, independent),
+        (stale, {**independent, "focus": target(dead)}),
+        ({**stale, "id": "new-id"}, independent),
+    ]:
+        patch(*rejected, status=422)
+        reread = project.get("/trajectory/compiled")
+        assert reread.headers["etag"] == updated.headers["etag"]
+        assert reread.json() == updated.json()
+    repaired = patch({**stale, "focus": target(valid)}, independent)
+    replacement = repaired.json()["timeline"]["depth_of_field"]["keys"][0]
+    assert replacement["focus"] == target(valid)
+    assert replacement["focus_position"] == [2, 3, 4]
+    cleared = patch({**stale, "focus": center}, independent)
+    assert cleared.json()["timeline"]["depth_of_field"]["keys"][0]["focus"] == center
+    patch(stale, independent, status=422)
+
+
+@pytest.fixture(scope="module")
+def mounted_timeline_editor(tmp_path_factory):
+    backend = Backend(tmp_path_factory.mktemp("mounted-project-timeline"))
+    try:
+        backend.setup()
+        backend.login()
+        yield backend
+    finally:
+        backend.close()
+
+
 @pytest.mark.skipif(os.environ.get("CP_TEST_TRAJECTORY_PREVIEW") != "1", reason="requires Chromium")
 @pytest.mark.parametrize("layout", ["desktop", "mobile"])
-def test_project_timeline_browser(editor, layout):
+@pytest.mark.parametrize("scenario", ["orientation", "focus"])
+def test_project_timeline_browser(mounted_timeline_editor, layout, scenario):
+    editor = mounted_timeline_editor
     project = editor.project("Mounted project seconds")
     positions = [(0, 0, 5), (0, 0, -3)]
     ids = [project.anchor(f"Route {position[2]}", position)["id"] for position in positions]
+    deleted = scene_point(project, "Deleted focus")
+    focus = [scene_point(project, name) for name in ("Focus A", "Focus B")]
     project.mutate(
         "PATCH",
         "/timeline",
@@ -184,18 +262,22 @@ def test_project_timeline_browser(editor, layout):
             "camera_progress": None,
             "orientation": {
                 "kind": "camera_orientation",
-                "keys": [
-                    {"id": "shared", "time_seconds": 3, "orientation": {"yaw_deg": 25}},
-                ],
+                "keys": [],
             },
             "depth_of_field": {
                 "kind": "depth_of_field",
                 "keys": [
-                    {"id": "shared", "time_seconds": 3, "bokeh_scale": 7},
+                    {
+                        "id": "shared",
+                        "time_seconds": 3,
+                        "bokeh_scale": 7,
+                        "focus": {"kind": "scene_point", "scene_point_id": deleted},
+                    },
                 ],
             },
         },
     )
+    project.mutate("DELETE", f"/scene-points/{deleted}", 204)
     subprocess.run(
         ["node", "scripts/scene-review-http-browser.mjs"],
         cwd=ROOT / "frontend",
@@ -209,13 +291,21 @@ def test_project_timeline_browser(editor, layout):
                     "project": project.id,
                     "backend": editor.url,
                     "layout": layout,
+                    "timelineScenario": scenario,
                     "trajectoryCase": "project-seconds",
                     "anchorIds": ids,
+                    "focusIds": focus,
+                    "deletedFocusId": deleted,
                 }
             ),
         },
     )
     compiled = project.get("/trajectory/compiled").json()
-    assert compiled["position_segments"][0]["p0"] == list(positions[0])
     assert compiled["timeline"]["camera_progress"] is None
-    assert compiled["timeline"]["depth_of_field"]["keys"][0]["bokeh_scale"] == 7
+    keys = compiled["timeline"]["depth_of_field"]["keys"]
+    if scenario == "orientation":
+        assert compiled["position_segments"][0]["p0"] == list(positions[0])
+        assert keys[0]["bokeh_scale"] == 7
+    else:
+        assert keys[0]["focus"] == {"kind": "scene_point", "scene_point_id": focus[0]}
+        assert keys[1]["focus"] == {"kind": "center_weighted_9"}
