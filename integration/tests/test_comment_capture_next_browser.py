@@ -10,9 +10,9 @@ from urllib.parse import urlsplit
 
 import pytest
 from conftest import ROOT
+from glb_fixtures import triangle
 from production_browser import production_browser_session as production_browser_session
 from production_browser import wait_for_project
-from test_comment_placement_preview_browser import triangle
 from test_comment_threads import CREATE, comment_counts, note, pin_thread
 from test_library import upload
 
