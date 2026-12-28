@@ -568,14 +568,14 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/mutations/projects/use-patch-project-timeline.ts",
-            "line": 19,
+            "line": 56,
             "column": 7
           },
           "usages": [
             {
               "file": "packages/actions/src/mutations/projects/use-patch-project-timeline.ts",
-              "line": 22,
-              "column": 7,
+              "line": 64,
+              "column": 9,
               "expression": "assertAllowed"
             }
           ]
@@ -601,6 +601,36 @@
               "line": 61,
               "column": 57,
               "expression": "assertAllowed"
+            }
+          ]
+        },
+        {
+          "name": "assertCurrent",
+          "kind": "action",
+          "package": "@camera-path/actions",
+          "definition": {
+            "file": "packages/actions/src/mutations/projects/use-patch-project-timeline.ts",
+            "line": 63,
+            "column": 7
+          },
+          "usages": [
+            {
+              "file": "packages/actions/src/mutations/projects/use-patch-project-timeline.ts",
+              "line": 67,
+              "column": 7,
+              "expression": "assertCurrent"
+            },
+            {
+              "file": "packages/actions/src/mutations/projects/use-patch-project-timeline.ts",
+              "line": 69,
+              "column": 7,
+              "expression": "assertCurrent"
+            },
+            {
+              "file": "packages/actions/src/mutations/projects/use-patch-project-timeline.ts",
+              "line": 79,
+              "column": 7,
+              "expression": "assertCurrent"
             }
           ]
         },
@@ -889,6 +919,60 @@
               "line": 892,
               "column": 9,
               "expression": "candidate"
+            }
+          ]
+        },
+        {
+          "name": "capture.isCurrent",
+          "kind": "action",
+          "package": "@camera-path/actions",
+          "definition": {
+            "file": "packages/actions/src/mutations/projects/use-patch-project-timeline.ts",
+            "line": 44,
+            "column": 7
+          },
+          "usages": [
+            {
+              "file": "packages/actions/src/mutations/projects/use-patch-project-timeline.ts",
+              "line": 65,
+              "column": 28,
+              "expression": "attempt.isCurrent"
+            },
+            {
+              "file": "packages/actions/src/mutations/projects/use-patch-project-timeline.ts",
+              "line": 95,
+              "column": 11,
+              "expression": "attempt.isCurrent"
+            },
+            {
+              "file": "packages/actions/src/mutations/projects/use-patch-project-timeline.ts",
+              "line": 106,
+              "column": 15,
+              "expression": "attempt.isCurrent"
+            }
+          ]
+        },
+        {
+          "name": "capture",
+          "kind": "action",
+          "package": "@camera-path/actions",
+          "definition": {
+            "file": "packages/actions/src/mutations/projects/use-patch-project-timeline.ts",
+            "line": 38,
+            "column": 3
+          },
+          "usages": [
+            {
+              "file": "packages/actions/src/mutations/projects/use-patch-project-timeline.ts",
+              "line": 103,
+              "column": 23,
+              "expression": "capture"
+            },
+            {
+              "file": "packages/actions/src/mutations/projects/use-patch-project-timeline.ts",
+              "line": 110,
+              "column": 64,
+              "expression": "capture"
             }
           ]
         },
@@ -5831,6 +5915,30 @@
           ]
         },
         {
+          "name": "retired",
+          "kind": "action",
+          "package": "@camera-path/actions",
+          "definition": {
+            "file": "packages/actions/src/mutations/projects/use-patch-project-timeline.ts",
+            "line": 59,
+            "column": 13
+          },
+          "usages": [
+            {
+              "file": "packages/actions/src/mutations/projects/use-patch-project-timeline.ts",
+              "line": 65,
+              "column": 55,
+              "expression": "retired"
+            },
+            {
+              "file": "packages/actions/src/mutations/projects/use-patch-project-timeline.ts",
+              "line": 86,
+              "column": 15,
+              "expression": "retired"
+            }
+          ]
+        },
+        {
           "name": "review",
           "kind": "action",
           "package": "@camera-path/actions",
@@ -7528,8 +7636,8 @@
             },
             {
               "file": "packages/actions/src/mutations/projects/use-patch-project-timeline.ts",
-              "line": 14,
-              "column": 10,
+              "line": 51,
+              "column": 20,
               "expression": "useSceneWriteMutation"
             },
             {
@@ -7564,6 +7672,12 @@
             "column": 1
           },
           "usages": [
+            {
+              "file": "packages/actions/src/mutations/projects/use-patch-project-timeline.ts",
+              "line": 22,
+              "column": 34,
+              "expression": "useAuth()"
+            },
             {
               "file": "packages/actions/src/mutations/scene-models/use-scene-group-mutation.ts",
               "line": 27,
@@ -7852,7 +7966,7 @@
             },
             {
               "file": "packages/actions/src/mutations/projects/use-patch-project-timeline.ts",
-              "line": 12,
+              "line": 20,
               "column": 21,
               "expression": "useProjectId()"
             },
@@ -9343,6 +9457,7 @@
         "packages/api/src/identity/create-editor-settings-auth.ts",
         "packages/api/src/identity/editor-session-query-key.ts",
         "packages/api/src/identity/editor-settings-session.ts",
+        "packages/api/src/identity/project-timeline-session.ts",
         "packages/api/src/identity/read-editor-session.ts",
         "packages/api/src/identity/reviewed-comment-session.ts",
         "packages/api/src/identity/start-authentik-sign-in.ts",
@@ -14112,6 +14227,7 @@
       "files": [
         "packages/features/playback/src/index.ts",
         "packages/features/playback/src/model/upsert-seconds-key.ts",
+        "packages/features/playback/src/model/use-seconds-key-draft.ts",
         "packages/features/playback/src/model/use-trajectory-playback.ts",
         "packages/features/playback/src/ui/camera-progress-editor.tsx",
         "packages/features/playback/src/ui/controls.tsx",
@@ -14119,6 +14235,7 @@
         "packages/features/playback/src/ui/playback-loop.tsx",
         "packages/features/playback/src/ui/project-timeline-editor.tsx",
         "packages/features/playback/src/ui/seconds-focus-editor.tsx",
+        "packages/features/playback/src/ui/seconds-key-draft-status.tsx",
         "packages/features/playback/src/ui/seconds-orientation-editor.tsx",
         "packages/features/playback/src/ui/trajectory-playback-loop.tsx"
       ],
@@ -14236,6 +14353,24 @@
           ]
         },
         {
+          "name": "usePatchProjectTimeline.mutate",
+          "kind": "action",
+          "package": "@camera-path/actions",
+          "definition": {
+            "file": "packages/actions/src/mutations/projects/use-patch-project-timeline.ts",
+            "line": 102,
+            "column": 5
+          },
+          "usages": [
+            {
+              "file": "packages/features/playback/src/ui/project-timeline-editor.tsx",
+              "line": 23,
+              "column": 5,
+              "expression": "mutation.mutate"
+            }
+          ]
+        },
+        {
           "name": "useEditorActions",
           "kind": "hook",
           "package": "@camera-path/actions",
@@ -14271,13 +14406,13 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/mutations/projects/use-patch-project-timeline.ts",
-            "line": 11,
+            "line": 19,
             "column": 1
           },
           "usages": [
             {
               "file": "packages/features/playback/src/ui/project-timeline-editor.tsx",
-              "line": 19,
+              "line": 20,
               "column": 20,
               "expression": "usePatchProjectTimeline"
             }
@@ -14375,7 +14510,7 @@
           "usages": [
             {
               "file": "packages/features/playback/src/ui/seconds-focus-editor.tsx",
-              "line": 23,
+              "line": 32,
               "column": 23,
               "expression": "useScenePoints()"
             }
@@ -16424,7 +16559,7 @@
         "apps/host/src/server/proxy-api-request.ts",
         "apps/host/src/server/proxy-authentik-request.ts",
         "apps/host/src/server/session-cookie.ts",
-        "apps/host/src/server/verify-reviewed-comment-session.ts",
+        "apps/host/src/server/verify-editor-session.ts",
         "apps/host/src/testing/editor-host.tsx",
         "apps/host/src/ui/agent-viewer/agent-viewer-api.ts",
         "apps/host/src/ui/agent-viewer/agent-viewer.tsx",

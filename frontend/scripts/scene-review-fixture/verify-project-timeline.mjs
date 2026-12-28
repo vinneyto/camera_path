@@ -148,19 +148,22 @@ export async function verifyProjectTimeline({
         await time.fill(String(timeValue));
         await page.getByLabel("Bokeh", { exact: true }).fill(String(bokeh));
         await target.selectOption(point);
-        const reply = page.waitForResponse(
-          (response) =>
-            response.url().endsWith(`${root}/timeline`) &&
-            response.request().method() === "PATCH",
-        );
-        await press(button("Save depth of field key"));
-        assert.equal((await reply).status(), 200);
+        const [reply] = await Promise.all([
+          page.waitForResponse(
+            (response) =>
+              response.url().endsWith(`${root}/timeline`) &&
+              response.request().method() === "PATCH",
+          ),
+          press(button("Save depth of field key")),
+        ]);
+        assert.equal(reply.status(), 200);
         const saved = await read();
         const key = saved.data.timeline.depth_of_field.keys.find(
           (key) => key.time_seconds === timeValue,
         );
         assert.deepEqual(key.focus, expected);
         assert.equal(key.bokeh_scale, bokeh);
+        await button("Discard draft").waitFor({ state: "detached" });
         return key;
       };
       const point = (scene_point_id) => ({
@@ -304,9 +307,26 @@ export async function verifyProjectTimeline({
       body: JSON.stringify({ anchor_ids: anchorIds }),
     });
     assert.equal(added.status, 201);
-    await page.reload({ waitUntil: "commit" });
+    const attachedTag = added.headers.get("etag");
+    assert.match(attachedTag, /^"\d+"$/);
+    const [compiled] = await Promise.all([
+      page.waitForResponse(
+        (response) =>
+          new URL(response.url()).pathname === `${root}/trajectory/compiled` &&
+          response.status() === 200 &&
+          response.headers().etag === attachedTag,
+      ),
+      page.reload({ waitUntil: "commit" }),
+    ]);
+    assert.equal((await compiled.json()).timeline.duration_seconds, 6);
     await ready();
-    assert.equal(await scrub.getAttribute("max"), "6");
+    // The canvas and fallback slider can mount before the compiled clock.
+    await page.waitForFunction(
+      () =>
+        document
+          .querySelector('[aria-label="Playback position"]')
+          ?.getAttribute("max") === "6",
+    );
     await press(cameraView);
     const missingMotion = await checkStationary("route with absent motion");
     await press(button("Return to orbit camera"));

@@ -1,7 +1,10 @@
 import json
 import os
+import sqlite3
 import subprocess
+from contextlib import closing
 from copy import deepcopy
+from dataclasses import dataclass, field
 
 import pytest
 from conftest import ROOT, Backend, Project
@@ -242,6 +245,118 @@ def mounted_timeline_editor(tmp_path_factory):
         yield backend
     finally:
         backend.close()
+
+
+@dataclass(frozen=True)
+class TimelineSessions:
+    original: str = field(repr=False)
+    other: str = field(repr=False)
+
+
+@pytest.fixture(scope="module")
+def timeline_sessions(mounted_timeline_editor):
+    editor = mounted_timeline_editor
+    original_token = editor.token
+    assert original_token is not None
+    try:
+        # The app allows one editor account; a second sign-in gets a distinct
+        # credential/session, not an alias for the original session.
+        other_token = editor.login()
+    finally:
+        editor.token = original_token
+    original_session = editor.request("GET", "/api/v1/auth/session").json()
+    other_session = editor.request(
+        "GET",
+        "/api/v1/auth/session",
+        auth=False,
+        headers={"Authorization": f"Bearer {other_token}"},
+    ).json()
+    assert original_session["session_id"] != other_session["session_id"]
+    return TimelineSessions(original_token, other_token)
+
+
+@pytest.mark.skipif(
+    os.environ.get("CP_TEST_TIMELINE_SAVE") != "1", reason="requires frontend Vitest dependencies"
+)
+@pytest.mark.parametrize("scenario", ["same", "replaced", "logout", "at dispatch", "focus refresh"])
+def test_timeline_save_crosses_real_http_and_sqlite(
+    mounted_timeline_editor, timeline_sessions, scenario
+):
+    editor = mounted_timeline_editor
+
+    project = editor.project("Timeline save fence")
+    seed = {
+        "duration_seconds": 10,
+        "depth_of_field": {
+            "kind": "depth_of_field",
+            "keys": [
+                {"id": "focus", "time_seconds": 3, "bokeh_scale": 6, "focus_range_scale": 0.25},
+                {"id": "other", "time_seconds": 8, "bokeh_scale": 20},
+            ],
+        },
+    }
+    initial = project.mutate("PATCH", "/timeline", json=seed)
+    selector = (
+        "retains the range draft"
+        if scenario == "focus refresh"
+        else f"binds the mounted save to the original session: {scenario}$"
+    )
+    result = subprocess.run(
+        [
+            "node",
+            "node_modules/vitest/vitest.mjs",
+            "run",
+            "--maxWorkers=1",
+            "--disableConsoleIntercept",
+            "apps/host/src/server/project-timeline-save.integration.test.tsx",
+            "-t",
+            selector,
+        ],
+        cwd=ROOT / "frontend",
+        check=False,
+        timeout=40,
+        env={
+            **os.environ,
+            "CP_TIMELINE_SAVE_BACKEND": editor.url,
+            "CP_TIMELINE_SAVE_PROJECT": project.id,
+            "CP_TIMELINE_SAVE_A": timeline_sessions.original,
+            "CP_TIMELINE_SAVE_B": timeline_sessions.other,
+        },
+    )
+    current = project.get("/trajectory/compiled")
+    with closing(sqlite3.connect(editor.directory / "db.sqlite3")) as db:
+        stored = json.loads(
+            db.execute(
+                "SELECT data FROM project_timelines WHERE project_id=?", (project.id,)
+            ).fetchone()[0]
+        )
+    keys = stored["depth_of_field"]["keys"]
+    print(
+        json.dumps(
+            {
+                "scenario": scenario,
+                "vitest_exit": result.returncode,
+                "initial_etag": initial.headers["etag"],
+                "final_etag": current.headers["etag"],
+                "sqlite_duration": stored["duration_seconds"],
+                "sqlite_focus": [
+                    {k: key[k] for k in ("id", "bokeh_scale", "focus_range_scale")} for key in keys
+                ],
+            }
+        )
+    )
+    assert result.returncode == 0
+    revision = initial.json()["revision"]
+    advances = 2 if scenario == "focus refresh" else int(scenario == "same")
+    assert current.headers["etag"] == f'"{revision + advances}"'
+    assert stored["duration_seconds"] == (12 if scenario == "same" else 10)
+    assert stored["depth_of_field"]["keys"][0]["bokeh_scale"] == (
+        12 if scenario == "focus refresh" else 6
+    )
+    assert stored["depth_of_field"]["keys"][0]["focus_range_scale"] == (
+        0.5 if scenario == "focus refresh" else 0.25
+    )
+    assert keys[1]["id"] == "other" and keys[1]["bokeh_scale"] == 20
 
 
 @pytest.mark.skipif(os.environ.get("CP_TEST_TRAJECTORY_PREVIEW") != "1", reason="requires Chromium")
