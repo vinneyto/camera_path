@@ -20,13 +20,15 @@ const releaseAsset = Promise.withResolvers();
 const writes = [];
 const errors = [];
 let page;
+let context;
 try {
-  const context = await browser.newContext({
+  context = await browser.newContext({
     viewport: size,
     isMobile: mobile,
     hasTouch: mobile,
     deviceScaleFactor: 1,
   });
+  await context.tracing.start({ screenshots: true, snapshots: true });
   await context.addCookies([
     {
       name: "camera-path-session",
@@ -337,6 +339,10 @@ try {
         path: join(output, "comment-capture-failure.png"),
         timeout: 3_000,
       })
+      .catch(() => {});
+  if (context && output)
+    await context.tracing
+      .stop({ path: join(output, "trace.zip") })
       .catch(() => {});
   throw error;
 } finally {
