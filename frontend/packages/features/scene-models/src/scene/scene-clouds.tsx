@@ -9,6 +9,7 @@ import { createPlacementPreviewCloud } from "@camera-path/feature-scene-models/s
 import { CloudSceneObject } from "@camera-path/feature-scene-models/scene/cloud-scene-object";
 import type { PlacementPreview } from "@camera-path/feature-scene-models/scene/use-cloud-placement-interaction";
 import type { SceneSurfaceProps } from "@camera-path/scene-runtime/surface/model/scene-surface-types";
+import { useSceneModelSources } from "@camera-path/scene-runtime/surface/ui/scene-surface-provider";
 import type { SceneObject } from "@camera-path/types/api";
 import type { ThreeEvent } from "@react-three/fiber";
 
@@ -88,6 +89,7 @@ export function SceneClouds({
   onLoading,
   preparing,
 }: SceneCloudsProps) {
+  const modelSources = useSceneModelSources();
   const candidate = transformInteraction?.preview;
   const draft =
     candidate && (canonicalGeometry?.(candidate.id) ?? true)
@@ -148,6 +150,7 @@ export function SceneClouds({
     return JSON.stringify([
       resourceKey ?? [cloud.project_id, cloud.id],
       sceneModelSourceKey(cloud),
+      cloud.primitive ? undefined : modelSources?.id,
     ]);
   }
   const entries = displayClouds.map((cloud) => ({
@@ -198,6 +201,8 @@ export function SceneClouds({
     .filter(
       ({ cloud, hidden }) =>
         !cloud.group &&
+        (cloud.primitive ||
+          (modelSources !== null && !modelSources?.signal.aborted)) &&
         (!readOnly || hidden || transforms.get(cloud.id)!.visible),
     )
     .map(({ cloud, resourceKey, preview, hidden }) => {

@@ -494,6 +494,67 @@ export function createEditorActions(store: EditorStoreApi) {
         };
       });
     },
+    applyCommentRouteSelection: (id: string | null, mobile: boolean) =>
+      store.setState((state) => {
+        const scene = state.sceneInteraction;
+        const desktop = scene.selectedTarget;
+        const touch = state.mobilePointSelection;
+        if (id === null) {
+          // A bare/unavailable route clears saved selection, not the current
+          // surface draft or an unrelated object selection.
+          if (desktop?.kind !== "comment" && touch?.kind !== "comment")
+            return state;
+          return {
+            ...(desktop?.kind === "comment" && {
+              sceneInteraction: { ...scene, selectedTarget: null },
+            }),
+            ...(touch?.kind === "comment" && { mobilePointSelection: null }),
+          };
+        }
+
+        const current = mobile ? touch : desktop;
+        const opposite = mobile ? desktop : touch;
+        if (
+          current?.kind === "comment" &&
+          current.id === id &&
+          opposite?.kind !== "comment"
+        )
+          return state; // Retain the exact marker/draft-save handoff identity.
+        const saved = { kind: "comment", id } as const;
+        const tool = state.tool.activeTool;
+        return {
+          // History may restore a thread previously closed by exiting orbit,
+          // playing the trajectory, or entering another scene tool.
+          ...(state.camera.cameraMode !== "orbit" && {
+            camera: { cameraMode: "orbit" },
+          }),
+          ...(state.playback.playing && {
+            playback: { ...state.playback, playing: false },
+          }),
+          ...(tool !== null &&
+            (mobile || tool !== "comment") && {
+              tool: { activeTool: null, pendingCloud: null },
+            }),
+          ...(mobile
+            ? {
+                mobilePointSelection: saved,
+                ...(desktop?.kind === "comment" && {
+                  sceneInteraction: { ...scene, selectedTarget: null },
+                }),
+              }
+            : {
+                sceneInteraction: {
+                  ...scene,
+                  selectedTarget: saved,
+                  additionalObjectIds: [],
+                },
+                desktopCommentDraft: null,
+                ...(touch?.kind === "comment" && {
+                  mobilePointSelection: null,
+                }),
+              }),
+        };
+      }),
     setDesktopCommentPanelSide: (side: DesktopCommentPanelSide) =>
       store.setState((state) =>
         state.desktopCommentPanelSide === side

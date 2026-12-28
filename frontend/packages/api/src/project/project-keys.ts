@@ -15,6 +15,7 @@ import {
   getListDistanceMeasurementsQueryKey,
   getListProjectsQueryKey,
   getListScenePointsQueryKey,
+  getListSceneTextLabelsQueryKey,
 } from "@camera-path/api/client/generated/client";
 
 export const projectKeys = {
@@ -25,6 +26,7 @@ export const projectKeys = {
   commentPins: getListCommentPinsQueryKey,
   distanceMeasurements: getListDistanceMeasurementsQueryKey,
   areaMeasurements: getListAreaMeasurementsQueryKey,
+  sceneTextLabels: getListSceneTextLabelsQueryKey,
   commentThread: getGetCommentThreadQueryKey,
   scenePoints: getListScenePointsQueryKey,
   segments: getGetTrajectoryQueryKey,

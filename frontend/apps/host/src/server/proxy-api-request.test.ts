@@ -1,4 +1,4 @@
-import { POST } from "@/app/api/v1/[...path]/route";
+import { GET, PATCH, POST } from "@/app/api/v1/[...path]/route";
 import {
   EDITOR_SETTINGS_PATH,
   EDITOR_SETTINGS_SESSION_HEADER,
@@ -9,6 +9,19 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 const origin = "https://camera-path.vercel.app";
 const backend = "https://backend.cloudfront.net";
+const loopbackBackend = "http://127.0.0.1:8000";
+const libraryContentPath = "/api/v1/library/asset/content";
+const labelPath = "/api/v1/projects/p/scene-text-labels";
+const savedLabel = {
+  id: "label",
+  project_id: "p",
+  position: [1, 2, 3],
+  text: "http://127.0.0.1:8000/api/v1/library/asset/content",
+  format: "plain",
+  line_mode: "single-line",
+  width_px: null,
+  max_height_px: null,
+};
 const fetchMock = vi.fn<typeof fetch>();
 const threadPath = "/api/v1/projects/p/comment-pins/pin/thread";
 const sessionId = "00000000-0000-4000-8000-000000000001";
@@ -350,23 +363,114 @@ it("forwards the pipeline SSE replay cursor on reconnect", async () => {
   expect(response.headers.get("content-type")).toBe("text/event-stream");
 });
 
-it("routes local content URLs through the proxy and leaves signed S3 URLs direct", async () => {
-  fetchMock.mockResolvedValue(
-    Response.json([
+it.each([
+  [labelPath, [savedLabel]],
+  [`${labelPath}/${savedLabel.id}`, savedLabel],
+] as const)(
+  "preserves authored scene label text on GET %s",
+  async (path, data) => {
+    vi.stubEnv("CAMERA_PATH_BACKEND_URL", loopbackBackend);
+    fetchMock.mockResolvedValueOnce(
+      Response.json(data, { headers: { ETag: '"7"' } }),
+    );
+
+    const response = await GET(new NextRequest(`${origin}${path}`));
+
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(String(fetchMock.mock.calls[0][0])).toBe(
+      `${loopbackBackend}${path}`,
+    );
+    expect(response.status).toBe(200);
+    expect(response.headers.get("ETag")).toBe('"7"');
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
+    expect(await response.json()).toEqual(data);
+  },
+);
+
+it.each([
+  ["POST", POST, labelPath, 201, savedLabel.text],
+  [
+    "PATCH",
+    PATCH,
+    `${labelPath}/${savedLabel.id}`,
+    200,
+    `${savedLabel.text}\r\n`,
+  ],
+] as const)(
+  "preserves authored Markdown in the scene label %s receipt",
+  async (method, handler, path, status, text) => {
+    vi.stubEnv("CAMERA_PATH_BACKEND_URL", loopbackBackend);
+    const data = {
+      ...savedLabel,
+      text,
+      format: "markdown",
+      line_mode: "multiline",
+    };
+    const body = JSON.stringify({
+      position: data.position,
+      text: data.text,
+      format: data.format,
+      line_mode: data.line_mode,
+    });
+    fetchMock.mockResolvedValueOnce(
+      Response.json(data, { status, headers: { ETag: '"8"' } }),
+    );
+    const request = new NextRequest(`${origin}${path}`, {
+      method,
+      headers: {
+        origin,
+        cookie: "camera-path-session=fixture-cookie",
+        "Content-Type": "application/json",
+        "If-Match": '"7"',
+      },
+      body,
+    });
+
+    const response = await handler(request);
+
+    expect(fetchMock).toHaveBeenCalledOnce();
+    const [[url, options]] = fetchMock.mock.calls;
+    expect(String(url)).toBe(`${loopbackBackend}${path}`);
+    expect(options).toMatchObject({ method, body: request.body });
+    expect(new Headers(options?.headers).get("If-Match")).toBe('"7"');
+    expect(response.status).toBe(status);
+    expect(response.headers.get("ETag")).toBe('"8"');
+    expect(await response.json()).toEqual(data);
+  },
+);
+
+it.each([backend, loopbackBackend])(
+  "routes %s local content URLs through the proxy and leaves signed S3 URLs direct",
+  async (backendAddress) => {
+    vi.stubEnv("CAMERA_PATH_BACKEND_URL", backendAddress);
+    fetchMock.mockResolvedValueOnce(
+      Response.json([
+        {
+          upload_url: `${backendAddress}${libraryContentPath}`,
+          download_url: "https://bucket.s3.amazonaws.com/a?signature=abc",
+        },
+      ]),
+    );
+    const response = await GET(new NextRequest(`${origin}/api/v1/library`));
+    expect(await response.json()).toEqual([
       {
-        upload_url: `${backend}/api/v1/library/a/content`,
+        upload_url: libraryContentPath,
         download_url: "https://bucket.s3.amazonaws.com/a?signature=abc",
       },
-    ]),
+    ]);
+  },
+);
+
+it("still rewrites local Library content URLs on project scene objects", async () => {
+  vi.stubEnv("CAMERA_PATH_BACKEND_URL", loopbackBackend);
+  fetchMock.mockResolvedValueOnce(
+    Response.json([{ download_url: `${savedLabel.text}?file_id=model` }]),
   );
-  const response = await proxyApiRequest(
-    new NextRequest(`${origin}/api/v1/library`),
+  const response = await GET(
+    new NextRequest(`${origin}/api/v1/projects/p/scene-objects`),
   );
   expect(await response.json()).toEqual([
-    {
-      upload_url: "/api/v1/library/a/content",
-      download_url: "https://bucket.s3.amazonaws.com/a?signature=abc",
-    },
+    { download_url: `${libraryContentPath}?file_id=model` },
   ]);
 });
 

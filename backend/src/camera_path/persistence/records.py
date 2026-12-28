@@ -441,6 +441,18 @@ class AreaMeasurementRecord(ProjectChildRecord, Base):
     anchor: Mapped[list[float]] = mapped_column(JSON, nullable=False)
 
 
+class SceneTextLabelRecord(ProjectChildRecord, Base):
+    __tablename__ = "scene_text_labels"
+
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
+    position: Mapped[list[float]] = mapped_column(JSON, nullable=False)
+    text: Mapped[str] = mapped_column(Text, nullable=False)
+    line_mode: Mapped[str] = mapped_column(Text, nullable=False)
+    format: Mapped[str] = mapped_column(Text, nullable=False)
+    width_px: Mapped[int | None] = mapped_column(Integer)
+    max_height_px: Mapped[int | None] = mapped_column(Integer)
+
+
 class TrajectorySegmentRecord(ProjectChildRecord, Base):
     __tablename__ = "trajectory_segments"
     __table_args__ = (

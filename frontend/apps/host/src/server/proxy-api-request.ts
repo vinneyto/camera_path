@@ -196,7 +196,9 @@ export async function proxyApiRequest(
       response.cookies.set(SESSION_COOKIE, "", { ...cookieOptions, maxAge: 0 });
     }
   } else if (
-    upstream.headers.get("content-type")?.includes("application/json")
+    upstream.headers.get("content-type")?.includes("application/json") &&
+    // Scene labels hold authored text, not asset transport URLs.
+    !/^\/api\/v1\/projects\/[^/]+\/scene-text-labels(?:\/[^/]+)?$/.test(path)
   ) {
     const data: unknown = await upstream.json();
     // The filesystem adapter returns backend URLs. Keep local content on our proxy;
