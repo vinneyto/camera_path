@@ -5,13 +5,18 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useEditorActions } from "@camera-path/actions";
 import { AuthProvider } from "@camera-path/api/identity/auth-provider";
 import { DesktopCommentOverlay } from "@camera-path/feature-anchors/desktop/desktop-comment-overlay";
+import { MobilePointOverlay } from "@camera-path/feature-anchors/mobile/mobile-point-overlay";
 import { createRenderPipelineEvents } from "@camera-path/render-pipeline";
 import { SceneSelect } from "@camera-path/scene-runtime/interaction/scene-select";
+import { useMobileScene } from "@camera-path/scene-runtime/viewport/use-mobile-scene";
 import {
   ViewportProvider,
   useViewportServices,
 } from "@camera-path/scene-runtime/viewport/viewport-provider";
-import { useDesktopCommentSelection } from "@camera-path/store";
+import {
+  useDesktopCommentSelection,
+  useMobilePointSelection,
+} from "@camera-path/store";
 import { DropdownMenu } from "@camera-path/ui-kit";
 import { ProjectProviders } from "@host/providers/project-providers";
 import { ProjectCommentRoute } from "@host/ui/project-workspace/ui/project-comment-route";
@@ -31,8 +36,11 @@ function EmptySceneSelection() {
 }
 
 function FixtureViewport() {
-  const { selectSceneTarget } = useEditorActions();
-  const selected = useDesktopCommentSelection();
+  const mobile = useMobileScene();
+  const { selectSceneTarget, selectMobilePoint } = useEditorActions();
+  const desktopSelection = useDesktopCommentSelection();
+  const mobileSelection = useMobilePointSelection();
+  const selected = mobile ? mobileSelection : desktopSelection;
   const { openMenu } = useViewportServices();
   return (
     <div className="group/viewport relative h-screen w-screen">
@@ -49,7 +57,9 @@ function FixtureViewport() {
           id={`desktop-comment-pin-${pin}`}
           aria-expanded={selected?.kind === "comment" && selected.id === pin}
           onClick={() =>
-            selectSceneTarget({ target: { kind: "comment", id: pin } })
+            mobile
+              ? selectMobilePoint({ kind: "comment", id: pin })
+              : selectSceneTarget({ target: { kind: "comment", id: pin } })
           }
         >
           Open fixture pin
@@ -70,7 +80,7 @@ function FixtureViewport() {
           items={[{ label: "Unrelated action", onSelect() {} }]}
         />
       </div>
-      <DesktopCommentOverlay />
+      {mobile ? <MobilePointOverlay /> : <DesktopCommentOverlay />}
     </div>
   );
 }

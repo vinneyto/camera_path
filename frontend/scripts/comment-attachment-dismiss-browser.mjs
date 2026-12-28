@@ -25,6 +25,7 @@ const reads = new Map([
     { session_id: "session", username: "editor", user_id: "editor" },
   ],
   [`${api}/comment-pins`, [savedPin]],
+  [`${api}/scene-objects`, []],
   [
     `${api}/comment-pins/${pin}/thread`,
     {
@@ -102,65 +103,70 @@ try {
   await server.listen();
   const origin = `http://127.0.0.1:${server.httpServer.address().port}`;
   console.log(`Chromium ${browser.version()} at ${origin}`);
-  const context = await browser.newContext({
-    viewport: { width: 1100, height: 720 },
-    serviceWorkers: "block",
-  });
   const unexpected = [];
-  await context.route("**/*", (route) => {
-    const request = route.request();
-    const url = new URL(request.url());
-    if (url.origin === origin && request.method() === "GET") {
-      if (!url.pathname.startsWith("/api/")) return route.continue();
-      if (reads.has(url.pathname))
-        return route.fulfill({
-          json: reads.get(url.pathname),
-          headers: { etag: '"7"' },
-        });
-    }
-    unexpected.push(`${request.method()} ${request.url()}`);
-    return route.abort();
-  });
-  const page = await context.newPage();
-  page.setDefaultTimeout(5000);
   const errors = [];
-  page.on("pageerror", (error) => {
-    errors.push(error.message);
-    console.error(error);
-  });
-  page.on("response", (response) => {
-    if (!response.ok()) console.error(`${response.status()} ${response.url()}`);
-  });
-  await page.addInitScript(() => {
-    window.fixtureEvents = [];
-    window.fixtureSubmits = 0;
-    document.addEventListener("submit", () => window.fixtureSubmits++, true);
-    for (const type of ["pointerdown", "click"]) {
-      document.addEventListener(
-        type,
-        (event) => {
-          const path = event.composedPath();
-          window.fixtureEvents.push({
-            type,
-            tag: event.target.tagName,
-            panel: path.some(
-              (node) =>
-                node instanceof Element &&
-                node.matches("[data-comment-panel-side]"),
-            ),
-            history: path.some(
-              (node) =>
-                node instanceof Element &&
-                node.matches('[aria-label="Comment history"]'),
-            ),
-            canvas: path.some((node) => node instanceof HTMLCanvasElement),
-            trusted: event.isTrusted,
+  async function newPage(options) {
+    const context = await browser.newContext({
+      serviceWorkers: "block",
+      ...options,
+    });
+    await context.route("**/*", (route) => {
+      const request = route.request();
+      const url = new URL(request.url());
+      if (url.origin === origin && request.method() === "GET") {
+        if (!url.pathname.startsWith("/api/")) return route.continue();
+        if (reads.has(url.pathname))
+          return route.fulfill({
+            json: reads.get(url.pathname),
+            headers: { etag: '"7"' },
           });
-        },
-        true,
-      );
-    }
-  });
+      }
+      unexpected.push(`${request.method()} ${request.url()}`);
+      return route.abort();
+    });
+    const nextPage = await context.newPage();
+    nextPage.setDefaultTimeout(5000);
+    nextPage.on("pageerror", (error) => {
+      errors.push(error.message);
+      console.error(error);
+    });
+    nextPage.on("response", (response) => {
+      if (!response.ok())
+        console.error(`${response.status()} ${response.url()}`);
+    });
+    await nextPage.addInitScript(() => {
+      window.fixtureEvents = [];
+      window.fixtureSubmits = 0;
+      document.addEventListener("submit", () => window.fixtureSubmits++, true);
+      for (const type of ["pointerdown", "click"]) {
+        document.addEventListener(
+          type,
+          (event) => {
+            const path = event.composedPath();
+            window.fixtureEvents.push({
+              type,
+              tag: event.target.tagName,
+              panel: path.some(
+                (node) =>
+                  node instanceof Element &&
+                  node.matches("[data-comment-panel-side]"),
+              ),
+              history: path.some(
+                (node) =>
+                  node instanceof Element &&
+                  node.matches('[aria-label="Comment history"]'),
+              ),
+              canvas: path.some((node) => node instanceof HTMLCanvasElement),
+              trusted: event.isTrusted,
+            });
+          },
+          true,
+        );
+      }
+    });
+    return nextPage;
+  }
+  const page = await newPage({ viewport: { width: 1100, height: 720 } });
   await page.goto(`${origin}${base}`, { timeout: 25_000 });
   const marker = page.locator(`#desktop-comment-pin-${pin}`);
   const panel = page.locator("[data-comment-panel-side]");
@@ -385,9 +391,50 @@ try {
       assert.deepEqual(actual, closed);
     });
   }
+  const mobile = await newPage({
+    viewport: { width: 393, height: 720 },
+    hasTouch: true,
+    isMobile: true,
+  });
+  await mobile.goto(`${origin}${base}`, { timeout: 25_000 });
+  await mobile.getByRole("button", { name: "Open fixture pin" }).tap();
+  const sheet = mobile.getByRole("dialog", { name: "Comment pin" });
+  const mobileField = sheet.getByRole("textbox", { name: "Comment text" });
+  await mobileField.fill(draft);
+  await sheet.getByRole("button", { name: "Add attachment" }).tap();
+  const mobileMenu = mobile.getByRole("menu", { name: "Add attachment" });
+  await mobileMenu.waitFor();
+  const mobilePointerEvents = await mobile.evaluate(
+    () => getComputedStyle(document.body).pointerEvents,
+  );
+  assert.equal(mobilePointerEvents, "none");
+  await mobileMenu
+    .getByRole("menuitem", { name: "Link another project" })
+    .tap();
+  const mobilePicker = mobile.getByRole("dialog", {
+    name: "Link another project",
+  });
+  await mobilePicker
+    .getByRole("button", { name: "Other fixture project" })
+    .tap();
+  await mobilePicker.waitFor({ state: "hidden" });
+  await sheet
+    .getByRole("group", { name: "Pending project link" })
+    .getByText("Other fixture project")
+    .waitFor();
+  assert.equal(await mobileField.inputValue(), draft);
+  assert.equal(new URL(mobile.url()).pathname, threadPath);
+  receipt("touch-mobile-picker-unchanged", {
+    bodyPointerEvents: mobilePointerEvents,
+    draft,
+    pending: "Other fixture project",
+  });
+
   assert.deepEqual(unexpected, []);
   assert.deepEqual(errors, []);
-  const submits = await page.evaluate(() => window.fixtureSubmits);
+  const submits =
+    (await page.evaluate(() => window.fixtureSubmits)) +
+    (await mobile.evaluate(() => window.fixtureSubmits));
   assert.equal(submits, 0);
   receipt("no-send-or-writes", { submits, unexpected, errors });
   assert.deepEqual(failures, []);
