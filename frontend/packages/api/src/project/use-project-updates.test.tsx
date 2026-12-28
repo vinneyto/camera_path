@@ -7,9 +7,11 @@ import { afterEach, expect, it, vi } from "vitest";
 import {
   getGetPublicCommentThreadQueryKey,
   getListAreaMeasurementsQueryKey,
+  getListSceneTextLabelsQueryKey,
   getListDistanceMeasurementsQueryKey,
   getListSceneObjectsQueryKey,
   useListAreaMeasurements,
+  useListSceneTextLabels,
   useListDistanceMeasurements,
 } from "../client/generated/client";
 import { forgetProjectRevision } from "../client/orval-fetch";
@@ -58,6 +60,7 @@ it("refreshes scene queries only when a reconnect advances the loaded revision",
     projectKeys.commentPins(id),
     getListDistanceMeasurementsQueryKey(id),
     getListAreaMeasurementsQueryKey(id),
+    getListSceneTextLabelsQueryKey(id),
     projectKeys.anchors(id),
     projectKeys.scenePoints(id),
     projectKeys.segments(id),
@@ -107,16 +110,21 @@ it("refreshes scene queries only when a reconnect advances the loaded revision",
 
 it.each([
   [
-    "distance",
+    "distance-measurements",
     getListDistanceMeasurementsQueryKey,
     useListDistanceMeasurements,
   ],
-  ["area", getListAreaMeasurementsQueryKey, useListAreaMeasurements],
+  [
+    "area-measurements",
+    getListAreaMeasurementsQueryKey,
+    useListAreaMeasurements,
+  ],
+  ["scene-text-labels", getListSceneTextLabelsQueryKey, useListSceneTextLabels],
 ] as const)(
-  "catches up a delayed %s measurement list for only the stream's project",
-  async (kind, getKey, useMeasurement) => {
+  "catches up a delayed %s list for only the stream's project",
+  async (resource, getKey, useResource) => {
     const useList: (projectId: string) => { data?: { headers: Headers } } =
-      useMeasurement;
+      useResource;
     vi.stubGlobal("EventSource", ProjectEventSource);
     const client = new QueryClient({
       defaultOptions: { queries: { staleTime: Infinity } },
@@ -160,8 +168,8 @@ it.each([
       );
       act(() => ProjectEventSource.latest.revision(5));
       expect(fetch.mock.calls.map(([url]) => url)).toEqual([
-        `/api/v1/projects/${id}/${kind}-measurements`,
-        `/api/v1/projects/${id}/${kind}-measurements`,
+        `/api/v1/projects/${id}/${resource}`,
+        `/api/v1/projects/${id}/${resource}`,
       ]);
       expect(client.getQueryState(otherKey)?.isInvalidated).toBe(false);
     } finally {

@@ -1,8 +1,10 @@
 export { useAimTimeline } from "./use-aim-timeline";
 export { useAnchors } from "./use-anchors";
 export { useAreaMeasurements } from "./use-area-measurements";
+export { useSceneTextLabels } from "./use-scene-text-labels";
 export { useChatHistory } from "./use-chat-history";
 export { useCompiledTrajectoryResource } from "./use-compiled-trajectory-resource";
+export { useDisplayedTrajectory } from "./use-displayed-trajectory";
 export { useDepthOfFieldTimeline } from "./use-depth-of-field-timeline";
 export { useDistanceMeasurements } from "./use-distance-measurements";
 export { useLibraryAssetResource } from "./use-library-asset-resource";

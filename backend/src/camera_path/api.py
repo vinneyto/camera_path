@@ -37,6 +37,10 @@ from camera_path.repositories.distance_measurement import (
 from camera_path.repositories.exceptions import ReferenceConflictError
 from camera_path.repositories.library import LibraryRepository
 from camera_path.repositories.scene_object import SceneObjectRepository
+from camera_path.repositories.scene_text_label import (
+    SceneTextLabelNotFoundError,
+    SceneTextLabelRepository,
+)
 from camera_path.repositories.user_settings import UserSettingsRepository
 from camera_path.request_logging import RequestFailureLogging, log_request_failure
 from camera_path.routers.api import router as business_router
@@ -57,6 +61,7 @@ from camera_path.routers.pass_inference import router as pass_inference_router
 from camera_path.routers.profile import router as profile_router
 from camera_path.routers.resources import router as resource_router
 from camera_path.routers.scene_objects import router as scene_object_router
+from camera_path.routers.scene_text_labels import router as scene_text_label_router
 from camera_path.routers.telegram_auth import router as telegram_auth_router
 from camera_path.services import (
     AnchorService,
@@ -72,6 +77,7 @@ from camera_path.services.app_dependencies import AppDependencies
 from camera_path.services.area_measurements import AreaMeasurementService
 from camera_path.services.auth import AuthService
 from camera_path.services.authentik_editor import AuthentikEditor
+from camera_path.services.camera_proposal import CameraProposalResolver
 from camera_path.services.cli_auth import CliAuthService
 from camera_path.services.comment_annotations import CommentAnnotations
 from camera_path.services.comment_events import CommentEventHub
@@ -91,6 +97,7 @@ from camera_path.services.library_storage import LibraryStorageError
 from camera_path.services.marker_conversions import MarkerConversions
 from camera_path.services.pass_jobs import PassJobService
 from camera_path.services.scene_objects import SceneObjectService
+from camera_path.services.scene_text_labels import SceneTextLabelService
 from camera_path.services.telegram_enrollment import TelegramEnrollment
 from camera_path.services.user_settings import EditorSettingsService, UserSettingsService
 from camera_path.trajectory import GeometryError
@@ -341,7 +348,12 @@ def create_app(configured: Settings, dependencies: AppDependencies) -> FastAPI:
     application.state.area_measurement_service = AreaMeasurementService(
         AreaMeasurementRepository(project_repository.session_factory)
     )
-    application.state.comment_scene_diffs = CommentSceneDiffs(scene_object_service)
+    application.state.scene_text_label_service = SceneTextLabelService(
+        SceneTextLabelRepository(project_repository.session_factory)
+    )
+    application.state.comment_scene_diffs = CommentSceneDiffs(
+        scene_object_service, CameraProposalResolver(trajectory_service, pass_job_service)
+    )
     application.state.project_repository = project_repository
     application.state.auth_service = AuthService(
         AuthRepository(project_repository.session_factory), configured, dependencies.second_factor
@@ -417,8 +429,12 @@ def create_app(configured: Settings, dependencies: AppDependencies) -> FastAPI:
 
     @application.exception_handler(DistanceMeasurementNotFoundError)
     @application.exception_handler(AreaMeasurementNotFoundError)
-    async def measurement_not_found(
-        request: Request, error: DistanceMeasurementNotFoundError | AreaMeasurementNotFoundError
+    @application.exception_handler(SceneTextLabelNotFoundError)
+    async def scene_annotation_not_found(
+        request: Request,
+        error: DistanceMeasurementNotFoundError
+        | AreaMeasurementNotFoundError
+        | SceneTextLabelNotFoundError,
     ) -> JSONResponse:
         return JSONResponse(
             status_code=404,
@@ -509,6 +525,7 @@ def create_app(configured: Settings, dependencies: AppDependencies) -> FastAPI:
     application.include_router(scene_object_router, prefix=API_PREFIX)
     application.include_router(distance_measurement_router, prefix=API_PREFIX)
     application.include_router(area_measurement_router, prefix=API_PREFIX)
+    application.include_router(scene_text_label_router, prefix=API_PREFIX)
     application.include_router(comment_pin_router, prefix=API_PREFIX)
     application.include_router(comment_scene_diff_router, prefix=API_PREFIX)
     application.include_router(

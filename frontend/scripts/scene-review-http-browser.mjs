@@ -9,14 +9,17 @@ import { createServer } from "vite";
 
 const config = JSON.parse(process.env.CP_REVIEW_HTTP_CONFIG);
 const structural = config.structuralCase !== undefined;
+const trajectory = config.trajectoryCase !== undefined;
 const anchorReview = config.anchorCase !== undefined;
 assert.equal(
   process.env[
-    structural
-      ? "CP_TEST_STRUCTURAL_PREVIEW"
-      : anchorReview
-        ? "CP_TEST_ANCHOR_PREVIEW"
-        : "CP_TEST_REVIEW_HTTP"
+    trajectory
+      ? "CP_TEST_TRAJECTORY_PREVIEW"
+      : structural
+        ? "CP_TEST_STRUCTURAL_PREVIEW"
+        : anchorReview
+          ? "CP_TEST_ANCHOR_PREVIEW"
+          : "CP_TEST_REVIEW_HTTP"
   ],
   "1",
 );
@@ -62,6 +65,10 @@ const pinPath = (id) => `${projectPath}/comment-pins/${id}`;
 const diffPath = (id) => `${pinPath(id)}/thread/scene-diff`;
 const applyPath = `${diffPath(pin)}/apply`;
 const renderer = process.env.CP_REVIEW_RENDERER ?? "webgl";
+const submissionBody = Promise.withResolvers();
+const holdSubmissionResponse = ["submission", "submission-mixed"].includes(
+  config.trajectoryCase,
+);
 // Tile rendering under SwiftShader is substantially slower with a live PLY.
 const compactGaussian = renderer === "webgpu" && Boolean(gaussianId);
 const root = new URL("../", import.meta.url);
@@ -71,6 +78,37 @@ const tsconfig = JSON.parse(
 const server = await createServer({
   configFile: false,
   root: fileURLToPath(root),
+  plugins: holdSubmissionResponse
+    ? [
+        {
+          name: "held-submission-response",
+          configureServer({ middlewares }) {
+            middlewares.use(async (req, res, next) => {
+              if (
+                req.method !== "GET" ||
+                req.url !== `${scenePath}?submission=1`
+              )
+                return next();
+              try {
+                const response = await fetch(`${backend}${scenePath}`, {
+                  headers,
+                });
+                assert.equal(response.status, 200);
+                res.writeHead(200, {
+                  "Content-Type": "application/json",
+                  ETag: response.headers.get("etag"),
+                });
+                res.flushHeaders();
+                await submissionBody.promise;
+                res.end(await response.text());
+              } catch (error) {
+                next(error);
+              }
+            });
+          },
+        },
+      ]
+    : [],
   css: { postcss: { plugins: [tailwind()] } },
   resolve: {
     alias: [
@@ -208,6 +246,22 @@ async function run() {
     const { verifyStructuralReview } =
       await import("./scene-review-fixture/verify-structural-review.mjs");
     return verifyStructuralReview({ browser, origin, renderer, token, config });
+  }
+  if (trajectory) {
+    const { verifyTrajectoryReview } =
+      await import("./scene-review-fixture/verify-trajectory-review.mjs");
+    try {
+      return await verifyTrajectoryReview({
+        browser,
+        origin,
+        renderer,
+        token,
+        config,
+        releaseSubmissionBody: submissionBody.resolve,
+      });
+    } finally {
+      submissionBody.resolve();
+    }
   }
   if (anchorReview) {
     const { verifyAnchorReview } =

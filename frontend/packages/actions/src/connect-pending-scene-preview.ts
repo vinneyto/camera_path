@@ -40,6 +40,7 @@ export function connectPendingScenePreview(
   let queued = false;
   let confirmingFiles: AbortSignal | undefined;
   let authorized: { discovery: string; base: SceneReviewBase } | undefined;
+  let refreshingRoute: typeof authorized;
   let published:
     | {
         base: SceneReviewBase;
@@ -47,10 +48,11 @@ export function connectPendingScenePreview(
         assets: string;
       }
     | undefined;
-  function retire() {
+  function retire(refresh?: Parameters<typeof clearPendingScenePreview>[0]) {
     published = undefined;
     authorized = undefined;
-    clearPendingScenePreview();
+    refreshingRoute = undefined;
+    return clearPendingScenePreview(refresh);
   }
 
   function refresh() {
@@ -94,17 +96,25 @@ export function connectPendingScenePreview(
         throw new Error("Pending proposals are unavailable.");
       return response.data;
     }
-    function retireIfChanged(identity: string) {
+    function retireIfChanged(
+      discovery: Awaited<ReturnType<typeof discover>>,
+      identity: string,
+    ) {
       // Another thread's new revision can invalidate the selected thread's
       // combined frame even when its own Apply pair has not changed.
-      const current = authorized ?? published;
-      if (current && current.discovery !== identity) retire();
+      const current = authorized ?? published ?? refreshingRoute;
+      if (
+        current &&
+        current.discovery !== identity &&
+        retire({ refresh: { discovery, access } })
+      )
+        refreshingRoute = { discovery: identity, base: current.base };
     }
     try {
       const discovery = await discover();
       if (signal.aborted || !access.isCurrent()) return;
       const identity = JSON.stringify(discovery);
-      retireIfChanged(identity);
+      retireIfChanged(discovery, identity);
       // Presence is independent of the canonical scene and asset readiness.
       // A failed read can retire a preview, but isn't evidence of deletion.
       recordPendingSceneProposalPins(discovery, access);
@@ -129,7 +139,7 @@ export function connectPendingScenePreview(
       const confirmedIdentity =
         confirmed === discovery ? identity : JSON.stringify(confirmed);
       if (confirmedIdentity !== identity) {
-        retireIfChanged(confirmedIdentity);
+        retireIfChanged(confirmed, confirmedIdentity);
         recordPendingSceneProposalPins(confirmed, access);
         refresh();
         return;
@@ -157,7 +167,7 @@ export function connectPendingScenePreview(
           if (signal.aborted || !access.isCurrent()) return;
           const latestIdentity = JSON.stringify(latest);
           if (latestIdentity !== identity) {
-            retireIfChanged(latestIdentity);
+            retireIfChanged(latest, latestIdentity);
             recordPendingSceneProposalPins(latest, access);
             refresh();
             return;
@@ -175,6 +185,7 @@ export function connectPendingScenePreview(
       )
         return;
       if (providePendingScenePreview(base, discovery, assets, access)) {
+        refreshingRoute = undefined;
         published = {
           base,
           discovery: identity,
@@ -191,7 +202,7 @@ export function connectPendingScenePreview(
   const unsubscribe = client.getQueryCache().subscribe((event) => {
     if (event.type !== "updated") return;
     const next = readBase();
-    const current = authorized ?? published;
+    const current = authorized ?? published ?? refreshingRoute;
     if (current && !samePendingSceneBase(current.base, next)) {
       request?.abort();
       retire();

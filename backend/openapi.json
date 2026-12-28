@@ -1108,6 +1108,42 @@
         "title": "CameraOrientationKeyframeUpdate",
         "type": "object"
       },
+      "CameraProposalProjection": {
+        "additionalProperties": false,
+        "properties": {
+          "pipeline": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProjectedPipeline"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "scene_revision": {
+            "title": "Scene Revision",
+            "type": "integer"
+          },
+          "trajectory": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProjectedTrajectory"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "scene_revision",
+          "trajectory",
+          "pipeline"
+        ],
+        "title": "CameraProposalProjection",
+        "type": "object"
+      },
       "CameraTrackUpdate": {
         "properties": {
           "default_aim": {
@@ -2092,6 +2128,17 @@
       "CommentSceneDiff": {
         "additionalProperties": false,
         "properties": {
+          "camera_projection": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CameraProposalProjection"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Exact camera-route and/or private pipeline-draft Before/After. Omitted on other drafts; null when camera or pipeline dependencies no longer match."
+          },
           "operations": {
             "items": {
               "discriminator": {
@@ -2103,7 +2150,9 @@
                   "delete_light": "#/components/schemas/SceneDiffDeleteLight",
                   "delete_model": "#/components/schemas/SceneDiffDeleteModel",
                   "group_objects": "#/components/schemas/SceneDiffGroupObjects",
+                  "set_pipeline_draft": "#/components/schemas/SceneDiffSetPipelineDraft",
                   "set_skybox": "#/components/schemas/SceneDiffSetSkybox",
+                  "set_trajectory": "#/components/schemas/SceneDiffSetTrajectory",
                   "ungroup_objects": "#/components/schemas/SceneDiffUngroupObjects",
                   "update_light": "#/components/schemas/SceneDiffUpdateLight",
                   "update_model": "#/components/schemas/SceneDiffUpdateModel"
@@ -2143,6 +2192,12 @@
                 },
                 {
                   "$ref": "#/components/schemas/SceneDiffCreateAnchor"
+                },
+                {
+                  "$ref": "#/components/schemas/SceneDiffSetTrajectory"
+                },
+                {
+                  "$ref": "#/components/schemas/SceneDiffSetPipelineDraft"
                 }
               ]
             },
@@ -2229,6 +2284,17 @@
       "CommentSceneProposal": {
         "additionalProperties": false,
         "properties": {
+          "camera_projection": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CameraProposalProjection"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Exact camera-route and/or private pipeline-draft Before/After. Omitted on other drafts; null when camera or pipeline dependencies no longer match."
+          },
           "operations": {
             "items": {
               "discriminator": {
@@ -2240,7 +2306,9 @@
                   "delete_light": "#/components/schemas/SceneDiffDeleteLight",
                   "delete_model": "#/components/schemas/SceneDiffDeleteModel",
                   "group_objects": "#/components/schemas/SceneDiffGroupObjects",
+                  "set_pipeline_draft": "#/components/schemas/SceneDiffSetPipelineDraft",
                   "set_skybox": "#/components/schemas/SceneDiffSetSkybox",
+                  "set_trajectory": "#/components/schemas/SceneDiffSetTrajectory",
                   "ungroup_objects": "#/components/schemas/SceneDiffUngroupObjects",
                   "update_light": "#/components/schemas/SceneDiffUpdateLight",
                   "update_model": "#/components/schemas/SceneDiffUpdateModel"
@@ -2280,6 +2348,12 @@
                 },
                 {
                   "$ref": "#/components/schemas/SceneDiffCreateAnchor"
+                },
+                {
+                  "$ref": "#/components/schemas/SceneDiffSetTrajectory"
+                },
+                {
+                  "$ref": "#/components/schemas/SceneDiffSetPipelineDraft"
                 }
               ]
             },
@@ -6187,6 +6261,61 @@
         "title": "ProjectedFile",
         "type": "object"
       },
+      "ProjectedPipeline": {
+        "additionalProperties": false,
+        "properties": {
+          "after": {
+            "$ref": "#/components/schemas/ProjectedPipelineDraft"
+          },
+          "before": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProjectedPipelineDraft"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "before",
+          "after"
+        ],
+        "title": "ProjectedPipeline",
+        "type": "object"
+      },
+      "ProjectedPipelineDraft": {
+        "additionalProperties": false,
+        "properties": {
+          "definition": {
+            "$ref": "#/components/schemas/JobDefinition"
+          },
+          "job_id": {
+            "format": "uuid",
+            "title": "Job Id",
+            "type": "string"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          }
+        },
+        "required": [
+          "job_id",
+          "name",
+          "definition"
+        ],
+        "title": "ProjectedPipelineDraft",
+        "type": "object"
+      },
       "ProjectedSceneObject": {
         "properties": {
           "download_url": {
@@ -6407,6 +6536,23 @@
         "title": "ProjectedSceneObject",
         "type": "object"
       },
+      "ProjectedTrajectory": {
+        "additionalProperties": false,
+        "properties": {
+          "after": {
+            "$ref": "#/components/schemas/CompiledTrajectory"
+          },
+          "before": {
+            "$ref": "#/components/schemas/CompiledTrajectory"
+          }
+        },
+        "required": [
+          "before",
+          "after"
+        ],
+        "title": "ProjectedTrajectory",
+        "type": "object"
+      },
       "PromptInput": {
         "additionalProperties": false,
         "properties": {
@@ -6422,6 +6568,175 @@
           "prompt"
         ],
         "title": "PromptInput",
+        "type": "object"
+      },
+      "ProposalPipelineDefinition": {
+        "additionalProperties": false,
+        "properties": {
+          "passes": {
+            "description": "Ordered passes. Each pass ID must be unique within the job.",
+            "items": {
+              "discriminator": {
+                "mapping": {
+                  "edit_image": "#/components/schemas/EditImagePass",
+                  "generate_3dgs": "#/components/schemas/Generate3dgsPass",
+                  "generate_image": "#/components/schemas/GenerateImagePass",
+                  "replace_anchor_with_asset": "#/components/schemas/ReplaceAnchorPass"
+                },
+                "propertyName": "type"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/GenerateImagePass"
+                },
+                {
+                  "$ref": "#/components/schemas/EditImagePass"
+                },
+                {
+                  "$ref": "#/components/schemas/Generate3dgsPass"
+                },
+                {
+                  "$ref": "#/components/schemas/ReplaceAnchorPass"
+                }
+              ]
+            },
+            "maxItems": 100,
+            "title": "Passes",
+            "type": "array"
+          },
+          "project_id": {
+            "format": "uuid",
+            "title": "Project Id",
+            "type": "string"
+          },
+          "schema_version": {
+            "const": 1,
+            "default": 1,
+            "title": "Schema Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "project_id",
+          "passes"
+        ],
+        "title": "ProposalPipelineDefinition",
+        "type": "object"
+      },
+      "ProposalSpiralSegment": {
+        "additionalProperties": false,
+        "properties": {
+          "axial_law": {
+            "default": "smoothstep",
+            "enum": [
+              "linear",
+              "smoothstep"
+            ],
+            "title": "Axial Law",
+            "type": "string"
+          },
+          "center_anchor_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Center Anchor Id",
+            "type": "string"
+          },
+          "direction": {
+            "default": "ccw",
+            "enum": [
+              "cw",
+              "ccw"
+            ],
+            "title": "Direction",
+            "type": "string"
+          },
+          "end_anchor_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "End Anchor Id",
+            "type": "string"
+          },
+          "id": {
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "const": "spiral",
+            "title": "Kind",
+            "type": "string"
+          },
+          "radial_law": {
+            "default": "smoothstep",
+            "enum": [
+              "linear",
+              "smoothstep"
+            ],
+            "title": "Radial Law",
+            "type": "string"
+          },
+          "start_anchor_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Start Anchor Id",
+            "type": "string"
+          },
+          "turns": {
+            "default": 1.0,
+            "exclusiveMinimum": 0.0,
+            "maximum": 100.0,
+            "title": "Turns",
+            "type": "number"
+          }
+        },
+        "required": [
+          "start_anchor_id",
+          "center_anchor_id",
+          "end_anchor_id",
+          "id",
+          "kind"
+        ],
+        "title": "ProposalSpiralSegment",
+        "type": "object"
+      },
+      "ProposalSplineSegment": {
+        "additionalProperties": false,
+        "properties": {
+          "anchor_ids": {
+            "items": {
+              "maxLength": 128,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 16,
+            "minItems": 2,
+            "title": "Anchor Ids",
+            "type": "array"
+          },
+          "id": {
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "const": "spline",
+            "title": "Kind",
+            "type": "string"
+          },
+          "tension": {
+            "default": 0.0,
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Tension",
+            "type": "number"
+          }
+        },
+        "required": [
+          "anchor_ids",
+          "id",
+          "kind"
+        ],
+        "title": "ProposalSplineSegment",
         "type": "object"
       },
       "PublicCommentMessage": {
@@ -6824,7 +7139,9 @@
                   "delete_light": "#/components/schemas/SceneDiffDeleteLight",
                   "delete_model": "#/components/schemas/SceneDiffDeleteModel",
                   "group_objects": "#/components/schemas/SceneDiffGroupObjects",
+                  "set_pipeline_draft": "#/components/schemas/SceneDiffSetPipelineDraft",
                   "set_skybox": "#/components/schemas/SceneDiffSetSkybox",
+                  "set_trajectory": "#/components/schemas/SceneDiffSetTrajectory",
                   "ungroup_objects": "#/components/schemas/SceneDiffUngroupObjects",
                   "update_light": "#/components/schemas/SceneDiffUpdateLight",
                   "update_model": "#/components/schemas/SceneDiffUpdateModel"
@@ -6864,6 +7181,12 @@
                 },
                 {
                   "$ref": "#/components/schemas/SceneDiffCreateAnchor"
+                },
+                {
+                  "$ref": "#/components/schemas/SceneDiffSetTrajectory"
+                },
+                {
+                  "$ref": "#/components/schemas/SceneDiffSetPipelineDraft"
                 }
               ]
             },
@@ -7575,6 +7898,41 @@
         "title": "SceneDiffProjection",
         "type": "object"
       },
+      "SceneDiffSetPipelineDraft": {
+        "additionalProperties": false,
+        "properties": {
+          "definition": {
+            "$ref": "#/components/schemas/ProposalPipelineDefinition",
+            "description": "Pass definition for this project. Never queues a job."
+          },
+          "job_id": {
+            "format": "uuid",
+            "title": "Job Id",
+            "type": "string"
+          },
+          "mode": {
+            "enum": [
+              "create",
+              "replace"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "op": {
+            "const": "set_pipeline_draft",
+            "title": "Op",
+            "type": "string"
+          }
+        },
+        "required": [
+          "op",
+          "mode",
+          "job_id",
+          "definition"
+        ],
+        "title": "SceneDiffSetPipelineDraft",
+        "type": "object"
+      },
       "SceneDiffSetSkybox": {
         "additionalProperties": false,
         "properties": {
@@ -7613,6 +7971,46 @@
           "asset"
         ],
         "title": "SceneDiffSetSkybox",
+        "type": "object"
+      },
+      "SceneDiffSetTrajectory": {
+        "additionalProperties": false,
+        "properties": {
+          "op": {
+            "const": "set_trajectory",
+            "title": "Op",
+            "type": "string"
+          },
+          "segments": {
+            "description": "Ordered replacement route using saved anchors.",
+            "items": {
+              "discriminator": {
+                "mapping": {
+                  "spiral": "#/components/schemas/ProposalSpiralSegment",
+                  "spline": "#/components/schemas/ProposalSplineSegment"
+                },
+                "propertyName": "kind"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/ProposalSplineSegment"
+                },
+                {
+                  "$ref": "#/components/schemas/ProposalSpiralSegment"
+                }
+              ]
+            },
+            "maxItems": 16,
+            "minItems": 1,
+            "title": "Segments",
+            "type": "array"
+          }
+        },
+        "required": [
+          "op",
+          "segments"
+        ],
+        "title": "SceneDiffSetTrajectory",
         "type": "object"
       },
       "SceneDiffUngroupObjects": {
@@ -8478,6 +8876,282 @@
           "type"
         ],
         "title": "ScenePrimitive",
+        "type": "object"
+      },
+      "SceneTextLabel": {
+        "properties": {
+          "format": {
+            "description": "Plain text or safe Markdown; no raw HTML or active content.",
+            "enum": [
+              "plain",
+              "markdown"
+            ],
+            "title": "Format",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "line_mode": {
+            "description": "Single-line never wraps and ellipsizes fixed-width overflow.",
+            "enum": [
+              "single-line",
+              "multiline"
+            ],
+            "title": "Line Mode",
+            "type": "string"
+          },
+          "max_height_px": {
+            "anyOf": [
+              {
+                "maximum": 768.0,
+                "minimum": 32.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Scrollable multiline height cap in CSS pixels. Null disables scrolling.",
+            "title": "Max Height Px"
+          },
+          "position": {
+            "description": "World-space [x, y, z] point.",
+            "maxItems": 3,
+            "minItems": 3,
+            "prefixItems": [
+              {
+                "maximum": 1000000000.0,
+                "minimum": -1000000000.0,
+                "type": "number"
+              },
+              {
+                "maximum": 1000000000.0,
+                "minimum": -1000000000.0,
+                "type": "number"
+              },
+              {
+                "maximum": 1000000000.0,
+                "minimum": -1000000000.0,
+                "type": "number"
+              }
+            ],
+            "title": "Position",
+            "type": "array"
+          },
+          "project_id": {
+            "title": "Project Id",
+            "type": "string"
+          },
+          "text": {
+            "description": "Authored text preserved verbatim; whitespace-only and NUL are rejected.",
+            "maxLength": 8192,
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          },
+          "width_px": {
+            "anyOf": [
+              {
+                "maximum": 1024.0,
+                "minimum": 48.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Fixed outer width in CSS pixels. Null fits to the content.",
+            "title": "Width Px"
+          }
+        },
+        "required": [
+          "id",
+          "project_id",
+          "position",
+          "text",
+          "line_mode",
+          "format",
+          "width_px",
+          "max_height_px"
+        ],
+        "title": "SceneTextLabel",
+        "type": "object"
+      },
+      "SceneTextLabelCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "format": {
+            "default": "plain",
+            "description": "Plain text or safe Markdown; no raw HTML or active content.",
+            "enum": [
+              "plain",
+              "markdown"
+            ],
+            "title": "Format",
+            "type": "string"
+          },
+          "line_mode": {
+            "default": "single-line",
+            "description": "Single-line never wraps and ellipsizes fixed-width overflow.",
+            "enum": [
+              "single-line",
+              "multiline"
+            ],
+            "title": "Line Mode",
+            "type": "string"
+          },
+          "max_height_px": {
+            "anyOf": [
+              {
+                "maximum": 768.0,
+                "minimum": 32.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Scrollable multiline height cap in CSS pixels. Null disables scrolling.",
+            "title": "Max Height Px"
+          },
+          "position": {
+            "description": "World-space [x, y, z] point.",
+            "maxItems": 3,
+            "minItems": 3,
+            "prefixItems": [
+              {
+                "maximum": 1000000000.0,
+                "minimum": -1000000000.0,
+                "type": "number"
+              },
+              {
+                "maximum": 1000000000.0,
+                "minimum": -1000000000.0,
+                "type": "number"
+              },
+              {
+                "maximum": 1000000000.0,
+                "minimum": -1000000000.0,
+                "type": "number"
+              }
+            ],
+            "title": "Position",
+            "type": "array"
+          },
+          "text": {
+            "description": "Authored text preserved verbatim; whitespace-only and NUL are rejected.",
+            "maxLength": 8192,
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          },
+          "width_px": {
+            "anyOf": [
+              {
+                "maximum": 1024.0,
+                "minimum": 48.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Fixed outer width in CSS pixels. Null fits to the content.",
+            "title": "Width Px"
+          }
+        },
+        "required": [
+          "position",
+          "text"
+        ],
+        "title": "SceneTextLabelCreate",
+        "type": "object"
+      },
+      "SceneTextLabelUpdate": {
+        "additionalProperties": false,
+        "minProperties": 1,
+        "properties": {
+          "format": {
+            "description": "Plain text or safe Markdown; no raw HTML or active content.",
+            "enum": [
+              "plain",
+              "markdown"
+            ],
+            "title": "Format",
+            "type": "string"
+          },
+          "line_mode": {
+            "description": "Single-line never wraps and ellipsizes fixed-width overflow.",
+            "enum": [
+              "single-line",
+              "multiline"
+            ],
+            "title": "Line Mode",
+            "type": "string"
+          },
+          "max_height_px": {
+            "anyOf": [
+              {
+                "maximum": 768.0,
+                "minimum": 32.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Scrollable multiline height cap in CSS pixels. Null disables scrolling.",
+            "title": "Max Height Px"
+          },
+          "position": {
+            "description": "World-space [x, y, z] point.",
+            "maxItems": 3,
+            "minItems": 3,
+            "prefixItems": [
+              {
+                "maximum": 1000000000.0,
+                "minimum": -1000000000.0,
+                "type": "number"
+              },
+              {
+                "maximum": 1000000000.0,
+                "minimum": -1000000000.0,
+                "type": "number"
+              },
+              {
+                "maximum": 1000000000.0,
+                "minimum": -1000000000.0,
+                "type": "number"
+              }
+            ],
+            "title": "Position",
+            "type": "array"
+          },
+          "text": {
+            "description": "Authored text preserved verbatim; whitespace-only and NUL are rejected.",
+            "maxLength": 8192,
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          },
+          "width_px": {
+            "anyOf": [
+              {
+                "maximum": 1024.0,
+                "minimum": 48.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Fixed outer width in CSS pixels. Null fits to the content.",
+            "title": "Width Px"
+          }
+        },
+        "title": "SceneTextLabelUpdate",
         "type": "object"
       },
       "SessionResponse": {
@@ -21104,6 +21778,484 @@
         "summary": "Update a scene point",
         "tags": [
           "Scene points"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/scene-text-labels": {
+      "get": {
+        "description": "List saved standalone text labels at the current project revision.",
+        "operationId": "listSceneTextLabels",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SceneTextLabel"
+                  },
+                  "title": "Response Listscenetextlabels",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response",
+            "headers": {
+              "ETag": {
+                "description": "Project revision for this result.",
+                "schema": {
+                  "examples": [
+                    "\"4\""
+                  ],
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The requested resource was not found."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List scene text labels",
+        "tags": [
+          "Scene text labels"
+        ]
+      },
+      "post": {
+        "description": "Save standalone text at a world-space point without creating scene geometry. Defaults to plain text, single-line, fit to content and no vertical scrolling.",
+        "operationId": "createSceneTextLabel",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": true,
+            "schema": {
+              "examples": [
+                "\"4\""
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SceneTextLabelCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SceneTextLabel"
+                }
+              }
+            },
+            "description": "Successful Response",
+            "headers": {
+              "ETag": {
+                "description": "Project revision for this result.",
+                "schema": {
+                  "examples": [
+                    "\"4\""
+                  ],
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Valid editor session or agent API key required."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The requested resource was not found."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Revision or reference conflict."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid request or trajectory geometry."
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The If-Match header is required."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create a scene text label",
+        "tags": [
+          "Scene text labels"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/scene-text-labels/{label_id}": {
+      "delete": {
+        "description": "Delete the standalone label without changing other scene resources.",
+        "operationId": "deleteSceneTextLabel",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "label_id",
+            "required": true,
+            "schema": {
+              "title": "Label Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": true,
+            "schema": {
+              "examples": [
+                "\"4\""
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response",
+            "headers": {
+              "ETag": {
+                "description": "Project revision for this result.",
+                "schema": {
+                  "examples": [
+                    "\"4\""
+                  ],
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Valid editor session or agent API key required."
+          },
+          "403": {
+            "description": "Destructive permission required for agent keys."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The requested resource was not found."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Revision or reference conflict."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid request or trajectory geometry."
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The If-Match header is required."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Delete a scene text label",
+        "tags": [
+          "Scene text labels"
+        ]
+      },
+      "get": {
+        "description": "Read saved text, world-space position and layout at the current project revision.",
+        "operationId": "getSceneTextLabel",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "label_id",
+            "required": true,
+            "schema": {
+              "title": "Label Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SceneTextLabel"
+                }
+              }
+            },
+            "description": "Successful Response",
+            "headers": {
+              "ETag": {
+                "description": "Project revision for this result.",
+                "schema": {
+                  "examples": [
+                    "\"4\""
+                  ],
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The requested resource was not found."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get a scene text label",
+        "tags": [
+          "Scene text labels"
+        ]
+      },
+      "patch": {
+        "description": "Change position, text or layout without changing the saved ID. Omitted fields are preserved; null clears the width or height. Changing layout never rewrites text.",
+        "operationId": "updateSceneTextLabel",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "label_id",
+            "required": true,
+            "schema": {
+              "title": "Label Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": true,
+            "schema": {
+              "examples": [
+                "\"4\""
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SceneTextLabelUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SceneTextLabel"
+                }
+              }
+            },
+            "description": "Successful Response",
+            "headers": {
+              "ETag": {
+                "description": "Project revision for this result.",
+                "schema": {
+                  "examples": [
+                    "\"4\""
+                  ],
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Valid editor session or agent API key required."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The requested resource was not found."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Revision or reference conflict."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid request or trajectory geometry."
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The If-Match header is required."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Update a scene text label",
+        "tags": [
+          "Scene text labels"
         ]
       }
     },

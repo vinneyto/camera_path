@@ -104,6 +104,7 @@ const objects: SceneObject[] = [
 const base = { objects, etag: header.get("ETag")! };
 client.setQueryData(sceneKey, { data: objects, status: 200, headers: header });
 client.setQueryData(editorSessionQueryKey, {
+  session_id: "fixture-review-session",
   user_id: "fixture-editor",
   username: "fixture-editor",
 });

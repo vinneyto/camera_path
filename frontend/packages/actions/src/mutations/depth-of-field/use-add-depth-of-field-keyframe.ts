@@ -15,6 +15,7 @@ export function useAddDepthOfFieldKeyframe(explicitProjectId?: string) {
   const queryClient = useQueryClient();
 
   return useSceneWriteMutation({
+    writeScope: "trajectory",
     mutationFn: (keyframe: DepthOfFieldKeyframeCreate) =>
       projectApi.addDepthOfFieldKeyframe(projectId, keyframe),
     onSuccess: () =>

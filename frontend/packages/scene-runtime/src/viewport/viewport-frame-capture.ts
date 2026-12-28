@@ -53,7 +53,8 @@ export class ViewportFrameCapture {
 
   // Cancellation followed by another request in the same turn must not
   // inherit the previous request's canonical readiness.
-  readPixelRequest = (): object | undefined => this.pending;
+  readPixelRequest = ():
+    Readonly<{ requiresPresentation: boolean }> | undefined => this.pending;
 
   observePixelRequest = (listener: () => void) => {
     this.captureObservers.add(listener);
@@ -113,6 +114,10 @@ export class ViewportFrameCapture {
     this.notifyRendererSession();
     if (this.waiters.size) invalidate();
     return connection.disconnect;
+  }
+
+  ownsRenderer(disconnect: () => void) {
+    return this.connection?.disconnect === disconnect;
   }
 
   /** Check the mounted renderer even between presentation or loss events. */
@@ -207,6 +212,7 @@ export class ViewportFrameCapture {
       const abort = () => finish();
       const timer = setTimeout(abort, 4000);
       const finish = (capture?: Capture, frame?: PresentedSceneFrame) => {
+        if (this.pending !== request) return;
         this.pending = undefined;
         this.captureObservers.forEach((notify) => notify());
         clearTimeout(timer);
@@ -219,7 +225,8 @@ export class ViewportFrameCapture {
           reject(error);
         }
       };
-      this.pending = { finish, requiresPresentation };
+      const request = { finish, requiresPresentation };
+      this.pending = request;
       this.captureObservers.forEach((notify) => notify());
       signal.addEventListener("abort", abort, { once: true });
       this.connection.invalidate();

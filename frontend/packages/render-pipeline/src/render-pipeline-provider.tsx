@@ -75,6 +75,11 @@ export function RenderPipelineProvider({
   const scene = useThree((state) => state.scene);
   const layersRef = useRef(new Map<symbol, RenderPipelineLayer>());
   const effectsRef = useRef(new Map<symbol, RenderPipelineEffect>());
+  const frameGuards = useRef(new Set<() => boolean>());
+  const registerFrameGuard = useCallback((handler: () => boolean) => {
+    frameGuards.current.add(handler);
+    return () => frameGuards.current.delete(handler);
+  }, []);
   const afterRenderRef = useRef(new Set<() => void>());
   const registerAfterRender = useCallback((handler: () => void) => {
     afterRenderRef.current.add(handler);
@@ -290,6 +295,7 @@ export function RenderPipelineProvider({
       registerBackground,
       getOpaqueViewDepth,
       registerAfterRender,
+      registerFrameGuard,
       registerEffect,
       registerLayer,
       renderer,
@@ -304,6 +310,7 @@ export function RenderPipelineProvider({
       registerBackground,
       getOpaqueViewDepth,
       registerAfterRender,
+      registerFrameGuard,
       registerEffect,
       registerLayer,
       renderer,
@@ -415,6 +422,7 @@ export function RenderPipelineProvider({
 
   useFrame(() => {
     if (resourcesRef.current) {
+      for (const canSubmit of frameGuards.current) if (!canSubmit()) return;
       resourcesRef.current.selectionOutline.setEnabled(
         selectionOutlineCount.current > 0,
       );

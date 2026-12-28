@@ -2,21 +2,20 @@
 import { Slot } from "@camera-path/slots";
 
 import { useEditorActions, useSeekPlayback } from "@camera-path/actions";
-import { useCompiledTrajectoryResource } from "@camera-path/api/resources";
-import { usePlaybackState, useSceneInteraction } from "@camera-path/store";
+import { useDisplayedTrajectory } from "@camera-path/api/resources";
+import { usePlaybackState } from "@camera-path/store";
+import { useTrajectorySelection } from "@camera-path/store/use-trajectory-selection";
 
 import { trajectoryObjectId } from "@camera-path/types/trajectory-object-id";
 import { Button } from "@camera-path/ui-kit";
 import { TimelineStack } from "@camera-path/ui-kit/timeline/timeline-stack";
 import { X } from "lucide-react";
 export function TrajectoryPanelSlot() {
-  const query = useCompiledTrajectoryResource();
+  const { trajectory, readOnly } = useDisplayedTrajectory();
   const playback = usePlaybackState();
-  const selected =
-    useSceneInteraction().selectedObjectId === trajectoryObjectId;
+  const selected = useTrajectorySelection();
   const select = useEditorActions().selectObject;
   const seek = useSeekPlayback();
-  const trajectory = query.data?.data;
   if (!trajectory?.position_segments.length) return null;
   return (
     <div className="overflow-hidden rounded-lg border bg-background/90 shadow-lg backdrop-blur-md">
@@ -29,6 +28,11 @@ export function TrajectoryPanelSlot() {
               <span className="text-[10px] text-muted-foreground">
                 {trajectory.total_length.toFixed(2)} m
               </span>
+              {readOnly && (
+                <span className="text-[10px] text-muted-foreground">
+                  Read-only comparison
+                </span>
+              )}
             </div>
             <div className="flex items-center gap-1.5">
               <Button
@@ -43,14 +47,16 @@ export function TrajectoryPanelSlot() {
               </Button>
             </div>
           </div>
-          <div className="overflow-hidden rounded-md border bg-card">
-            <TimelineStack
-              pathPosition={playback.pathPosition}
-              onScrub={(position) => void seek(position)}
-            >
-              <Slot name="timeline.tracks" />
-            </TimelineStack>
-          </div>
+          {!readOnly && (
+            <div className="overflow-hidden rounded-md border bg-card">
+              <TimelineStack
+                pathPosition={playback.pathPosition}
+                onScrub={(position) => void seek(position)}
+              >
+                <Slot name="timeline.tracks" />
+              </TimelineStack>
+            </div>
+          )}
         </section>
       )}
     </div>

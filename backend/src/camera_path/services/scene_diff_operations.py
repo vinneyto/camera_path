@@ -1,6 +1,7 @@
 """Finite, typed scene-diff payloads and in-transaction application (no HTTP dispatch)."""
 
 from typing import Annotated, Literal
+from uuid import UUID
 
 from pydantic import (
     AfterValidator,
@@ -15,11 +16,12 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from typing_extensions import TypedDict
 
-from camera_path.models import AnchorCreate
+from camera_path.models import AnchorCreate, SpiralSegment, SplineSegment
 from camera_path.persistence.marker_conversions import ArchivedCommentThreadRecord
 from camera_path.persistence.records import CommentPinRecord, SceneObjectRecord
 from camera_path.repositories.exceptions import ReferenceConflictError
 from camera_path.repositories.scene_object import SceneObjectRepository
+from camera_path.services.job_pass_models import JobDefinition
 from camera_path.services.scene_lights import SceneLight
 from camera_path.services.scene_objects import Quaternion, Scale3, Vec3, require_scene_model_file
 from camera_path.services.scene_primitives import ScenePrimitive
@@ -181,6 +183,55 @@ class SceneDiffDecomposeGlb(SceneDiffObject):
 STRUCTURAL_COMMANDS = (SceneDiffGroupObjects, SceneDiffUngroupObjects, SceneDiffDecomposeGlb)
 
 
+class ProposalSplineSegment(SplineSegment):
+    model_config = ConfigDict(extra="forbid")
+    id: NewPlacementId
+    kind: Literal["spline"]
+    anchor_ids: list[SceneId] = Field(min_length=2, max_length=16)
+
+
+class ProposalSpiralSegment(SpiralSegment):
+    model_config = ConfigDict(extra="forbid")
+    id: NewPlacementId
+    kind: Literal["spiral"]
+    start_anchor_id: SceneId
+    center_anchor_id: SceneId
+    end_anchor_id: SceneId
+
+
+ProposalSegment = Annotated[
+    ProposalSplineSegment | ProposalSpiralSegment, Field(discriminator="kind")
+]
+
+
+class SceneDiffSetTrajectory(SceneDiffObject):
+    op: Literal["set_trajectory"]
+    segments: list[ProposalSegment] = Field(
+        min_length=1, max_length=16, description="Ordered replacement route using saved anchors."
+    )
+
+    @model_validator(mode="after")
+    def unique_segment_ids(self):
+        distinct_members([segment.id for segment in self.segments])
+        return self
+
+
+class ProposalPipelineDefinition(JobDefinition):
+    project_id: UUID
+
+
+class SceneDiffSetPipelineDraft(SceneDiffObject):
+    op: Literal["set_pipeline_draft"]
+    mode: Literal["create", "replace"]
+    job_id: UUID
+    definition: ProposalPipelineDefinition = Field(
+        description="Pass definition for this project. Never queues a job."
+    )
+
+
+CAMERA_COMMANDS = (SceneDiffSetTrajectory, SceneDiffSetPipelineDraft)
+
+
 SceneDiffPlacementOperation = (
     SceneDiffCreateModel
     | SceneDiffUpdateModel
@@ -194,7 +245,11 @@ SceneDiffPlacementOperation = (
     | SceneDiffDecomposeGlb
 )
 SceneDiffOperation = Annotated[
-    SceneDiffPlacementOperation | SceneDiffCreateAnchor, Field(discriminator="op")
+    SceneDiffPlacementOperation
+    | SceneDiffCreateAnchor
+    | SceneDiffSetTrajectory
+    | SceneDiffSetPipelineDraft,
+    Field(discriminator="op"),
 ]
 
 

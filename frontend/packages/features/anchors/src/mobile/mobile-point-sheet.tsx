@@ -7,6 +7,7 @@ import { useAuth } from "@camera-path/api/identity/auth-provider";
 import { useSceneModels } from "@camera-path/api/resources";
 import {
   useHasPendingSceneProposal,
+  usePendingScenePreview,
   useSceneReviewActive,
   useSceneReviewAvailable,
 } from "@camera-path/store";
@@ -96,6 +97,7 @@ export function MobilePointSheet({
       ? undefined
       : (thread?.pin ?? publicPin);
   const hasProposal = useHasPendingSceneProposal(pinId);
+  const trajectoryPreview = usePendingScenePreview();
   const canCompare =
     canReview && !!pin && hasProposal && !drawing && editDraft === null;
   const comparisonDisabled =
@@ -109,6 +111,11 @@ export function MobilePointSheet({
     MOBILE_POINT_MARKER_SELECTED_HALF_EXTENT[selection.kind],
     onFrameChange,
     canCompare ? (comparisonDisabled ? "disabled" : "enabled") : undefined,
+    canCompare &&
+      !comparisonDisabled &&
+      !!pinId &&
+      pinId === trajectoryPreview?.trajectoryPinId &&
+      !!trajectoryPreview.presentation.trajectory?.position_segments.length,
   );
   const model = models.data?.data.find((item) => item.id === surface?.modelId);
   const fallback = model?.primitive
