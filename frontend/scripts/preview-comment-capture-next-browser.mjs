@@ -2,6 +2,10 @@ import assert from "node:assert/strict";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { chromium } from "playwright";
+import {
+  finishDiscoveryRoute,
+  withResponseWaits,
+} from "./preview-capture-network.mjs";
 
 const cfg = JSON.parse(process.env.CP_NEXT_PREVIEW_CAPTURE_CONFIG);
 const {
@@ -31,11 +35,13 @@ const cameras = [];
 const phases = [];
 const gates = [];
 const discoveryIds = new WeakMap();
-const failedRequests = new WeakSet();
+const interceptions = new Map();
+const routingFailure = Promise.withResolvers();
+const routeErrors = [];
+const exerciseLifetime = new AbortController();
 let lastDiscoveryId = 0;
 let permit;
 let page;
-let failure;
 async function reached(promise, message) {
   const abort = AbortSignal.timeout(16000);
   return Promise.race([
@@ -68,8 +74,9 @@ function notifyHold(gate) {
 async function waitForHeld(gate, afterId = 0) {
   const active = async () => {
     for (;;) {
+      assert.ok(!gate.released, `Discovery gate ${gate.revision} is closed`);
       const held = [...gate.outstanding.values()].findLast(
-        ({ proof }) => proof.requestId > afterId,
+        ({ proof, signal }) => !signal.aborted && proof.requestId > afterId,
       );
       if (held) return held;
       await gate.changed.promise;
@@ -82,16 +89,19 @@ async function waitForHeld(gate, afterId = 0) {
 }
 function activeHoldId(held) {
   if (!held) return null;
-  const { gate, request, proof } = held;
-  return !gate.released && gate.outstanding.get(request) === held
+  const { gate, request, proof, signal } = held;
+  return !signal.aborted &&
+    !gate.released &&
+    gate.outstanding.get(request) === held
     ? proof.requestId
     : null;
 }
 function releaseDiscovery(gate) {
   gate.released = true;
   gate.release.resolve();
+  notifyHold(gate);
 }
-try {
+async function exercise() {
   const context = await browser.newContext({
     viewport: { width: 1440, height: 660 },
     serviceWorkers: "block",
@@ -173,13 +183,12 @@ try {
   page.setDefaultTimeout(16000);
   page.on("pageerror", (error) => violations.push(error.message));
   page.on("requestfailed", (request) => {
-    if (!discoveryIds.has(request)) return;
-    failedRequests.add(request);
+    const interception = interceptions.get(request);
+    if (!interception || interception.controller.signal.aborted) return;
+    interception.controller.abort();
     for (const gate of gates) {
-      if (gate.outstanding.delete(request)) {
+      if (gate.outstanding.has(request))
         gate.canceled.push(discoveryIds.get(request));
-        notifyHold(gate);
-      }
     }
   });
   await page.route(`${origin}/api/v1/**`, async (route) => {
@@ -189,44 +198,56 @@ try {
       const requestId = ++lastDiscoveryId;
       discoveryIds.set(request, requestId);
       if (!gates.some((gate) => !gate.released)) return route.continue();
-      const response = await route.fetch({ maxRetries: 0 });
-      if (!response.ok()) return route.fulfill({ response });
-      const data = await response.json();
-      if (failedRequests.has(request)) return;
-      const gate = gates.find(
-        (gate) => !gate.released && data.scene_revision === gate.revision,
+      const controller = new AbortController();
+      const { signal } = controller;
+      const done = finishDiscoveryRoute(
+        route,
+        signal,
+        async (response, canceled) => {
+          const data = await response.json();
+          if (signal.aborted) return;
+          const gate = gates.find(
+            (gate) => !gate.released && data.scene_revision === gate.revision,
+          );
+          if (!gate) return;
+          const peer = completed[0]?.pin;
+          const entry = data.proposals.find(
+            ({ proposal_id }) => proposal_id === proposal,
+          );
+          assert.equal(entry?.revision, proposalRevision);
+          assert.ok(peer && entry.pin_ids.includes(peer));
+          const proof = {
+            requestId,
+            revision: data.scene_revision,
+            proposalRevision: entry.revision,
+            includesCommittedPin: true,
+          };
+          if (gate.announce) {
+            // The metadata PATCH itself publishes no comment event. This real
+            // discovery lets the connector observe the advance and refetch the
+            // canonical queries. Hold subsequent reads before they can rearm.
+            gate.announce = false;
+            gate.announcement = { label: "new-revision-discovered", ...proof };
+            return;
+          }
+          gate.outstanding.set(request, { gate, request, proof, signal });
+          notifyHold(gate);
+          try {
+            await Promise.race([gate.release.promise, canceled]);
+          } finally {
+            gate.outstanding.delete(request);
+            notifyHold(gate);
+          }
+        },
       );
-      if (!gate) return route.fulfill({ response });
-      const peer = completed[0]?.pin;
-      const entry = data.proposals.find(
-        ({ proposal_id }) => proposal_id === proposal,
-      );
-      assert.equal(entry?.revision, proposalRevision);
-      assert.ok(peer && entry.pin_ids.includes(peer));
-      const proof = {
-        requestId,
-        revision: data.scene_revision,
-        proposalRevision: entry.revision,
-        includesCommittedPin: true,
-      };
-      if (gate.announce) {
-        // The metadata PATCH itself publishes no comment event. This real
-        // discovery lets the connector observe the advance and refetch the
-        // canonical queries. Hold subsequent reads before they can rearm.
-        gate.announce = false;
-        gate.announcement = { label: "new-revision-discovered", ...proof };
-        return route.fulfill({ response });
-      }
-      gate.outstanding.set(request, { gate, request, proof });
-      notifyHold(gate);
-      await gate.release.promise;
+      interceptions.set(request, { controller, done });
       try {
-        await route.fulfill({ response });
+        await done;
       } catch (error) {
-        // A superseded discovery may cancel this client GET while held.
-        if (gate.outstanding.has(request)) throw error;
+        routeErrors.push({ requestId, error: error.stack ?? String(error) });
+        routingFailure.resolve(error);
       } finally {
-        if (gate.outstanding.delete(request)) notifyHold(gate);
+        interceptions.delete(request);
       }
       return;
     }
@@ -279,6 +300,10 @@ try {
     name: "New comment",
     exact: true,
   });
+  const observe = (criteria, operate) =>
+    withResponseWaits(page, criteria, operate, {
+      parentSignal: exerciseLifetime.signal,
+    });
   const pointerSites = [];
   const browserTurn = () =>
     page.evaluate(
@@ -476,42 +501,52 @@ try {
     const text = `Preview text-only Send ${i + 1}`;
     await field.fill(text);
     const baseRevision = cfg.sceneRevision + i;
-    const saved = page.waitForResponse(
-      (response) =>
-        new URL(response.url()).pathname === create &&
-        response.request().method() === "POST",
+    await observe(
+      [
+        [
+          "the Send receipt",
+          (response) =>
+            new URL(response.url()).pathname === create &&
+            response.request().method() === "POST",
+        ],
+        // Observe the application's real discovery refresh; do not fill its cache.
+        [
+          "the post-Send discovery",
+          async (response) =>
+            new URL(response.url()).pathname === pending &&
+            response.request().method() === "GET" &&
+            response.ok() &&
+            (await response.json()).scene_revision === baseRevision + 1,
+        ],
+      ],
+      async (signal, [saved]) => {
+        signal.throwIfAborted();
+        permit = { text, etag: `"${baseRevision}"` };
+        await button("Send comment").click();
+        const response = await saved;
+        assert.equal(response.status(), 201);
+        assert.equal(response.headers().etag, `"${baseRevision + 1}"`);
+        const { pin, message } = await response.json();
+        signal.throwIfAborted();
+        assert.equal(message.text, text);
+        assert.equal(message.annotation, null);
+        completed.push({
+          pin: pin.id,
+          message: message.id,
+          etag: response.headers().etag,
+        });
+        // Focus is a read-only refresh trigger if invalidation did not itself fetch.
+        await page
+          .getByLabel("Comment history")
+          .getByText(text, { exact: true })
+          .waitFor();
+        signal.throwIfAborted();
+        await page.evaluate(() => {
+          window.dispatchEvent(new Event("visibilitychange"));
+          window.dispatchEvent(new Event("focus"));
+        });
+      },
     );
-    // Observe the application's real discovery refresh; do not fill its cache.
-    const discovered = page.waitForResponse(
-      async (response) =>
-        new URL(response.url()).pathname === pending &&
-        response.request().method() === "GET" &&
-        response.ok() &&
-        (await response.json()).scene_revision === baseRevision + 1,
-    );
-    permit = { text, etag: `"${baseRevision}"` };
-    await button("Send comment").click();
-    const response = await saved;
-    assert.equal(response.status(), 201);
-    assert.equal(response.headers().etag, `"${baseRevision + 1}"`);
-    const { pin, message } = await response.json();
-    assert.equal(message.text, text);
-    assert.equal(message.annotation, null);
-    completed.push({
-      pin: pin.id,
-      message: message.id,
-      etag: response.headers().etag,
-    });
-    // Focus is a read-only refresh trigger if invalidation did not itself fetch.
-    await page
-      .getByLabel("Comment history")
-      .getByText(text, { exact: true })
-      .waitFor();
-    await page.evaluate(() => {
-      window.dispatchEvent(new Event("visibilitychange"));
-      window.dispatchEvent(new Event("focus"));
-    });
-    await discovered;
     await button("After").waitFor();
     // This camera contract intentionally starts after After is visible again.
     // No claim about continuity or loader activity during the Sends.
@@ -539,43 +574,61 @@ try {
     releaseDiscovery(current);
 
     const stale = holdDiscovery(revision + 1, { announce: true });
-    const newScene = page.waitForResponse(
-      (response) =>
-        new URL(response.url()).pathname === sceneList &&
-        response.request().method() === "GET" &&
-        response.ok() &&
-        response.headers().etag === `"${revision + 1}"`,
+    const [read, metadata] = await observe(
+      [
+        [
+          "the newer scene",
+          (response) =>
+            new URL(response.url()).pathname === sceneList &&
+            response.request().method() === "GET" &&
+            response.ok() &&
+            response.headers().etag === `"${revision + 1}"`,
+        ],
+        [
+          "the newer metadata",
+          (response) =>
+            new URL(response.url()).pathname === api &&
+            response.request().method() === "GET" &&
+            response.ok() &&
+            response.headers().etag === `"${revision + 1}"`,
+        ],
+      ],
+      async (signal) => {
+        // Separate request actor, not a camera/page write. Keep the saved scene
+        // and proposal unchanged while making the owning native hit stale.
+        // APIRequestContext does not add the browser's Origin header.
+        signal.throwIfAborted();
+        const advanceUrl = new URL(api, origin);
+        const advance = await context.request.patch(advanceUrl.href, {
+          headers: { Origin: advanceUrl.origin, "If-Match": `"${revision}"` },
+          data: { name: staleRevisionName },
+          maxRetries: 0,
+        });
+        signal.throwIfAborted();
+        const advanceProof = {
+          label: "independent-advance",
+          status: advance.status(),
+          etag: advance.headers().etag ?? null,
+        };
+        phases.push(advanceProof);
+        const {
+          name,
+          revision: persistedRevision,
+          detail,
+        } = await advance.json();
+        signal.throwIfAborted();
+        Object.assign(advanceProof, {
+          name,
+          revision: persistedRevision,
+          detail,
+        });
+        assert.equal(advanceProof.status, 200, JSON.stringify(advanceProof));
+        assert.equal(advanceProof.etag, `"${revision + 1}"`);
+        assert.equal(name, staleRevisionName);
+        assert.equal(persistedRevision, revision + 1);
+        await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+      },
     );
-    const newMetadata = page.waitForResponse(
-      (response) =>
-        new URL(response.url()).pathname === api &&
-        response.request().method() === "GET" &&
-        response.ok() &&
-        response.headers().etag === `"${revision + 1}"`,
-    );
-    // Separate request actor, not a camera/page write. Keep the saved scene
-    // and proposal unchanged while making the owning native hit stale.
-    // APIRequestContext does not add the browser's Origin header.
-    const advanceUrl = new URL(api, origin);
-    const advance = await context.request.patch(advanceUrl.href, {
-      headers: { Origin: advanceUrl.origin, "If-Match": `"${revision}"` },
-      data: { name: staleRevisionName },
-      maxRetries: 0,
-    });
-    const advanceProof = {
-      label: "independent-advance",
-      status: advance.status(),
-      etag: advance.headers().etag ?? null,
-    };
-    phases.push(advanceProof);
-    const { name, revision: persistedRevision, detail } = await advance.json();
-    Object.assign(advanceProof, { name, revision: persistedRevision, detail });
-    assert.equal(advanceProof.status, 200, JSON.stringify(advanceProof));
-    assert.equal(advanceProof.etag, `"${revision + 1}"`);
-    assert.equal(name, staleRevisionName);
-    assert.equal(persistedRevision, revision + 1);
-    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-    const [read, metadata] = await Promise.all([newScene, newMetadata]);
     assert.equal(await read.finished(), null);
     assert.equal(await metadata.finished(), null);
     // Witness the newer canonical commit without requesting a readable frame:
@@ -604,20 +657,30 @@ try {
     // Do not require #499's display continuity (or that green disappears).
     await photo("stale-held", unsent, false, staleRead);
 
-    const confirmed = page.waitForResponse(async (response) => {
-      if (
-        !(discoveryIds.get(response.request()) > staleRead.proof.requestId) ||
-        !response.ok()
-      )
-        return false;
-      // The connector rereads discovery after resolving the asset identity.
-      return (await response.json()).scene_revision === revision + 1;
-    });
-    releaseDiscovery(stale);
-    const released = await staleRead.request.response();
-    assert.ok(released?.ok(), "The exact delayed discovery must finish");
-    assert.equal(await released.finished(), null);
-    const confirmation = await confirmed;
+    const [confirmation] = await observe(
+      [
+        [
+          "the post-release confirmation",
+          async (response) => {
+            if (
+              !(
+                discoveryIds.get(response.request()) > staleRead.proof.requestId
+              ) ||
+              !response.ok()
+            )
+              return false;
+            // The connector rereads discovery after resolving the asset identity.
+            return (await response.json()).scene_revision === revision + 1;
+          },
+        ],
+      ],
+      async () => {
+        releaseDiscovery(stale);
+        const released = await staleRead.request.response();
+        assert.ok(released?.ok(), "The exact delayed discovery must finish");
+        assert.equal(await released.finished(), null);
+      },
+    );
     await browserTurn();
     phases.push({
       label: "stale-read-released",
@@ -635,8 +698,19 @@ try {
   }
   assert.equal(writes.length, sendCount);
   assert.deepEqual(violations, []);
+}
+
+let firstFailure;
+try {
+  await Promise.race([
+    exercise(),
+    routingFailure.promise.then((error) => {
+      throw error;
+    }),
+  ]);
 } catch (error) {
-  failure = error.stack ?? String(error);
+  firstFailure = error;
+  exerciseLifetime.abort(error);
   if (page)
     await page
       .screenshot({
@@ -644,22 +718,48 @@ try {
         timeout: 3000,
       })
       .catch(() => {});
-  throw error;
-} finally {
-  const discovery = gates.map((gate) => ({
-    revision: gate.revision,
-    announcement: gate.announcement,
-    canceled: gate.canceled,
-    outstanding: [...gate.outstanding.values()].map(({ proof }) => proof),
-  }));
-  for (const gate of gates) releaseDiscovery(gate);
+}
+const discovery = gates.map((gate) => ({
+  revision: gate.revision,
+  announcement: gate.announcement,
+  canceled: gate.canceled,
+  outstanding: [...gate.outstanding.values()].map(({ proof }) => proof),
+}));
+exerciseLifetime.abort();
+const remaining = [...interceptions.values()];
+for (const { controller } of remaining) controller.abort();
+for (const gate of gates) releaseDiscovery(gate);
+await Promise.allSettled(remaining.map(({ done }) => done));
+// Route callbacks record terminal failures even during teardown.
+if (routeErrors.length) firstFailure ??= await routingFailure.promise;
+const cleanupErrors = [];
+try {
+  await browser.close();
+} catch (error) {
+  cleanupErrors.push(error.stack ?? String(error));
+  firstFailure ??= error;
+}
+try {
   await writeFile(
     join(output, "browser.json"),
     JSON.stringify(
-      { writes, violations, completed, cameras, phases, discovery, failure },
+      {
+        writes,
+        violations,
+        completed,
+        cameras,
+        phases,
+        discovery,
+        routeErrors,
+        cleanupErrors,
+        failure: firstFailure && (firstFailure.stack ?? String(firstFailure)),
+      },
       null,
       2,
     ),
   );
-  await browser.close();
+} catch (error) {
+  console.error(error);
+  firstFailure ??= error;
 }
+if (firstFailure) throw firstFailure;
