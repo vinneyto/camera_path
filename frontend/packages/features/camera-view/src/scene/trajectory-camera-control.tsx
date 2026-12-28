@@ -8,30 +8,28 @@ import { useLayoutEffect, useRef } from "react";
 import { Quaternion, type PerspectiveCamera } from "three";
 
 export function TrajectoryCameraControl() {
-  const drive = useTrajectoryCameraDrive();
+  const { drive, basisScope } = useTrajectoryCameraDrive();
   const camera = useThree((state) => state.camera) as PerspectiveCamera;
   const basis = useRef(new Quaternion());
-  const local = useRef(new Quaternion());
+  const manualBasis = useRef(new Quaternion());
 
   useLayoutEffect(() => {
-    basis.current.copy(camera.quaternion);
+    manualBasis.current.copy(camera.quaternion);
     return activateTrajectoryCamera(camera);
   }, [camera]);
+  useLayoutEffect(() => {
+    basis.current.copy(manualBasis.current);
+  }, [basisScope, camera]);
 
   useFrame(() => {
     if (!drive.current) return;
-    const { pose, localOrientation } = drive.current;
-    if (pose) {
+    const { moving, localOrientation } = drive.current;
+    if (moving) {
+      const { pose, aimBasis } = moving;
       camera.position.fromArray(pose.position);
       camera.quaternion.fromArray(pose.orientation);
       camera.up.fromArray(pose.up);
-      // Retain the last path-aim basis, without applying the current local
-      // yaw/pitch/roll twice when translation stops at the same playhead time.
-      basis.current.copy(camera.quaternion);
-      if (localOrientation) {
-        applyCameraOrientation(local.current.identity(), localOrientation);
-        basis.current.multiply(local.current.conjugate()).normalize();
-      }
+      basis.current.copy(aimBasis);
     } else if (localOrientation) {
       applyCameraOrientation(
         camera.quaternion.copy(basis.current),
@@ -39,7 +37,6 @@ export function TrajectoryCameraControl() {
       );
       camera.up.set(0, 1, 0).applyQuaternion(camera.quaternion);
     } else {
-      basis.current.copy(camera.quaternion);
       return;
     }
     camera.updateMatrixWorld();

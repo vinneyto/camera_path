@@ -2,6 +2,7 @@ export { createPlaybackTable } from "@camera-path/trajectory-math/lib/create-pla
 export { composeTimelinePresentation } from "./lib/compose-timeline-presentation";
 export { createProjectTimeline } from "./lib/create-project-timeline";
 export { createTimelineFrameRuntime } from "./lib/create-timeline-frame-runtime";
+export type { TimelinePresentationEvaluators } from "./lib/create-timeline-frame-runtime";
 export { getProjectClock } from "./lib/get-project-clock";
 export { hasProjectCameraView } from "./lib/has-project-camera-view";
 export { sampleSecondsTrack } from "./lib/sample-seconds-track";

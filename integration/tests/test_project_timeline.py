@@ -246,38 +246,45 @@ def mounted_timeline_editor(tmp_path_factory):
 
 @pytest.mark.skipif(os.environ.get("CP_TEST_TRAJECTORY_PREVIEW") != "1", reason="requires Chromium")
 @pytest.mark.parametrize("layout", ["desktop", "mobile"])
-@pytest.mark.parametrize("scenario", ["orientation", "focus"])
+@pytest.mark.parametrize("scenario", ["orientation", "focus", "legacy-yaw"])
 def test_project_timeline_browser(mounted_timeline_editor, layout, scenario):
     editor = mounted_timeline_editor
     project = editor.project("Mounted project seconds")
     positions = [(0, 0, 5), (0, 0, -3)]
     ids = [project.anchor(f"Route {position[2]}", position)["id"] for position in positions]
-    deleted = scene_point(project, "Deleted focus")
-    focus = [scene_point(project, name) for name in ("Focus A", "Focus B")]
-    project.mutate(
-        "PATCH",
-        "/timeline",
-        json={
-            "duration_seconds": 6,
-            "camera_progress": None,
-            "orientation": {
-                "kind": "camera_orientation",
-                "keys": [],
+    if scenario == "legacy-yaw":
+        project.mutate("POST", "/segments/spline", 201, json={"anchor_ids": ids})
+        project.mutate("PATCH", "/camera/orientation", json={"yaw_deg": 30})
+        project.mutate(
+            "PATCH",
+            "/timeline",
+            json={"duration_seconds": 6, "camera_progress": "legacy", "orientation": "legacy"},
+        )
+        focus, deleted = [], None
+    else:
+        deleted = scene_point(project, "Deleted focus")
+        focus = [scene_point(project, name) for name in ("Focus A", "Focus B")]
+        project.mutate(
+            "PATCH",
+            "/timeline",
+            json={
+                "duration_seconds": 6,
+                "camera_progress": None,
+                "orientation": {"kind": "camera_orientation", "keys": []},
+                "depth_of_field": {
+                    "kind": "depth_of_field",
+                    "keys": [
+                        {
+                            "id": "shared",
+                            "time_seconds": 3,
+                            "bokeh_scale": 7,
+                            "focus": {"kind": "scene_point", "scene_point_id": deleted},
+                        },
+                    ],
+                },
             },
-            "depth_of_field": {
-                "kind": "depth_of_field",
-                "keys": [
-                    {
-                        "id": "shared",
-                        "time_seconds": 3,
-                        "bokeh_scale": 7,
-                        "focus": {"kind": "scene_point", "scene_point_id": deleted},
-                    },
-                ],
-            },
-        },
-    )
-    project.mutate("DELETE", f"/scene-points/{deleted}", 204)
+        )
+        project.mutate("DELETE", f"/scene-points/{deleted}", 204)
     subprocess.run(
         ["node", "scripts/scene-review-http-browser.mjs"],
         cwd=ROOT / "frontend",
@@ -302,6 +309,11 @@ def test_project_timeline_browser(mounted_timeline_editor, layout, scenario):
     )
     compiled = project.get("/trajectory/compiled").json()
     assert compiled["timeline"]["camera_progress"] is None
+    if scenario == "legacy-yaw":
+        assert compiled["camera_track"]["default_orientation"]["yaw_deg"] == 30
+        keys = compiled["timeline"]["orientation"]["keys"]
+        assert [key["orientation"]["yaw_deg"] for key in keys] == [30, 65]
+        return
     keys = compiled["timeline"]["depth_of_field"]["keys"]
     if scenario == "orientation":
         assert compiled["position_segments"][0]["p0"] == list(positions[0])

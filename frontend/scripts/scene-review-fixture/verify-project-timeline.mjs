@@ -198,6 +198,61 @@ export async function verifyProjectTimeline({
     }
 
     const cameraView = button("View from trajectory camera");
+    if (config.timelineScenario === "legacy-yaw") {
+      phase = "moving legacy yaw at 30 degrees";
+      const manual = (await frame()).camera;
+      await press(cameraView);
+      await seek(1);
+      const earlyMoving = (await frame()).camera;
+      await seek(2);
+      const legacy = (await frame()).camera;
+      assert.notDeepEqual(position(legacy), position(earlyMoving));
+      assert.ok(Math.abs(legacy[4] - Math.sin(Math.PI / 12)) < 1e-10);
+      assert.ok(Math.abs(legacy[6] - Math.cos(Math.PI / 12)) < 1e-10);
+
+      phase = "stopping legacy progress without a pose jump";
+      await press(settings);
+      await press(button("Remove camera progress"));
+      await button("Add camera progress").waitFor();
+      await afterDraw();
+      assert.deepEqual((await frame()).camera, legacy);
+      await press(button("Use seconds orientation"));
+      const orientation = page.getByRole("region", {
+        name: "Seconds orientation track",
+      });
+      const saveYaw = async (time, yaw) => {
+        await orientation.getByLabel("Orientation time (s)").fill(String(time));
+        await orientation.getByLabel("Yaw (°)").fill(String(yaw));
+        await orientation
+          .getByLabel("Orientation interpolation")
+          .selectOption("linear");
+        await press(button("Save orientation key"));
+        await button(`${time} s · ${yaw}° yaw`).waitFor();
+        await afterDraw();
+      };
+      phase = "same seconds yaw must preserve the exact last moving pose";
+      await saveYaw(2, 30);
+      const sameYaw = (await frame()).camera;
+      const transitionDegrees = (angle(legacy, sameYaw) * 180) / Math.PI;
+      console.log(
+        JSON.stringify({ layout, legacy, sameYaw, transitionDegrees }),
+      );
+      assert.deepEqual(sameYaw, legacy);
+      await saveYaw(5, 65);
+      await press(settings);
+      await seek(5);
+      const late = (await frame()).camera;
+      assert.deepEqual(position(late), position(legacy));
+      assert.ok(Math.abs(angle(legacy, late) - (35 * Math.PI) / 180) < 1e-6);
+      await seek(2);
+      assert.deepEqual((await frame()).camera, legacy);
+      await press(button("Return to orbit camera"));
+      await afterDraw();
+      assert.deepEqual((await frame()).camera, manual);
+      assert.equal(writes.length, 4);
+      assert.deepEqual(errors, []);
+      return;
+    }
     assert.equal(await cameraView.isDisabled(), true);
     await seek(1);
     const stationary = (await frame()).camera;

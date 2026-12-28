@@ -6,9 +6,11 @@ import {
   type CompiledTrajectory,
 } from "@camera-path/trajectory-math";
 import { useFrame } from "@react-three/fiber";
+import type { Quaternion } from "three";
 import {
   createContext,
   useContext,
+  useMemo,
   useRef,
   type ReactNode,
   type RefObject,
@@ -19,12 +21,13 @@ export interface TrajectoryPose {
   up: [number, number, number];
 }
 interface TrajectoryCameraDrive {
-  pose: TrajectoryPose | null;
+  moving: { pose: TrajectoryPose; aimBasis: Quaternion } | null;
   localOrientation: CameraOrientation | null;
 }
 const Context = createContext<{
   pose: RefObject<TrajectoryPose | null>;
   drive: RefObject<TrajectoryCameraDrive | null>;
+  basisScope: string | null;
 } | null>(null);
 export function TrajectoryPoseProvider({
   trajectory,
@@ -37,6 +40,23 @@ export function TrajectoryPoseProvider({
   const pose = useRef<TrajectoryPose | null>(null);
   const drive = useRef<TrajectoryCameraDrive | null>(null);
   const timeline = createProjectTimeline(trajectory);
+  // The aggregate revision changes on seconds-key/progress edits too. Keep the
+  // held basis only while the displayed project's route and resolved aim match.
+  const basisScope = useMemo(
+    () =>
+      trajectory
+        ? JSON.stringify([
+            trajectory.project_id,
+            trajectory.position_segments,
+            trajectory.arc_length_table,
+            trajectory.total_length,
+            trajectory.camera_track.world_up,
+            trajectory.camera_track.default_aim,
+            trajectory.camera_track.keyframes,
+          ])
+        : null,
+    [trajectory],
+  );
   useFrame(() => {
     const { pose: value, localOrientation } = timeline.cameraAt(
       store.getState().playback.elapsed,
@@ -48,10 +68,18 @@ export function TrajectoryPoseProvider({
           up: value.up.toArray(),
         }
       : null;
-    drive.current = { pose: pose.current, localOrientation };
+    drive.current = {
+      moving:
+        value && pose.current
+          ? { pose: pose.current, aimBasis: value.aimBasis }
+          : null,
+      localOrientation,
+    };
   }, -2);
   return (
-    <Context.Provider value={{ pose, drive }}>{children}</Context.Provider>
+    <Context.Provider value={{ pose, drive, basisScope }}>
+      {children}
+    </Context.Provider>
   );
 }
 export function useTrajectoryPose() {
@@ -62,5 +90,5 @@ export function useTrajectoryPose() {
 export function useTrajectoryCameraDrive() {
   const value = useContext(Context);
   if (!value) throw new Error("TrajectoryPoseProvider is required");
-  return value.drive;
+  return { drive: value.drive, basisScope: value.basisScope };
 }

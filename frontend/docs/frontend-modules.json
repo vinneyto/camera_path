@@ -18735,7 +18735,7 @@
             },
             {
               "file": "packages/scene-runtime/src/viewport/trajectory-pose-provider.tsx",
-              "line": 36,
+              "line": 39,
               "column": 17,
               "expression": "useEditorStoreApi()"
             }
@@ -18851,7 +18851,7 @@
             },
             {
               "file": "packages/scene-runtime/src/viewport/trajectory-pose-provider.tsx",
-              "line": 42,
+              "line": 62,
               "column": 7,
               "expression": "store.getState().playback.elapsed"
             }
@@ -19191,7 +19191,6 @@
         "packages/trajectory-math/src/lib/presentation-target-map.ts",
         "packages/trajectory-math/src/lib/project-timeline-legacy-fixture.ts",
         "packages/trajectory-math/src/lib/sample-seconds-track.ts",
-        "packages/trajectory-math/src/lib/sample-timeline-presentation.ts",
         "packages/trajectory-math/src/lib/sample-trajectory.ts",
         "packages/trajectory-math/src/lib/speed-controls.ts",
         "packages/trajectory-math/src/lib/time-at-path-position.ts"

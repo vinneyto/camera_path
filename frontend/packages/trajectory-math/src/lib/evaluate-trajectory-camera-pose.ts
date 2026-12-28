@@ -9,6 +9,8 @@ import { applyCameraOrientation } from "./apply-camera-orientation";
 
 export interface TrajectoryCameraPose {
   position: Vector3;
+  /** Path/aim rotation before either source of local yaw, pitch and roll. */
+  aimBasis: Quaternion;
   quaternion: Quaternion;
   up: Vector3;
 }
@@ -44,13 +46,12 @@ export function evaluateTrajectoryCameraPose(
     baseUp,
   );
 
-  const quaternion = applyCameraOrientation(
-    new Quaternion().setFromRotationMatrix(rotation),
-    orientation,
-  );
+  const aimBasis = new Quaternion().setFromRotationMatrix(rotation);
+  const quaternion = applyCameraOrientation(aimBasis.clone(), orientation);
 
   return {
     position: sample.position,
+    aimBasis,
     quaternion,
     up: new Vector3(0, 1, 0).applyQuaternion(quaternion),
   };

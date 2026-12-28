@@ -55,12 +55,18 @@ returns the same compiled shape at the committed ETag. For example:
   key rejects the whole write rather than deleting or stretching keys. The clock
   clamps to its bounds, including on backward seeks. Keys are sorted strictly by
   seconds with unique IDs per track, not globally. A hold uses the preceding value
-  until the instant the next key takes effect. End values extend outside the keyed interval.
+  until the instant the next key takes effect. Camera/DOF end values extend outside
+  their keyed intervals; this is not a default for object effects.
 - In Camera view, an authored orientation track can drive rotation without a route
   or active progress. When entering stationary Camera view, yaw/pitch/roll are local
   offsets from the manual camera's rotation. When established motion stops, keep the
-  last driven position and last path-aim basis; apply authored offsets to that basis,
-  not cumulatively to the previous frame. Only active progress writes camera position.
+  last driven position and the path-aim basis **before** either legacy or seconds
+  yaw/pitch/roll. With no contributor the displayed pose stays untouched. A seconds
+  sample applies its offsets once to that basis, not to the previous frame. Only
+  active progress writes camera position. Changing the displayed project, route or
+  resolved aim retires the old basis; stationary rotation then uses the manual
+  entry rotation until a new moving pose supplies its own basis. Seconds-only edits
+  can advance the aggregate revision without changing that basis scope.
   Empty and legacy orientation selections do not drive a stationary camera; they
   still supply the established static/legacy orientation when a route drives a pose.
   Returning to Orbit view restores the prior manual view.
@@ -105,21 +111,49 @@ do not silently delete, rewrite, or backfill legacy resources or authored overla
 
 ## Extension seam; no effect writers in this issue
 
-`@camera-path/types/timeline-presentation` defines immutable input
-`TimelinePresentationSource` (`revision`, `tracks`) and transient output
-`TimelinePresentedFrame` (`revision`, `elapsedSeconds`, `placements`, `groups`). Use
-**one** `@camera-path/trajectory-math` `createTimelineFrameRuntime()` owner per viewport
-at the displayed-frame boundary (`SceneContents` selects the exact presentation;
-`SceneFrameCapture` and its native renderer guards witness submission). Call
-`prepare(source, elapsedSeconds)` with the exact displayed side's tracks (including
-held/capture sides) and the project clock's current, clamped seconds. The source
-identity must differ for two different sides even at the same numeric revision.
-Do not read tracks independently from a newer
-canonical query or have separate render/pick evaluators. Disabled and empty tracks
-are omitted before composition; absent properties never supply a default, reset a
-sibling, or write a saved value. Two active owners of one target/property are invalid.
+Install evaluators at construction in **one** `@camera-path/trajectory-math`
+`createTimelineFrameRuntime<Source>(evaluators?)` per viewport at the displayed-frame
+boundary (`SceneContents` selects the exact presentation; `SceneFrameCapture` and
+its native renderer guards witness submission). `Source` is an immutable snapshot
+with `readonly revision: number`. Its default `TimelinePresentationSource` (from
+`@camera-path/types/timeline-presentation`) provides `readonly tracks` for keyed
+inputs. Supply a typed source with the real resolved effect inputs for interval
+effects rather than encoding them as synthetic keys. Call `prepare(source,
+elapsedSeconds)` with the exact displayed side (including held/capture sides) and
+the project clock's current, clamped seconds. Source identity changes when that
+side or any of its inputs changes, even at the same numeric revision. Evaluators
+must not read a newer canonical query or maintain independent playback state.
 
-Pass the immutable prepared object to native rendering. Call
+The exported `TimelinePresentationEvaluators<Source>` has optional slots
+`visible`, `opacityFactor`, `worldOffset`, and `radialSpreadMetres`. For each
+property `P`, its slot has this signature:
+
+```ts
+(source: Source, elapsedSeconds: number) =>
+  readonly Extract<TimelinePresentationSample, { property: P }>[] | undefined
+```
+
+Each slot selects the admitted inputs for that property from `source` and calls
+its effect sampler, returning only its present samples. The adapter/sampler must
+omit disabled or empty tracks and unresolved/ineligible targets. Use `undefined`
+or `[]` for no samples; `false`, `0` and `[0, 0, 0]` are valid sampled values.
+Unregistered slots do nothing. The owner has **no fallback interval** and never
+extends endpoints; for example, a visibility key at 2 s supplies no visibility at
+1 s, and a Fade or Drop starting at 2 s supplies neither opacity nor offset at
+1 s. Each effect defines its boundaries: Visibility can hold after its first key,
+Fade owns its closed interval, Drop its start-inclusive/end-exclusive interval,
+and Explode may explicitly use endpoint holds for its keyed distance. None of
+those choices supplies a default for siblings. Two simultaneous samples for one
+target/property are rejected rather than overwritten.
+
+After the separate effect reviews, adapt `sampleVisibilityTrack(track, seconds)`,
+`sampleMeshGroupFadeIn(input, seconds)`, and `sampleDirectionalDrop(input,
+seconds)` by collecting their defined samples into the matching slots. Map a
+defined `evaluateGroupExplode(track, seconds)` result to a group sample with
+`property: "radialSpreadMetres"` and `value: sample.spreadMetres`; omit its null.
+
+Pass the immutable `TimelinePresentedFrame` (`revision`, `elapsedSeconds`,
+`placements`, `groups`) from `prepare` to native rendering. Call
 `publishPresented(frame)` only for the exact prepared frame that actually drew;
 superseded frames cannot publish. Picking uses the **identical object** returned by
 `readPresented()`, not pending samples. A blocked or offscreen-only draw keeps the previous presented
@@ -136,8 +170,10 @@ tracks are persisted, accepted on the wire, or consumed by a renderer or picker 
 | #487 Drop | `worldOffset` in world metres for a saved placement/group | Add to the assembled world transform after deriving radial offsets; never accumulate between frames. |
 | #488 Explode | `radialSpreadMetres` in world metres for a saved group only | Use the assembled group/direct-member centers from manual inspection. Each ready off-center direct member translates by its normalized center-to-member direction × metres; its descendants inherit the translation. A coincident or unresolved center supplies no radial direction. Compose with independent drop. Zero is neutral; never pass metres as the manual inspection's dimensionless multiplier or change its drag behavior. |
 
-The follow-ups own their typed persistence/authoring variants, permission checks,
-renderer wiring and applicable picking policy. The foundation enables none of them.
+The follow-ups own typed persistence/authoring, permissions, source admission
+(including target kind, identity, and valid interval/key data), renderer wiring
+and picking policy. Native draw admission belongs to the viewport owner, not to
+the evaluators. The foundation enables none of the effects.
 
 ## Renderer boundary
 
