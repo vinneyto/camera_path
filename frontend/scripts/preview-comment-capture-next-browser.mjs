@@ -465,8 +465,10 @@ try {
     );
     // Separate request actor, not a camera/page write. Keep the saved scene
     // and proposal unchanged while making the owning native hit stale.
-    const advance = await context.request.patch(origin + api, {
-      headers: { "If-Match": `"${revision}"` },
+    // APIRequestContext does not add the browser's Origin header.
+    const advanceUrl = new URL(api, origin);
+    const advance = await context.request.patch(advanceUrl.href, {
+      headers: { Origin: advanceUrl.origin, "If-Match": `"${revision}"` },
       data: { name: staleRevisionName },
       maxRetries: 0,
     });
