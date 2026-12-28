@@ -214,7 +214,9 @@ it("plays empty Before without camera motion and restores only the displayed Aft
   tap("Before");
   expect(button("View from trajectory camera").disabled).toBe(true);
   expect(
-    screen.getByRole("slider", { name: "Playback position" }).getAttribute("max"),
+    screen
+      .getByRole("slider", { name: "Playback position" })
+      .getAttribute("max"),
   ).toBe("10");
   expect(button("Play").disabled).toBe(false);
   expect(inspect()).toMatchObject({
