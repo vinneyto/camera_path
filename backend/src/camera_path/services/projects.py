@@ -24,6 +24,7 @@ from camera_path.repositories.lidar_timeline import LidarTimelineRepository
 from camera_path.repositories.orientation_timeline import OrientationTimelineRepository
 from camera_path.repositories.scene_object import SceneObjectRepository
 from camera_path.repositories.scene_point import ScenePointRepository
+from camera_path.repositories.scene_text_label import SceneTextLabelRepository
 from camera_path.repositories.speed_timeline import SpeedTimelineRepository
 from camera_path.repositories.trajectory import TrajectoryRepository
 from camera_path.services.base import ServiceBase
@@ -105,6 +106,7 @@ class ProjectService(ServiceBase):
             await SceneObjectRepository.clear_project(session, project_id)
             await DistanceMeasurementRepository.clear_project(session, project_id)
             await AreaMeasurementRepository.clear_project(session, project_id)
+            await SceneTextLabelRepository.clear_project(session, project_id)
             await session.execute(
                 delete(CommentPinRecord).where(CommentPinRecord.project_id == project_id)
             )

@@ -5,6 +5,7 @@ import type {
   SceneReviewAfter,
   SceneReviewBase,
   SceneReviewIntent,
+  SceneReviewNotice,
   ScenePresentation,
 } from "@camera-path/store/editor-store";
 import type { SceneObject, SessionResponse } from "@camera-path/types/api";
@@ -436,6 +437,14 @@ export function createSceneReviewActions(store: EditorStoreApi) {
     },
     dismissSceneReviewNotice() {
       if (!apply.isBlocked()) store.setState({ sceneReviewNotice: null });
+    },
+    expireSceneApplyNotice(notice: SceneReviewNotice) {
+      // The store can change before React cleans up the old banner's effect.
+      store.setState((state) =>
+        notice.kind === "applied" && state.sceneReviewNotice === notice
+          ? { sceneReviewNotice: null }
+          : state,
+      );
     },
     endSceneReview,
   };

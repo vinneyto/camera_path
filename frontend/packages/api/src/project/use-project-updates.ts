@@ -17,6 +17,7 @@ export function useProjectUpdates(projectId: string, enabled: boolean) {
       projectKeys.commentPins(projectId),
       projectKeys.distanceMeasurements(projectId),
       projectKeys.areaMeasurements(projectId),
+      projectKeys.sceneTextLabels(projectId),
     ];
     const sceneQueries = [
       projectKeys.detail(projectId),
@@ -25,6 +26,7 @@ export function useProjectUpdates(projectId: string, enabled: boolean) {
       projectKeys.scenePoints(projectId),
       projectKeys.segments(projectId),
       projectKeys.trajectory(projectId),
+      projectKeys.lidar(projectId),
     ];
     let source: EventSource;
     let retry: ReturnType<typeof setTimeout> | undefined;

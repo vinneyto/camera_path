@@ -4,6 +4,7 @@ import type {
   SceneObject,
 } from "@camera-path/types/api";
 import { foldProjectedSceneDiff } from "./fold-projected-scene-diff";
+import { isTimelineProposalOperation } from "./is-timeline-proposal-operation";
 import type { ScenePreviewAsset } from "./scene-preview-types";
 
 const NEW_ID =
@@ -139,7 +140,8 @@ export function foldCommentSceneDiff(
       op.op === "set_trajectory" ||
       op.op === "set_pipeline_draft" ||
       op.op === "set_viewport_background" ||
-      op.op === "set_viewport_vignette"
+      op.op === "set_viewport_vignette" ||
+      isTimelineProposalOperation(op)
     )
       continue;
     if (op.op === "create_anchor") {

@@ -35,6 +35,7 @@ export function SceneSurface({
   raycastable = true,
   renderObject = true,
   resourceKey,
+  fileKey,
   retry,
   sceneObjectId,
   source,
@@ -45,6 +46,7 @@ export function SceneSurface({
     onProgress,
     initialWorldMatrix,
     resourceKey,
+    fileKey,
     retry,
     source,
   });

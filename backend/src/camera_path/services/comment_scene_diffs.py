@@ -54,6 +54,7 @@ from camera_path.services.scene_diff_glb import (
 )
 from camera_path.services.scene_diff_operations import (
     CAMERA_COMMANDS,
+    SINGLE_CAMERA_COMMANDS,
     STRUCTURAL_COMMANDS,
     NewPlacementId,
     SceneDiffCreateAnchor,
@@ -108,9 +109,10 @@ class ReplaceCommentSceneDiff(SceneDiffObject):
         camera_seen = set()
         for command in self.operations:
             if isinstance(command, CAMERA_COMMANDS):
-                if command.op in camera_seen:
-                    raise ValueError(f"A proposal may use {command.op} once")
-                camera_seen.add(command.op)
+                if isinstance(command, SINGLE_CAMERA_COMMANDS):
+                    if command.op in camera_seen:
+                        raise ValueError(f"A proposal may use {command.op} once")
+                    camera_seen.add(command.op)
                 continue
             if isinstance(
                 command,

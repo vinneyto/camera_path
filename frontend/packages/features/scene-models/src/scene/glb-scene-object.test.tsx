@@ -1,5 +1,7 @@
 // @vitest-environment happy-dom
 import { downloadSceneFile } from "@camera-path/scene-runtime/surface/model/download-scene-file";
+import { SceneModelSourceCache } from "@camera-path/scene-runtime/surface/model/scene-model-source-cache";
+import { SceneSurfaceProvider } from "@camera-path/scene-runtime/surface/ui/scene-surface-provider";
 import {
   createEditorStore,
   EditorStoreProvider,
@@ -228,7 +230,7 @@ it("renders GLBs independently and drops failed and removed loading rings", asyn
   expect(meshes.map((mesh) => mesh.layers.mask)).toEqual(originalMasks);
 });
 
-it("attributes a child mesh hit to each placed instance of the same GLB", async () => {
+it("keeps independent GLB placements and mesh hits when a renewed URL joins a held expired GET", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   extend({ Group });
   const scene = new Scene();
@@ -246,7 +248,20 @@ it("attributes a child mesh hit to each placed instance of the same GLB", async 
       domElement: canvas,
     } as unknown as WebGLRenderer,
   });
-  vi.mocked(downloadSceneFile).mockResolvedValue(new ArrayBuffer(2));
+  const expired = Promise.withResolvers<ArrayBuffer>();
+  const download = vi
+    .mocked(downloadSceneFile)
+    .mockReset()
+    .mockReturnValueOnce(expired.promise)
+    .mockResolvedValue(new ArrayBuffer(2));
+  const sources = new SceneModelSourceCache();
+  const backend = {
+    container: null,
+    createCloud: vi.fn(),
+    createHighlightVolume: vi.fn(),
+    dispose: vi.fn(),
+    invalidate: vi.fn(),
+  };
   vi.spyOn(GLTFLoader.prototype, "parseAsync").mockImplementation(async () => {
     const root = new Group();
     const mesh = new Mesh(new BoxGeometry());
@@ -261,20 +276,19 @@ it("attributes a child mesh hit to each placed instance of the same GLB", async 
   const settings = createUserSettingsStore();
   const onHit = vi.fn();
   const clouds = [model("instance-a", -1), model("instance-b", 1)].map(
-    (item) => ({
+    (item, index) => ({
       ...item,
       library_asset_id: "same-library-asset",
-      download_url: "/shared.glb",
+      download_url: index ? "/lease-b.glb" : "/lease-a.glb",
     }),
   );
 
-  try {
-    let state: ReturnType<typeof root.render>;
-    await act(async () => {
-      state = root.render(
-        <UserSettingsStoreProvider store={settings}>
-          <EditorStoreProvider store={store}>
-            {clouds.map((cloud) => (
+  const show = (placements: typeof clouds) =>
+    root.render(
+      <UserSettingsStoreProvider store={settings}>
+        <EditorStoreProvider store={store}>
+          <SceneSurfaceProvider backend={backend} modelSources={sources}>
+            {placements.map((cloud) => (
               <GlbSceneObject
                 key={cloud.id}
                 cloud={cloud}
@@ -286,10 +300,27 @@ it("attributes a child mesh hit to each placed instance of the same GLB", async 
                 onSurfacePointerDown={onHit}
               />
             ))}
-          </EditorStoreProvider>
-        </UserSettingsStoreProvider>,
-      );
+          </SceneSurfaceProvider>
+        </EditorStoreProvider>
+      </UserSettingsStoreProvider>,
+    );
+  try {
+    await act(async () => {
+      show(clouds.slice(0, 1));
     });
+    let state: ReturnType<typeof root.render>;
+    await act(async () => {
+      state = show(clouds);
+    });
+    expect(download.mock.calls.map(([url]) => url)).toEqual(["/lease-a.glb"]);
+    expect(scene.getObjectsByProperty("name", "child-mesh")).toHaveLength(0);
+    await act(async () =>
+      expired.reject(new Error("Could not download the model (403)")),
+    );
+    expect(download.mock.calls.map(([url]) => url)).toEqual([
+      "/lease-a.glb",
+      "/lease-b.glb",
+    ]);
     expect(scene.getObjectsByProperty("name", "child-mesh")).toHaveLength(2);
     scene.updateMatrixWorld(true);
     const { camera } = state!.getState();
@@ -318,5 +349,6 @@ it("attributes a child mesh hit to each placed instance of the same GLB", async 
     }
   } finally {
     await act(async () => root.unmount());
+    sources.dispose();
   }
 });

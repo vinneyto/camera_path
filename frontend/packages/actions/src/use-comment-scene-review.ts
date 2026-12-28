@@ -17,11 +17,13 @@ import {
   getListSceneObjectsQueryKey,
 } from "@camera-path/api/client/generated/client";
 import { readSceneReviewCanonical } from "@camera-path/api/resources/read-scene-review-canonical";
+import { projectKeys } from "@camera-path/api/project/project-keys";
 import { assertReviewPanorama } from "@camera-path/api/resources/assert-review-panorama";
 import { useAuth } from "@camera-path/api/identity/auth-provider";
 import type { CommentSceneDiff, LibraryAsset } from "@camera-path/types/api";
 import { collectProposedAnchors } from "./collect-proposed-anchors";
 import { foldCommentSceneDiff } from "./fold-comment-scene-diff";
+import { isTimelineProposalOperation } from "./is-timeline-proposal-operation";
 import { matchesReviewedScene } from "./matches-reviewed-scene";
 import { foldViewportAppearance } from "./fold-viewport-appearance";
 import { sameViewportAppearance } from "@camera-path/types/same-viewport-appearance";
@@ -63,7 +65,10 @@ export function useCommentSceneReview() {
       if (!permission() || signal.aborted) return;
       if (
         proposal.operations.some(
-          ({ op }) => op === "set_trajectory" || op === "set_pipeline_draft",
+          (op) =>
+            op.op === "set_trajectory" ||
+            op.op === "set_pipeline_draft" ||
+            isTimelineProposalOperation(op),
         )
       )
         throw new Error(
@@ -262,6 +267,8 @@ export function useCommentSceneReview() {
     ) => {
       if (!permission()) return "uncertain";
       const reviewed = Number(pair.etag.slice(1, -1));
+      const { lidar_timeline: reviewedLidar, ...reviewedTrajectory } =
+        pair.camera?.trajectory?.after ?? {};
       const canonical = await readSceneReviewCanonical(
         client,
         pair.projectId,
@@ -270,6 +277,7 @@ export function useCommentSceneReview() {
           permission,
           signal,
           includeTrajectory: !!pair.camera?.trajectory,
+          includeLidar: !!reviewedLidar,
           includeAnchors: pair.createsAnchors,
         },
       );
@@ -318,14 +326,31 @@ export function useCommentSceneReview() {
             (pair.camera?.trajectory &&
               JSON.stringify(canonical.trajectory) !==
                 JSON.stringify({
-                  ...pair.camera.trajectory.after,
+                  ...reviewedTrajectory,
                   revision: canonical.revision,
-                }))))
+                })) ||
+            (reviewedLidar &&
+              JSON.stringify(canonical.lidar) !==
+                JSON.stringify(reviewedLidar))))
       )
         return "uncertain";
       const base = await canonical.publish();
       if (!permission()) return "uncertain";
       onVerifiedApply?.(base);
+      if (reviewedLidar) {
+        // The compiled state and LiDAR are already verified and published. Refresh
+        // the direct track queries used by ordinary edit commands as well.
+        for (const key of [
+          projectKeys.speed,
+          projectKeys.aim,
+          projectKeys.orientation,
+          projectKeys.depthOfField,
+        ])
+          void client.invalidateQueries({
+            queryKey: key(pair.projectId),
+            exact: true,
+          });
+      }
       if (pair.camera?.pipeline) {
         void client.invalidateQueries({
           queryKey: getListJobsQueryKey(),

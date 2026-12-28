@@ -11,6 +11,9 @@ import {
   Vector3,
   type Object3D,
 } from "three";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { SparkGaussianRenderingBackend } from "@camera-path/scene-runtime/surface/adapters/spark/spark-gaussian-rendering-backend";
+import { SceneModelSourceCache } from "@camera-path/scene-runtime/surface/model/scene-model-source-cache";
 import { slots as grid } from "@camera-path/feature-scene-grid";
 import type { Vec3 } from "@camera-path/types/project";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -24,10 +27,12 @@ import { AuthProvider } from "@camera-path/api/identity/auth-provider";
 import { editorSessionQueryKey } from "@camera-path/api/identity/editor-session-query-key";
 import {
   getGetCompiledTrajectoryQueryKey,
+  getGetLidarTimelineQueryKey,
   getListAnchorsQueryKey,
   getListCommentPinsQueryKey,
   getListSceneObjectsQueryKey,
   listSceneObjects,
+  type getLidarTimelineResponse,
   type listAnchorsResponse,
 } from "@camera-path/api/client/generated/client";
 import { slots as anchors } from "@camera-path/feature-anchors";
@@ -35,6 +40,11 @@ import { slots as playback } from "@camera-path/feature-playback";
 import { CameraViewScene } from "@camera-path/feature-camera-view/scene/scene";
 import { slots as cameraView } from "@camera-path/feature-camera-view";
 import { slots as trajectory } from "@camera-path/feature-trajectory";
+import { slots as aim } from "@camera-path/feature-camera-aim";
+import { slots as orientation } from "@camera-path/feature-camera-orientation";
+import { slots as depthOfField } from "@camera-path/feature-depth-of-field";
+import { slots as speed } from "@camera-path/feature-speed-track";
+import { slots as lidar } from "@camera-path/feature-lidar";
 import { SceneModels } from "@camera-path/feature-scene-models/scene/scene";
 import { SceneSkybox } from "@camera-path/feature-scene-models/scene/scene-skybox";
 import {
@@ -58,14 +68,48 @@ import { ProjectProviders } from "@host/providers/project-providers";
 import { ProjectScene } from "@host/ui/project-workspace/ui/project-scene";
 import { useElementHeight } from "@host/ui/project-workspace/ui/use-element-height";
 import { AnchorReviewProbe } from "./anchor-review-probe";
+import { LidarSubmissionProbe } from "./lidar-submission-probe";
 
 const params = new URLSearchParams(location.search);
 const projectId = params.get("project")!;
 const model = params.get("model")!;
-const traceHandoff = params.has("handoff");
-const traceStructural = params.has("structural");
+const modelCache = params.has("modelCache");
+const traceHandoff = params.has("handoff") || modelCache;
+const traceStructural = params.has("structural") || modelCache;
 const trajectoryReview = params.has("trajectory");
+const timelineReview = params.has("timelines");
 const submissionProbe = params.has("submission");
+const lidarSuccessor = params.has("lidarSuccessor");
+if (modelCache) {
+  const counts = { glb: 0, splat: 0 };
+  const leases: { path: string; lease: string }[] = [];
+  const acquire = SceneModelSourceCache.prototype.acquire;
+  SceneModelSourceCache.prototype.acquire = function (...args) {
+    const url = new URL(args[1], location.origin);
+    const lease = url.searchParams.get("fixture_lease");
+    if (
+      url.pathname.startsWith("/lease-retry/") &&
+      (lease === "A" || lease === "B")
+    ) {
+      leases.push({ path: url.pathname.slice("/lease-retry".length), lease });
+    }
+    return acquire.apply(this, args);
+  };
+  const parse = GLTFLoader.prototype.parseAsync;
+  GLTFLoader.prototype.parseAsync = function (...args) {
+    counts.glb++;
+    return parse.apply(this, args);
+  };
+  const create = SparkGaussianRenderingBackend.prototype.createCloud;
+  SparkGaussianRenderingBackend.prototype.createCloud = function (...args) {
+    counts.splat++;
+    return create.apply(this, args);
+  };
+  Object.assign(window, {
+    readLoaderCounts: () => ({ ...counts }),
+    readFixtureLeaseAcquisitions: () => leases.slice(),
+  });
+}
 const reviewFrames: { frameKind?: string }[] = [];
 // Monotonic for this fixture page even if the frame probe effect restarts.
 let acknowledgedAfter = false;
@@ -118,7 +162,7 @@ function FrameProbe() {
   const activeProject = useProjectId();
   const { scene, camera, gl } = useThree();
   const get = useThree((state) => state.get);
-  const { frameCapture } = useViewportServices();
+  const { frameCapture, orbitCamera } = useViewportServices();
   const { changeChatMessage, selectObject, setActiveTool } = useEditorActions();
   const store = useEditorStoreApi();
   const pipeline = useOptionalRenderPipeline();
@@ -131,6 +175,41 @@ function FrameProbe() {
     capturePresentation,
     renderObjects,
   } = useSceneServices();
+  useLayoutEffect(() => {
+    if (!modelCache) return;
+    Object.assign(window, {
+      refreshModelCacheScene: () =>
+        client.invalidateQueries({
+          queryKey: getListSceneObjectsQueryKey(activeProject),
+          exact: true,
+        }),
+      frameCacheFixture: () => {
+        if (!orbitCamera.current) return false;
+        orbitCamera.current.set(
+          {
+            // Leave all placements unobscured by the real desktop thread.
+            position: [-0.65, 0, 8],
+            target: [-0.65, 0, 0],
+            fov: 36,
+            zoom: 1,
+            near: 0.1,
+            far: 100,
+          },
+          () => orbitCamera.takeOwnership(),
+        );
+        return true;
+      },
+      projectCacheProbe: (points: Vec3[]) =>
+        points.map((point) => {
+          const v = new Vector3(...point).project(camera);
+          const { width, height } = gl.domElement.getBoundingClientRect();
+          return [
+            Math.round(((v.x + 1) * width) / 2),
+            Math.round(((1 - v.y) * height) / 2),
+          ];
+        }),
+    });
+  }, [activeProject, camera, gl, orbitCamera]);
   const pose = useTrajectoryPose();
   const appearancePresentation = appearanceLease ? reviewAfter : undefined;
   const appearanceMeshUrl = appearanceLease
@@ -452,6 +531,22 @@ function FrameProbe() {
         },
       });
     }
+    if (lidarSuccessor)
+      Object.assign(window, {
+        readSavedLidar: () => {
+          const response = client.getQueryData<getLidarTimelineResponse>(
+            getGetLidarTimelineQueryKey(activeProject),
+          );
+          return response?.status === 200
+            ? [response.headers.get("ETag"), response.data.lidar_keyframe]
+            : undefined;
+        },
+        refreshReviewLidar: () =>
+          client.invalidateQueries({
+            queryKey: getGetLidarTimelineQueryKey(activeProject),
+            exact: true,
+          }),
+      });
     if (traceHandoff) Object.assign(window, { reviewFrames });
     return () => {
       unsubscribe();
@@ -526,6 +621,9 @@ function Fixture() {
                     ? [grid]
                     : []),
                   ...(trajectoryReview ? [cameraView, trajectory] : []),
+                  ...(timelineReview
+                    ? [speed, aim, orientation, depthOfField, lidar]
+                    : []),
                   {
                     project: {
                       scene: [
@@ -534,6 +632,7 @@ function Fixture() {
                         ...(trajectoryReview ? [] : [CameraViewScene]),
                         FrameProbe,
                         ...(anchorReview ? [AnchorReviewProbe] : []),
+                        ...(lidarSuccessor ? [LidarSubmissionProbe] : []),
                       ],
                     },
                   },

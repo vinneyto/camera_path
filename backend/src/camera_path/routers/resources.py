@@ -1157,11 +1157,11 @@ async def delete_depth_of_field_keyframe(
     operation_id="getLidarTimeline",
 )
 async def get_lidar_timeline(
-    project_id: str, service: ProjectServiceDep, response: Response
+    project_id: str, service: TimelineServiceDep, response: Response
 ) -> LidarTimeline:
-    project = await service.get_project(project_id)
-    _with_revision(response, project)
-    return LidarTimeline(lidar_keyframe=project.camera_track.lidar_keyframe)
+    timeline, revision = await service.get_lidar(project_id)
+    set_revision_etag(response, revision)
+    return timeline
 
 
 @router.patch(

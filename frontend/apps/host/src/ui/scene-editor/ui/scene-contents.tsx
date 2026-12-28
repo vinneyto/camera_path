@@ -3,7 +3,11 @@ import { Slot } from "@camera-path/slots";
 
 import { FrameTrajectoryContext } from "@camera-path/api/resources/use-displayed-trajectory";
 import { useEditorActions } from "@camera-path/actions";
-import { useEditorTool, useUserSettings } from "@camera-path/store";
+import {
+  useEditorTool,
+  useProjectId,
+  useUserSettings,
+} from "@camera-path/store";
 import { useSceneReview } from "@camera-path/store/use-scene-review";
 import { usePendingScenePreview } from "@camera-path/store/use-pending-scene-preview";
 import { useSceneApplyHandoff } from "@camera-path/store/use-scene-apply-handoff";
@@ -25,6 +29,7 @@ import { TrajectoryPoseProvider } from "@camera-path/scene-runtime/viewport/traj
 import { useCameraState } from "@camera-path/store";
 import type { Anchor, Vec3 } from "@camera-path/types/project";
 import type { CompiledTrajectory } from "@camera-path/types/trajectory";
+import type { ProjectedCompiledTrajectory } from "@camera-path/types/api";
 import { useThree } from "@react-three/fiber";
 import {
   useLayoutEffect,
@@ -40,6 +45,7 @@ import { selectSceneLighting } from "../selectors/select-scene-lighting";
 import { useSceneReviewLifetime } from "./use-scene-review-lifetime";
 import { areSceneAssetsReady } from "./are-scene-assets-ready";
 import { useCanonicalViewportFrame } from "./use-canonical-viewport-frame";
+import { useProjectModelSources } from "./use-project-model-sources";
 import { hasVisibleSceneLights } from "@camera-path/types/has-visible-scene-lights";
 const PICK_LAYERS = [DEPTH_OF_FIELD_AUTOFOCUS_LAYER] as const;
 const EMPTY_BOUNDS = {};
@@ -57,6 +63,7 @@ export function SceneContents({
   const camera = useThree((s) => s.camera);
   const { orbitCamera, frameCapture } = useViewportServices();
   const lighting = selectSceneLighting(dark);
+  const modelSources = useProjectModelSources(useProjectId());
   const ownedReview = useSceneReview();
   const pending = usePendingScenePreview();
   const ownedHandoff = useSceneApplyHandoff();
@@ -80,6 +87,7 @@ export function SceneContents({
     evidenceCurrent,
     authoritativeTrajectory,
     authoritativeAnchors,
+    authoritativeLidar,
   } = useCanonicalViewportFrame({
     pixelRequest,
     handoff,
@@ -188,14 +196,27 @@ export function SceneContents({
     : background;
   // Use the same committed presentation for the graph, line and camera pose.
   // The held store overlay is intentionally not advanced until the frame ack.
-  const frameTrajectory = (
+  const selectedTrajectory = (
     handoff && !showingSuccessor
       ? (handoff.heldTrajectory ?? undefined)
       : (after?.trajectory ??
         (showingSuccessor || capture
           ? authoritativeTrajectory
           : savedTrajectory.data?.data))
-  ) as CompiledTrajectory | undefined;
+  ) as
+    | (CompiledTrajectory & Pick<ProjectedCompiledTrajectory, "lidar_timeline">)
+    | undefined;
+  // A remaining peer's exact projection still wins. Otherwise the granular
+  // successor uses the very envelope checked at submission, including a null
+  // keyframe. Ordinary, capture and legacy frames keep their query fallback.
+  const successorLidar = showingSuccessor && authoritativeLidar?.data;
+  const frameTrajectory = useMemo(
+    () =>
+      successorLidar && selectedTrajectory && !selectedTrajectory.lidar_timeline
+        ? { ...selectedTrajectory, lidar_timeline: successorLidar }
+        : selectedTrajectory,
+    [selectedTrajectory, successorLidar],
+  );
   const frameReadOnly = !!(after?.trajectory || handoff || pixelRequest);
   const panorama = readScenePanorama(
     renderObjects,
@@ -293,7 +314,7 @@ export function SceneContents({
     ? Math.max(...Object.values(bounds).map((b) => b.radius))
     : null;
   return (
-    <SceneSurfaceProvider backend={backend}>
+    <SceneSurfaceProvider backend={backend} modelSources={modelSources}>
       <SceneServicesProvider
         value={{
           backend,

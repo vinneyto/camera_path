@@ -4,7 +4,7 @@ import { useSceneServices } from "@camera-path/scene-runtime/viewport/scene-serv
 import { useTrajectoryPose } from "@camera-path/scene-runtime/viewport/trajectory-pose-provider";
 import type { LidarKeyframe } from "@camera-path/types/api";
 import { useFrame, useThree } from "@react-three/fiber";
-import { useEffect, useRef } from "react";
+import { useLayoutEffect, useRef } from "react";
 import { Camera } from "three";
 export function LidarCloud({ settings }: { settings: LidarKeyframe }) {
   const { backend } = useSceneServices();
@@ -19,7 +19,9 @@ export function LidarCloud({ settings }: { settings: LidarKeyframe }) {
     horizontal_resolution = 512,
     vertical_resolution = 32,
   } = settings;
-  useEffect(() => {
+  // The viewport can submit and acknowledge the new presentation before
+  // passive effects run. Install its sensor with the rest of the draw inputs.
+  useLayoutEffect(() => {
     if (!backend.createLidar) return;
     const sensor = backend.createLidar({
       verticalFovDegrees: vertical_fov_deg,

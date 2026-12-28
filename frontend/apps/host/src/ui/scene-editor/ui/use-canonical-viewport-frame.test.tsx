@@ -1,10 +1,12 @@
 // @vitest-environment happy-dom
 import {
   getGetCompiledTrajectoryQueryKey,
+  getGetLidarTimelineQueryKey,
   getGetProjectQueryKey,
   getListAnchorsQueryKey,
   getListSceneObjectsQueryKey,
   type getCompiledTrajectoryResponseSuccess,
+  type getLidarTimelineResponseSuccess,
   type getProjectResponseSuccess,
   type listSceneObjectsResponseSuccess,
 } from "@camera-path/api/client/generated/client";
@@ -236,6 +238,94 @@ it("keeps a mixed Apply held until the latest anchor list matches the scene and 
   );
   expect(committed()).toBe(false);
   await waitFor(() => expect(result.current.successorCurrent).toBe(false));
+});
+
+it("pins the exact LiDAR snapshot for a granular successor, including explicit absence", async () => {
+  const { result, initialProps, rerender } = setup();
+  const lidarKey = getGetLidarTimelineQueryKey(projectId);
+  const lidar = (
+    revision: number,
+    keyframe: getLidarTimelineResponseSuccess["data"]["lidar_keyframe"],
+  ): getLidarTimelineResponseSuccess => ({
+    status: 200,
+    headers: scene(revision).headers,
+    data: { lidar_keyframe: keyframe },
+  });
+  const readded = lidar(15, {
+    id: "re-added",
+    horizontal_resolution: 24,
+    vertical_resolution: 8,
+    vertical_fov_deg: 42,
+  });
+  const legacy = route(13).data;
+  const heldTrajectory = { ...legacy, lidar_timeline: readded.data };
+  const successor = { objects: [] };
+  rememberAnnouncedProjectRevision(projectId, 15);
+  act(() => {
+    client.setQueryData(sceneKey, scene(15));
+    client.setQueryData(routeKey, route(15));
+    client.setQueryData(projectKey, metadata(14));
+    client.setQueryData(lidarKey, lidar(14, null));
+  });
+  const props = {
+    ...initialProps,
+    handoff: {
+      base: { etag: '"13"', objects: [] },
+      held: { objects: [], trajectory: heldTrajectory },
+      heldTrajectory,
+      successor,
+    },
+    pending: {
+      presentation: successor,
+      etag: '"15"',
+      status: new Map(),
+      before: null,
+      rendered: false,
+    },
+  };
+  rerender(props);
+  expect(result.current.successorCurrent).toBe(false);
+  expect(result.current.authoritativeLidar).toBeUndefined();
+  act(() => client.setQueryData(lidarKey, lidar(15, undefined)));
+  expect(result.current.successorCurrent).toBe(false);
+  act(() => client.setQueryData(lidarKey, readded));
+  expect(result.current.successorCurrent).toBe(false);
+  act(() => client.setQueryData(projectKey, metadata(15)));
+  await waitFor(() => expect(result.current.successorCurrent).toBe(true));
+  expect(result.current.authoritativeLidar).toBe(client.getQueryData(lidarKey));
+  expect(result.current.authoritativeLidar?.data).toEqual(readded.data);
+  const committed = result.current.evidenceCurrent;
+  expect(committed()).toBe(true);
+  // Change only the LiDAR cache after React committed, but before submission.
+  const empty = lidar(15, null);
+  client.setQueryData(lidarKey, empty);
+  expect(committed()).toBe(false);
+  await waitFor(() =>
+    expect(result.current.authoritativeLidar?.data.lidar_keyframe).toBeNull(),
+  );
+  expect(result.current.successorCurrent).toBe(true);
+  const emptyFrame = result.current.evidenceCurrent;
+  act(() =>
+    client
+      .getQueryCache()
+      .find({ queryKey: lidarKey })!
+      .setState({
+        status: "error",
+        error: new Error("LiDAR refetch failed"),
+      }),
+  );
+  expect(emptyFrame()).toBe(false);
+  await waitFor(() => expect(result.current.successorCurrent).toBe(false));
+  rerender({
+    ...props,
+    handoff: {
+      ...props.handoff,
+      held: { objects: [], trajectory: legacy },
+      heldTrajectory: legacy,
+    },
+  });
+  expect(result.current.successorCurrent).toBe(true);
+  expect(result.current.authoritativeLidar).toBeUndefined();
 });
 
 it("distinguishes an empty saved route from pending and failed data", async () => {
