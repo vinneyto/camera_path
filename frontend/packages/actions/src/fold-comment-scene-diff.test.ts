@@ -96,6 +96,89 @@ const assets = new Map([
   [png.id, png],
 ]);
 
+it("keeps independent hit owners and fails closed on a surface composed by two drafts", () => {
+  const control = { ...original, id: light, sort_order: 2 };
+  const other = { ...original, id: skybox, sort_order: 3 };
+  const saved = [original, control, other];
+  const replacement: CommentSceneProposal = {
+    pin_id: "pin-a",
+    pin_ids: ["pin-a"],
+    proposal_id: "a",
+    revision: 3,
+    state: "draft",
+    receipt: null,
+    operations: [
+      {
+        op: "update_model",
+        object_id: original.id,
+        changes: { asset: touched },
+      },
+    ],
+  };
+  const move: CommentSceneProposal = {
+    pin_id: "pin-b",
+    pin_ids: ["pin-b"],
+    proposal_id: "b",
+    revision: 4,
+    state: "draft",
+    receipt: null,
+    operations: [
+      {
+        op: "update_model",
+        object_id: other.id,
+        changes: { position: [1, 0, 0] },
+      },
+    ],
+  };
+  const composed = composeCommentSceneDiffs(
+    "project",
+    saved,
+    [move, replacement],
+    assets,
+    { beforePinId: "pin-b" },
+  );
+  expect([...composed.afterCommentSurfaces]).toEqual([
+    [original.id, { proposalId: "a", revision: 3 }],
+    [other.id, { proposalId: "b", revision: 4 }],
+  ]);
+  expect([...composed.beforeCommentSurfaces.keys()]).toEqual([original.id]);
+  const mixed = composeCommentSceneDiffs(
+    "project",
+    saved,
+    [
+      replacement,
+      {
+        ...move,
+        operations: [
+          ...move.operations,
+          {
+            op: "update_model",
+            object_id: original.id,
+            changes: { position: [30, 0, 0] },
+          },
+        ],
+      },
+    ],
+    assets,
+  );
+  expect(mixed.after.find(({ id }) => id === original.id)).toMatchObject({
+    library_asset_file_id: touched.file_id,
+    position: [30, 0, 0],
+  });
+  expect([...mixed.afterCommentSurfaces.keys()]).toEqual([other.id]);
+  const legacy = {
+    pin_id: replacement.pin_id,
+    revision: replacement.revision,
+    state: replacement.state,
+    receipt: replacement.receipt,
+    operations: replacement.operations,
+  };
+  expect(
+    composeCommentSceneDiffs("project", saved, [legacy], assets)
+      .afterCommentSurfaces.size,
+  ).toBe(0);
+});
+
 describe("server-resolved structural proposals", () => {
   const matrix = [1, 0, 0, 0, 0.25, 1, 0, 0, 0, 0, 1, 0, 12, 4, -2, 1];
   const child = { ...original, id: "child", sort_order: 1, parent_id: parent };

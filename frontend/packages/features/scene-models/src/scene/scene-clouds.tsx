@@ -8,13 +8,20 @@ import { resolveSceneObjectTransforms } from "./resolve-scene-object-transforms"
 import { createPlacementPreviewCloud } from "@camera-path/feature-scene-models/scene/create-placement-preview-cloud";
 import { CloudSceneObject } from "@camera-path/feature-scene-models/scene/cloud-scene-object";
 import type { PlacementPreview } from "@camera-path/feature-scene-models/scene/use-cloud-placement-interaction";
-import type { SceneSurfaceProps } from "@camera-path/scene-runtime/surface/model/scene-surface-types";
+import type {
+  SceneSurfacePointerHandler,
+  SceneSurfaceProps,
+} from "@camera-path/scene-runtime/surface/model/scene-surface-types";
+import type {
+  CommentPreviewHit,
+  CommentPreviewSurface,
+} from "@camera-path/types/editor-state";
 import type { SceneObject } from "@camera-path/types/api";
 import type { ThreeEvent } from "@react-three/fiber";
 
 import { PrimitiveSceneObject } from "./primitive-scene-object";
 import { GlbSceneObject } from "./glb-scene-object";
-import { sceneModelSourceKey } from "./scene-model-source-key";
+import { sceneModelSourceKey } from "@camera-path/types/scene-model-source-key";
 import { SceneGroupSelection } from "./scene-group-selection";
 import { CloudLoadingRing } from "./cloud-loading-ring";
 import { offsetWorldMatrix } from "./offset-world-matrix";
@@ -24,6 +31,8 @@ interface SceneCloudsProps {
   interactionDisabled?: boolean;
   canonicalGeometry?: (id: string) => boolean;
   occludeCommentPlacement?: boolean;
+  previewCommentSurfaces?: ReadonlyMap<string, CommentPreviewSurface>;
+  previewCommentHit?: (id: string) => CommentPreviewHit | undefined;
   boundsSource?: object;
   meshBoundsBeforeFrame?: boolean;
   transformInteraction?: SceneObjectTransformInteraction;
@@ -70,6 +79,8 @@ export function SceneClouds({
   interactionDisabled = false,
   canonicalGeometry,
   occludeCommentPlacement = false,
+  previewCommentSurfaces,
+  previewCommentHit,
   boundsSource,
   meshBoundsBeforeFrame,
   transformInteraction,
@@ -222,8 +233,7 @@ export function SceneClouds({
         !interactionDisabled &&
         (canonicalGeometry?.(cloud.id) ?? true);
       // Register displayed noncanonical geometry in the same R3F hit order
-      // as saved surfaces. It may stop placement but must not emit a hit or
-      // become a target for other tools' raycasts.
+      // as saved surfaces; even an ineligible hit must block surfaces behind it.
       const occludes =
         !live &&
         !preview &&
@@ -232,6 +242,20 @@ export function SceneClouds({
         interactive &&
         shown &&
         occludeCommentPlacement;
+      const commentOnly = occludes && previewCommentSurfaces?.has(cloud.id);
+      function previewHandler(
+        handler: SceneSurfacePointerHandler | undefined,
+      ): SceneSurfacePointerHandler | undefined {
+        if (!handler) return;
+        return (hit, event) => {
+          const provenance = previewCommentHit?.(cloud.id);
+          if (!provenance) return blockCommentPlacement(event);
+          handler(
+            { ...hit, sceneObjectId: undefined, commentPreview: provenance },
+            event,
+          );
+        };
+      }
       const Component = cloud.primitive
         ? PrimitiveSceneObject
         : cloud.format === "glb"
@@ -270,8 +294,9 @@ export function SceneClouds({
           resourceKey={key}
           retry={forIncoming?.retry}
           raycastable={live && shown && interactive}
+          commentOnly={commentOnly}
           commentPlacementOccluder={
-            occludes
+            occludes && !commentOnly
               ? {
                   userData: { commentPlacementOccluder: true },
                   onPointerDown: blockCommentPlacement,
@@ -312,7 +337,22 @@ export function SceneClouds({
                   forIncoming?.onError(cloud.id, error);
                 }
           }
-          {...(live ? surfaceEvents : {})}
+          {...(live
+            ? surfaceEvents
+            : commentOnly
+              ? {
+                  ...surfaceEvents,
+                  onSurfacePointerDown: previewHandler(
+                    surfaceEvents.onSurfacePointerDown,
+                  ),
+                  onSurfacePointerMove: previewHandler(
+                    surfaceEvents.onSurfacePointerMove,
+                  ),
+                  onSurfacePointerUp: previewHandler(
+                    surfaceEvents.onSurfacePointerUp,
+                  ),
+                }
+              : {})}
         />
       );
     });

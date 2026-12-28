@@ -14,6 +14,8 @@ export interface CommentPin {
      * @maxItems 3
      */
   position: [number, number, number];
+  /** Shared proposal whose After geometry was hit; omitted for ordinary pins, including ordinary pins linked to a proposal. */
+  preview_proposal_id?: string | null;
   /** Hit scene object instance in this project, or null if not associated. */
   scene_object_id: string | null;
   status: CommentThreadStatus;

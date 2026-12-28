@@ -1,6 +1,11 @@
 import { readDesktopCommentSelection } from "@camera-path/store";
 import { trajectoryObjectId } from "@camera-path/types/trajectory-object-id";
 import type {
+  CommentPreviewHit,
+  DesktopCommentSelection,
+  MobilePointSelection,
+} from "@camera-path/types/editor-state";
+import type {
   EditorState,
   EditorStoreApi,
   PendingScenePreview,
@@ -36,6 +41,15 @@ import type {
 import { sceneProposalAssetReferences } from "./scene-proposal-asset-references";
 
 type Discovery = PendingCommentSceneDiffs | PublicPendingScenePreviews;
+type PlacementDraft = Extract<
+  DesktopCommentSelection | MobilePointSelection,
+  { kind: "surface" }
+>;
+type CommentFrame = {
+  readonly presentation: ScenePresentation;
+  readonly rendererCurrent?: () => boolean;
+  suspendedHit?: CommentPreviewHit;
+};
 type PreviewBasis = {
   base: SceneReviewBase;
   access: ScenePreviewAccess;
@@ -82,6 +96,9 @@ export function createPendingScenePreviewActions(
         trajectory: SceneApplyHandoff["heldTrajectory"];
       }
     | undefined;
+  let commentFrame: CommentFrame | undefined;
+  const commentHits = new WeakMap<CommentPreviewHit, CommentFrame>();
+  let beforePlacement: PlacementDraft | undefined;
   let handoff:
     | {
         pair: ReviewedScenePair;
@@ -298,6 +315,8 @@ export function createPendingScenePreviewActions(
     publicOwner?.files.suspend();
     snapshot = undefined;
     drawn = undefined;
+    commentFrame = undefined;
+    beforePlacement = undefined;
     const { pendingSceneProposalPins, pendingScenePreview, sceneApplyHandoff } =
       state;
     if (
@@ -447,7 +466,50 @@ export function createPendingScenePreviewActions(
     return snapshot;
   }
 
-  function isSelected(state: EditorState, selection: SavedReviewSelection) {
+  function currentCommentPresentation() {
+    const state = store.getState();
+    const draft = current();
+    if (
+      !draft ||
+      editor(draft.access.projectId) !== draft.access ||
+      state.sceneReview ||
+      state.sceneApplyHandoff ||
+      state.playback.playing ||
+      state.camera.cameraMode !== "orbit" ||
+      (state.tool.activeTool !== null && state.tool.activeTool !== "comment")
+    )
+      return;
+    return state.pendingScenePreview?.presentation;
+  }
+
+  function currentCommentFrame() {
+    if (
+      commentFrame &&
+      (commentFrame.presentation !== currentCommentPresentation() ||
+        commentFrame.rendererCurrent?.() === false)
+    )
+      commentFrame = undefined;
+    return commentFrame;
+  }
+
+  function isCommentPreviewHitCurrent(hit: CommentPreviewHit) {
+    const frame = currentCommentFrame();
+    return !!frame && !frame.suspendedHit && commentHits.get(hit) === frame;
+  }
+
+  function invalidatePendingSceneDraw(presentation: ScenePresentation) {
+    if (drawn?.presentation === presentation) drawn = undefined;
+    const preview = store.getState().pendingScenePreview;
+    if (preview?.presentation === presentation && preview.rendered)
+      store.setState({
+        pendingScenePreview: { ...preview, rendered: false },
+      });
+  }
+
+  function isSelected(
+    state: EditorState,
+    selection: SavedReviewSelection | PlacementDraft,
+  ) {
     return (
       state.mobilePointSelection === selection ||
       readDesktopCommentSelection(state) === selection
@@ -507,6 +569,8 @@ export function createPendingScenePreviewActions(
 
   function publish(before: SavedReviewSelection | null) {
     if (!snapshot) return;
+    commentFrame = undefined;
+    beforePlacement = undefined;
     const { access, base, discovery, assets, combined, index } = snapshot;
     const status = combined.status;
     const effectiveBefore =
@@ -562,6 +626,8 @@ export function createPendingScenePreviewActions(
         counterfactual?.beforeRecreatedIds ?? combined.afterRecreatedIds,
       draftPlacements:
         counterfactual?.beforePlacements ?? combined.afterPlacements,
+      commentSurfaces:
+        counterfactual?.beforeCommentSurfaces ?? combined.afterCommentSurfaces,
       draftAnchors: counterfactual?.beforeAnchors ?? combined.afterAnchors,
     };
     if ("preview_assets" in discovery)
@@ -937,11 +1003,36 @@ export function createPendingScenePreviewActions(
         draft.failedAssets,
       );
     },
-    checkPendingScenePreview(state = store.getState()) {
+    checkPendingScenePreview(state = store.getState(), previous?: EditorState) {
+      currentCommentFrame();
       if (refreshingBefore && !isSelected(state, refreshingBefore.selection))
         refreshingBefore = undefined;
       const preview = state.pendingScenePreview;
       if (!preview) return;
+      const desktop = readDesktopCommentSelection(state);
+      const mobile = state.mobilePointSelection;
+      if (previous) {
+        const oldDesktop = readDesktopCommentSelection(previous);
+        const oldMobile = previous.mobilePointSelection;
+        if (desktop !== oldDesktop || mobile !== oldMobile) {
+          const opened = desktop !== oldDesktop ? desktop : mobile;
+          const hit = opened?.kind === "surface" && opened.hit.preview;
+          if (
+            opened?.kind === "surface" &&
+            hit &&
+            isCommentPreviewHitCurrent(hit)
+          ) {
+            // Opening the normal placement composer closes the saved thread.
+            // Keep its exact comparison frame for this draft, not the thread
+            // selection or Apply authority. Do not transfer a hit to After.
+            if (preview.before && isSelected(previous, preview.before))
+              beforePlacement = opened;
+          } else {
+            commentFrame = undefined;
+            beforePlacement = undefined;
+          }
+        }
+      }
       if (!current()) {
         const held = refreshingRoute;
         if (
@@ -956,7 +1047,11 @@ export function createPendingScenePreviewActions(
           state.tool.activeTool !== null
         )
           clearPendingScenePreview();
-      } else if (preview.before && !isSelected(state, preview.before))
+      } else if (
+        preview.before &&
+        !isSelected(state, preview.before) &&
+        !(beforePlacement && isSelected(state, beforePlacement))
+      )
         publish(null);
       else if (
         state.sceneReview ||
@@ -988,13 +1083,41 @@ export function createPendingScenePreviewActions(
         return;
       publish(side === "before" ? selection : null);
     },
+    readCommentPreviewHit(
+      presentation: ScenePresentation,
+      placementId: string,
+    ): CommentPreviewHit | undefined {
+      const frame = currentCommentFrame();
+      if (frame?.presentation !== presentation || frame.suspendedHit) return;
+      const surface = presentation.commentSurfaces?.get(placementId);
+      if (!surface) return;
+      const hit = { presentation, placementId, surface };
+      commentHits.set(hit, frame);
+      return hit;
+    },
+    isCommentPreviewHitCurrent,
     recordPendingSceneFrame(
       presentation: ScenePresentation,
       assetsReady: boolean,
       trajectory: SceneApplyHandoff["heldTrajectory"],
+      rendererCurrent?: () => boolean,
     ) {
       const state = store.getState();
       const preview = state.pendingScenePreview;
+      if (presentation === currentCommentPresentation()) {
+        const previous = currentCommentFrame();
+        const sameRenderer =
+          previous && previous.rendererCurrent === rendererCurrent;
+        // Returning from canonical capture can take several draws to restore
+        // the exact preview. None of those partial draws admits a comment.
+        if (!assetsReady) {
+          if (!sameRenderer || !previous.suspendedHit) commentFrame = undefined;
+        } else if (!sameRenderer || previous.suspendedHit) {
+          commentFrame = { presentation, rendererCurrent };
+          if (sameRenderer && previous.suspendedHit)
+            commentHits.set(previous.suspendedHit, commentFrame);
+        }
+      }
       if (
         !current() ||
         preview?.presentation !== presentation ||
@@ -1013,13 +1136,37 @@ export function createPendingScenePreviewActions(
       if (!assetsReady || preview.before || preview.rendered) return;
       store.setState({ pendingScenePreview: { ...preview, rendered: true } });
     },
-    invalidatePendingSceneFrame(presentation: ScenePresentation) {
-      if (drawn?.presentation === presentation) drawn = undefined;
-      const preview = store.getState().pendingScenePreview;
-      if (preview?.presentation === presentation && preview.rendered)
-        store.setState({
-          pendingScenePreview: { ...preview, rendered: false },
-        });
+    suspendPendingSceneFrameForCapture(presentation: ScenePresentation) {
+      const frame = currentCommentFrame();
+      if (frame?.presentation === presentation && !frame.suspendedHit) {
+        const state = store.getState();
+        // Only the hit already owned by the open composer may survive. A
+        // hover, queued placement gesture, or canonical pick cannot inherit it.
+        const draft = [
+          readDesktopCommentSelection(state),
+          state.mobilePointSelection,
+        ].find(
+          (selection) =>
+            selection?.kind === "surface" &&
+            selection.hit.preview &&
+            commentHits.get(selection.hit.preview) === frame,
+        );
+        if (draft?.kind === "surface" && draft.hit.preview)
+          frame.suspendedHit = draft.hit.preview;
+        else commentFrame = undefined;
+      }
+      invalidatePendingSceneDraw(presentation);
+    },
+    invalidatePendingSceneFrame(
+      presentation: ScenePresentation,
+      stage?: "initial-asset-load",
+    ) {
+      if (
+        commentFrame?.presentation === presentation &&
+        !(stage === "initial-asset-load" && commentFrame.suspendedHit)
+      )
+        commentFrame = undefined;
+      invalidatePendingSceneDraw(presentation);
     },
     publicSceneAssetAuthorization(
       presentation: ScenePresentation,

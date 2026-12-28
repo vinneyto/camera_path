@@ -1,18 +1,18 @@
-import type { SceneObject } from "@camera-path/types/api";
+import type { SceneObject } from "./api";
 import { sceneModelSourceKey } from "./scene-model-source-key";
 
-export function isCanonicalModelGeometry(
+export function sameSceneModelGeometry(
   id: string,
   canonical: ReadonlyMap<string, SceneObject>,
   displayed: ReadonlyMap<string, SceneObject>,
-  recreatedIds?: ReadonlySet<string>,
+  sameLifetime?: (id: string) => boolean,
 ) {
   // Reindexing (or renewing a signed URL) never changes geometry. A new
-  // incarnation, source, pose, or parent chain may not feed a canonical edit.
+  // incarnation, source, pose, or parent chain describes a different surface.
   for (let cursor: string | null = id; cursor !== null;) {
     const item: SceneObject | undefined = displayed.get(cursor);
     const saved = canonical.get(cursor);
-    if (!item || !saved || recreatedIds?.has(cursor)) return false;
+    if (!item || !saved || sameLifetime?.(cursor) === false) return false;
     if (
       item !== saved &&
       (Boolean(item.group) !== Boolean(saved.group) ||

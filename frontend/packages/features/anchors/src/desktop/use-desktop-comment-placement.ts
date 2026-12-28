@@ -53,6 +53,7 @@ export function useDesktopCommentPlacement(
           position: hit.position,
           normal: normalAt(hit),
           sceneObjectId: hit.sceneObjectId ?? null,
+          ...(hit.commentPreview && { preview: hit.commentPreview }),
         },
       }),
   });

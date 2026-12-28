@@ -1,7 +1,15 @@
 import time
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, FiniteFloat, StringConstraints, with_config
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    FiniteFloat,
+    PositiveInt,
+    StringConstraints,
+    with_config,
+)
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from typing_extensions import TypedDict
@@ -53,6 +61,19 @@ class CommentPin(CommentPinCreate):
     id: str
     status: CommentThreadStatus
     scene_object_id: CommentSceneObjectId = Field(...)
+    preview_proposal_id: str | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+        description="Shared proposal whose After geometry was hit; omitted for ordinary pins, "
+        "including ordinary pins linked to a proposal.",
+    )
+
+
+class CommentPreviewHit(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    proposal_id: Annotated[str, StringConstraints(min_length=1, max_length=128)]
+    revision: PositiveInt
 
 
 def initial_text_projection():
@@ -85,6 +106,7 @@ def to_pin(row: CommentPinRecord, text: str) -> CommentPin:
         text=text,
         status=row.status,
         scene_object_id=row.scene_object_id,
+        preview_proposal_id=row.proposal_id if row.preview_origin else None,
     )
 
 
@@ -135,21 +157,75 @@ async def require_comment_scene_object(
 
 
 async def insert_pin(
-    session: AsyncSession, project_id: str, data: CommentPinCreate, *, author_id: str
+    session: AsyncSession,
+    project_id: str,
+    data: CommentPinCreate,
+    *,
+    author_id: str,
+    preview_hit: CommentPreviewHit | None = None,
 ) -> tuple[CommentPinRecord, CommentMessageRecord]:
-    await require_comment_scene_object(session, project_id, data.scene_object_id)
+    scene_object_id = data.scene_object_id
+    if preview_hit is None:
+        await require_comment_scene_object(session, project_id, scene_object_id)
+    else:
+        scene_object_id = await resolve_preview_original(session, project_id, preview_hit)
     pin_id = new_id()
     pin = CommentPinRecord(
         id=pin_id,
         project_id=project_id,
         position=Vector3(*data.position),
-        scene_object_id=data.scene_object_id,
+        scene_object_id=scene_object_id,
+        proposal_id=preview_hit.proposal_id if preview_hit is not None else None,
+        preview_origin=preview_hit is not None,
     )
     session.add(pin)
     await session.flush()
     # Pin ID doubles as the stable initial message ID, including migrated pins.
     message = append_reply(session, pin_id, data.text, author_id=author_id, message_id=pin_id)
     return pin, message
+
+
+async def resolve_preview_original(
+    session: AsyncSession, project_id: str, hit: CommentPreviewHit
+) -> str | None:
+    # The thread submission holds the same writer lock as proposal edits and Apply.
+    active_peer = (
+        select(CommentPinRecord.id)
+        .where(
+            CommentPinRecord.project_id == project_id,
+            CommentPinRecord.proposal_id == SceneProposalRecord.id,
+            CommentPinRecord.suspended_by_anchor_id.is_(None),
+        )
+        .exists()
+    )
+    proposal_id = await session.scalar(
+        select(SceneProposalRecord.id).where(
+            SceneProposalRecord.id == hit.proposal_id,
+            SceneProposalRecord.project_id == project_id,
+            SceneProposalRecord.revision == hit.revision,
+            SceneProposalRecord.applied_scene_revision.is_(None),
+            active_peer,
+        )
+    )
+    if proposal_id is None:
+        raise ReferenceConflictError("The preview proposal is no longer available at this revision")
+    # Later preview comments are peers, not new evidence about the proposal's origin.
+    # A null pin provides no candidate, and a suspended source still retains its link.
+    originals = list(
+        await session.scalars(
+            select(SceneObjectRecord.id)
+            .join(CommentPinRecord, CommentPinRecord.scene_object_id == SceneObjectRecord.id)
+            .where(
+                CommentPinRecord.project_id == project_id,
+                CommentPinRecord.proposal_id == proposal_id,
+                CommentPinRecord.preview_origin.is_(False),
+                SceneObjectRecord.project_id == project_id,
+            )
+            .distinct()
+            .limit(2)
+        )
+    )
+    return originals[0] if len(originals) == 1 else None
 
 
 async def scoped_pin(session: AsyncSession, project_id: str, pin_id: str) -> CommentPinRecord:

@@ -36,6 +36,7 @@ export interface SceneServices {
     presentation: ScenePresentation,
     id: string,
     bounds: SceneSurfaceReady["bounds"] | null,
+    failure?: "error",
   ) => void;
   failReview?: (
     after: ScenePresentation,

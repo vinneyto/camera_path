@@ -32,6 +32,7 @@ import type {
   CommentSceneView,
   CommentAnnotationCreate,
   CommentFileUpload,
+  CommentPreviewHit,
   CommentThread,
   CommentThreadMessage,
   CommentThreadSubmission,
@@ -402,6 +403,7 @@ function setup({
       text: string;
       position?: number[];
       scene_object_id?: string | null;
+      preview_hit?: CommentPreviewHit;
       client_message_id: string;
       annotation?: CommentAnnotationCreate;
       file_attachments?: CommentFileUpload[];
@@ -818,6 +820,102 @@ function setup({
         // Match releasing the placement modifier after a completed click.
         actions.setActiveTool(null);
       });
+    },
+    createPreview({ foreignBefore = false } = {}) {
+      const placement = "32862930-1ea7-4566-b611-c162675aa161";
+      const presentation = () =>
+        store.getState().pendingScenePreview!.presentation;
+      function place() {
+        actions.setActiveTool("comment");
+        const preview = actions.readCommentPreviewHit(
+          presentation(),
+          placement,
+        )!;
+        expect(preview.surface.proposalId).toBe("shared-proposal");
+        actions.selectDesktopComment({
+          kind: "surface",
+          hit: {
+            position: [1, 2, 3],
+            normal: [0, 0, 1],
+            sceneObjectId: null,
+            preview,
+          },
+        });
+        actions.setActiveTool(null);
+      }
+      act(() => {
+        const base = { objects: [], etag: `"${revision}"` };
+        actions.connectSceneReviewAuthority(projectId, client);
+        actions.connectSceneReview(projectId, () => base);
+        actions.providePendingScenePreview(
+          base,
+          {
+            scene_revision: revision,
+            protected_object_ids: [],
+            proposals: [
+              ...(foreignBefore
+                ? [
+                    {
+                      pin_id: pinB.id,
+                      pin_ids: [pinB.id],
+                      proposal_id: "different-proposal",
+                      state: "draft" as const,
+                      receipt: null,
+                      revision: 1,
+                      operations: [
+                        {
+                          op: "create_anchor" as const,
+                          data: {
+                            label: "Other proposal anchor",
+                            surface_position: [0, 0, 0] as [
+                              number,
+                              number,
+                              number,
+                            ],
+                          },
+                        },
+                      ],
+                    },
+                  ]
+                : []),
+              {
+                pin_id: pinA.id,
+                pin_ids: [pinA.id],
+                proposal_id: "shared-proposal",
+                state: "draft",
+                receipt: null,
+                revision: 3,
+                operations: [
+                  {
+                    op: "create_model",
+                    object_id: placement,
+                    data: { name: "Preview cube", primitive: { type: "cube" } },
+                  },
+                ],
+              },
+            ],
+          },
+          new Map(),
+          actions.getSceneReviewEditor(projectId)!,
+        );
+        if (foreignBefore) {
+          const selection = { kind: "comment", id: pinB.id } as const;
+          actions.selectDesktopComment(selection);
+          actions.setPendingScenePreviewSide(selection, "before");
+          expect(store.getState().pendingScenePreview?.before).toBe(selection);
+        }
+        actions.recordSceneReviewFrame(presentation());
+        place();
+      });
+      return {
+        clear: () => act(() => actions.clearPendingScenePreview()),
+        invalidate: () =>
+          act(() => actions.invalidateSceneReviewFrame(presentation())),
+        suspendCapture: () =>
+          act(() => actions.suspendPendingSceneFrameForCapture(presentation())),
+        paint: () => act(() => actions.recordSceneReviewFrame(presentation())),
+        place: () => act(place),
+      };
     },
     readOnly() {
       identity.canEdit = false;
@@ -2626,6 +2724,134 @@ it("keeps a retired browser draft as recovery text without writing it again or b
   expect(screen.getByText("Original browser note")).toBeTruthy();
   test.switchEditor("different-editor");
   expect(screen.queryByText("Original browser note")).toBeNull();
+});
+
+it("keeps recovery text but never replays an After hit from a retired presentation", async () => {
+  const test = setup();
+  const { clear } = test.createPreview();
+  type("Preview note with a lost response");
+  test.fail("network");
+  fireEvent.click(send());
+  await screen.findByText(/check the thread.*saved/i);
+  expect(test.writes[0].body).toMatchObject({
+    position: [1, 2, 3],
+    preview_hit: { proposal_id: "shared-proposal", revision: 3 },
+  });
+  expect(test.writes[0].body).not.toHaveProperty("scene_object_id");
+  clear();
+  fireEvent.click(
+    screen.getByRole("button", { name: "Retry original comment" }),
+  );
+  expect(
+    screen.queryByRole("button", { name: "Retry original comment" }),
+  ).toBeNull();
+  fireEvent.click(
+    screen.getByRole("button", { name: "Continue with a new comment" }),
+  );
+  expect(screen.getByText("Preview note with a lost response")).toBeTruthy();
+  expect(test.writes).toHaveLength(1);
+  expect(test.threads.get("new-pin")?.messages).toHaveLength(1);
+  test.create();
+  type("Fresh ordinary note");
+  expect(send().disabled).toBe(false);
+});
+
+it("sends the ordinary placement composer to the clicked proposal from a foreign Before", async () => {
+  const test = setup();
+  test.createPreview({ foreignBefore: true });
+  type("Foreign Before placement");
+  expect(test.writes).toHaveLength(0);
+  await act(async () => fireEvent.click(send()));
+  expect(test.writes).toHaveLength(1);
+  await screen.findByText("Foreign Before placement");
+  expect(test.writes[0].body).toMatchObject({
+    position: [1, 2, 3],
+    preview_hit: { proposal_id: "shared-proposal", revision: 3 },
+  });
+  expect(test.writes[0].body).not.toHaveProperty("scene_object_id");
+});
+
+it.each(["before Send", "after Send"])(
+  "blocks a frame retirement %s but accepts a fresh cast",
+  async (timing) => {
+    const test = setup();
+    const preview = test.createPreview();
+    type("Frame-bound text");
+    await act(async () => {
+      if (timing === "before Send") preview.invalidate();
+      fireEvent.click(send());
+      if (timing === "after Send") preview.invalidate();
+      // The same presentation can draw before the queued mutation dispatches.
+      if (timing === "after Send") preview.paint();
+    });
+    expect(test.writes).toHaveLength(0);
+    await screen.findByRole("alert");
+    expect(field().value).toBe("Frame-bound text");
+    preview.paint();
+    await act(async () => fireEvent.click(send()));
+    expect(test.writes).toHaveLength(0);
+    fireEvent.click(closeComment());
+    preview.paint();
+    preview.place();
+    type("New frame-bound text");
+    fireEvent.click(send());
+    await screen.findByText("New frame-bound text");
+    expect(test.writes).toHaveLength(1);
+    expect(test.writes[0].body.text).toBe("New frame-bound text");
+  },
+);
+
+it.each(["before Send", "before transport"])(
+  "defers the exact preview draft during screenshot capture %s",
+  async (timing) => {
+    const test = setup();
+    const preview = test.createPreview({ foreignBefore: true });
+    type("Preview text through Screenshot");
+    await act(async () => {
+      if (timing === "before Send") preview.suspendCapture();
+      fireEvent.click(send());
+      if (timing === "before transport") preview.suspendCapture();
+    });
+    expect(test.writes).toHaveLength(0);
+    expect(field().value).toBe("Preview text through Screenshot");
+    preview.paint();
+    await act(async () => fireEvent.click(send()));
+    expect(test.writes).toHaveLength(1);
+    expect(test.writes[0].body).toMatchObject({
+      text: "Preview text through Screenshot",
+      position: [1, 2, 3],
+      preview_hit: { proposal_id: "shared-proposal", revision: 3 },
+    });
+  },
+);
+
+it("does not replay a lost preview Send after the same frame identity recovers", async () => {
+  const test = setup();
+  const preview = test.createPreview();
+  type("Lost preview receipt");
+  test.fail("network");
+  fireEvent.click(send());
+  await screen.findByText(/check the thread.*saved/i);
+  expect(test.writes).toHaveLength(1);
+  preview.suspendCapture();
+  preview.invalidate();
+  preview.paint();
+  await act(async () =>
+    fireEvent.click(
+      screen.getByRole("button", { name: "Retry original comment" }),
+    ),
+  );
+  expect(test.writes).toHaveLength(1);
+  expect(
+    screen.queryByRole("button", { name: "Retry original comment" }),
+  ).toBeNull();
+  await act(async () =>
+    fireEvent.click(
+      screen.getByRole("button", { name: "Continue with a new comment" }),
+    ),
+  );
+  expect(screen.getByText("Lost preview receipt")).toBeTruthy();
+  expect(test.threads.get("new-pin")?.messages).toHaveLength(1);
 });
 
 it("replays a committed reply to its original pin after switching pins", async () => {

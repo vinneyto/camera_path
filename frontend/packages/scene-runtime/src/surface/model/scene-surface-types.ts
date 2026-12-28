@@ -1,6 +1,7 @@
 import type { GaussianCloudLoadProgress } from "@camera-path/scene-runtime/surface/model/gaussian-cloud-load-progress";
 import type { ThreeElement, ThreeEvent } from "@react-three/fiber";
 import type { Object3D } from "three";
+import type { CommentPreviewHit } from "@camera-path/types/editor-state";
 
 export type SceneSurfacePoint = [number, number, number];
 /** Display sRGB components in [0, 1], followed by alpha. */
@@ -18,6 +19,7 @@ export interface SceneSurfaceHit {
   position: SceneSurfacePoint;
   /** Project instance that owns the intersected surface, if attributable. */
   sceneObjectId?: string;
+  commentPreview?: CommentPreviewHit;
   /** Some splat raycasters return depth only. Resolve a local normal only for tools that need it. */
   resolveSurfaceNormal?: () => SceneSurfacePoint | null;
 }
@@ -59,6 +61,8 @@ export interface SceneSurfaceProps extends Omit<
   sceneObjectId?: string;
   /** Controls R3F pointer events; the object remains available to scene raycasts. */
   raycastable?: boolean;
+  /** R3F comment gestures only, never the canonical placement raycast. */
+  commentOnly?: boolean;
   /** Preload and report readiness without attaching the same Object3D twice. */
   renderObject?: boolean;
   /** Identifies a cloud transferred between placement preview and project scene. */

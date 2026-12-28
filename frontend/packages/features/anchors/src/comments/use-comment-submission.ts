@@ -26,7 +26,10 @@ import {
 } from "@camera-path/types/editor-state";
 import { useLayoutEffect, useRef, useState } from "react";
 import { useViewportServices } from "@camera-path/scene-runtime/viewport/viewport-provider";
-import { MAX_COMMENT_REQUEST_BYTES } from "./comment-file-limits";
+import {
+  COMMENT_SEND_ERRORS,
+  MAX_COMMENT_REQUEST_BYTES,
+} from "./comment-file-limits";
 
 type Submission = Parameters<
   ReturnType<typeof useSubmitCommentThreadMessage>["submit"]
@@ -71,7 +74,8 @@ export function useCommentSubmission<T extends Target>(
   const projectId = useProjectId();
   const sessionCache = useEditorSessionCache();
   const mutation = useSubmitCommentThreadMessage();
-  const { observeCommentSelection } = useEditorActions();
+  const { observeCommentSelection, isCommentPreviewHitCurrent } =
+    useEditorActions();
   const allowed = useSceneWriteGuard();
   const { frameCapture, commentComposer } = useViewportServices();
   // The overlay outlives the keyed composer. Keep just one unresolved write
@@ -233,6 +237,14 @@ export function useCommentSubmission<T extends Target>(
     assertRepairOpen?: () => void,
   ) {
     if (!allowed() || !ownsScope()) return "blocked";
+    const previous = current.current;
+    const preview =
+      selection.kind === "surface" ? selection.hit.preview : undefined;
+    if (preview && !isCommentPreviewHitCurrent(preview)) {
+      if (replay && previous && !previous.retired)
+        track({ ...previous, retired: true });
+      return "preview-unavailable";
+    }
     const ordinary = !replay && !reviewedScope;
     const initiatingSelection = selectionLifetime.current;
     function ownsOrdinaryDraft() {
@@ -245,17 +257,23 @@ export function useCommentSubmission<T extends Target>(
       );
     }
     if (ordinary && !ownsOrdinaryDraft()) return "blocked";
-    const previous = current.current;
     let assertDispatch = replay ? previous?.assertDispatch : undefined;
-    if (selection.kind === "surface" && selection.browserDraft) {
+    if (selection.kind === "surface" && (selection.browserDraft || preview)) {
       try {
-        // Never acquire new dispatch authority for an ambiguous browser write.
+        // Never acquire new dispatch authority for an ambiguous placement write.
         if (replay) {
           if (!previous || previous.retired || !assertDispatch)
             return "blocked";
           assertDispatch();
         } else {
-          assertDispatch = commentComposer.captureDraftDispatch(selection);
+          const assertBrowser = selection.browserDraft
+            ? commentComposer.captureDraftDispatch(selection)
+            : undefined;
+          assertDispatch = () => {
+            assertBrowser?.();
+            if (preview && !isCommentPreviewHitCurrent(preview))
+              throw new Error(COMMENT_SEND_ERRORS["preview-unavailable"]);
+          };
         }
       } catch (cause) {
         if (replay && previous) {
@@ -335,6 +353,8 @@ export function useCommentSubmission<T extends Target>(
       if (current.current !== pending || !ownsScope()) return "blocked";
       if (error instanceof CommentDispatchBlockedError) {
         track(replay && previous ? { ...previous, retired: true } : previous);
+        if (preview && !isCommentPreviewHitCurrent(preview))
+          return "preview-unavailable";
         throw error;
       }
       if (error instanceof SceneWriteRetiredError) {
@@ -492,10 +512,19 @@ export function useCommentSubmission<T extends Target>(
             body: {
               ...body,
               position: [...selection.hit.position],
-              scene_object_id:
-                "modelId" in selection
-                  ? selection.modelId
-                  : selection.hit.sceneObjectId,
+              ...(selection.hit.preview
+                ? {
+                    preview_hit: {
+                      proposal_id: selection.hit.preview.surface.proposalId,
+                      revision: selection.hit.preview.surface.revision,
+                    },
+                  }
+                : {
+                    scene_object_id:
+                      "modelId" in selection
+                        ? selection.modelId
+                        : selection.hit.sceneObjectId,
+                  }),
             },
           }
         : { kind: "append", pinId: selection.id, body };

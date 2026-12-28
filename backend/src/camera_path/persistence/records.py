@@ -382,6 +382,7 @@ class CommentPinRecord(ProjectChildRecord, Base):
 
     id: Mapped[str] = mapped_column(Text, primary_key=True)
     proposal_id: Mapped[str | None] = mapped_column(ForeignKey("scene_proposals.id"), index=True)
+    preview_origin: Mapped[bool] = mapped_column(server_default=false())
     suspended_by_anchor_id: Mapped[str | None] = mapped_column(
         ForeignKey("archived_comment_threads.anchor_id", ondelete="CASCADE")
     )

@@ -36,6 +36,7 @@ export function GlbSceneObject({
   onError,
   onProgress,
   raycastable,
+  commentOnly,
   onSurfacePointerDown,
   onSurfacePointerMove,
   onSurfacePointerUp,
@@ -105,6 +106,7 @@ export function GlbSceneObject({
               onProgress?.(progress);
             }}
             raycastable={raycastable}
+            commentOnly={commentOnly}
             onSurfacePointerDown={onSurfacePointerDown}
             onSurfacePointerMove={onSurfacePointerMove}
             onSurfacePointerUp={onSurfacePointerUp}
