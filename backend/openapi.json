@@ -24183,7 +24183,7 @@
             "description": "Valid editor session or agent API key required."
           },
           "403": {
-            "description": "Track or key removal requires the destructive permission for agent keys."
+            "description": "Removing tracks or keys requires a destructive agent grant."
           },
           "404": {
             "content": {

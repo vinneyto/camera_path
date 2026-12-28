@@ -1,4 +1,7 @@
-import { DEFAULT_PROJECT_DURATION_SECONDS, type PlaybackTrajectory } from "@camera-path/types/timeline-views";
+import {
+  DEFAULT_PROJECT_DURATION_SECONDS,
+  type PlaybackTrajectory,
+} from "@camera-path/types/timeline-views";
 import { createPlaybackTable } from "./create-playback-table";
 import { pathPositionAtTime } from "./path-position-at-time";
 import { sampleSecondsTrack } from "./sample-seconds-track";

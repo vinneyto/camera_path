@@ -647,7 +647,9 @@ function FrameProbe() {
     Object.assign(window, {
       readReviewFrame: read,
       secondsAtReviewRouteProgress: (progress: number) =>
-        getProjectClock(drawnTrajectory ?? null).secondsAtLegacyProgress(progress),
+        getProjectClock(drawnTrajectory ?? null).secondsAtLegacyProgress(
+          progress,
+        ),
       readReviewChatMessage: () => store.getState().chatComposer.message,
       readReviewMobilePoint: () => store.getState().mobilePointSelection,
       selectReviewObject: (id: string | null) => selectObject({ id }),

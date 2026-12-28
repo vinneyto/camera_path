@@ -116,7 +116,12 @@ export async function verifyProjectTimeline({
     await press(settings);
     await page.getByLabel("Duration (s)", { exact: true }).fill("7");
     await press(button("Save duration"));
-    await page.waitForFunction(() => document.querySelector('[aria-label="Playback position"]')?.getAttribute("max") === "7");
+    await page.waitForFunction(
+      () =>
+        document
+          .querySelector('[aria-label="Playback position"]')
+          ?.getAttribute("max") === "7",
+    );
     await press(button("Add camera progress"));
     await button("Disable camera progress").waitFor();
     await page.getByLabel("Time (s)", { exact: true }).fill("2");
@@ -210,7 +215,9 @@ export async function verifyProjectTimeline({
       }),
     );
   } catch (error) {
-    console.error(`Project timeline: ${layout}, ${phase}, ${writes.length} timeline writes`);
+    console.error(
+      `Project timeline: ${layout}, ${phase}, ${writes.length} timeline writes`,
+    );
     throw error;
   } finally {
     await page.unrouteAll({ behavior: "ignoreErrors" });

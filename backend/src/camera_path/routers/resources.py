@@ -630,9 +630,7 @@ async def get_compiled_trajectory(
     operation_id="patchProjectTimeline",
     responses={
         **MUTATION_ERROR_RESPONSES,
-        403: {
-            "description": "Track or key removal requires the destructive permission for agent keys."
-        },
+        403: {"description": "Removing tracks or keys requires a destructive agent grant."},
     },
 )
 @client_authenticated
