@@ -30,8 +30,12 @@ const completed = [];
 const cameras = [];
 const phases = [];
 const gates = [];
+const discoveryIds = new WeakMap();
+const failedRequests = new WeakSet();
+let lastDiscoveryId = 0;
 let permit;
 let page;
+let failure;
 async function reached(promise, message) {
   const abort = AbortSignal.timeout(16000);
   return Promise.race([
@@ -43,27 +47,44 @@ async function reached(promise, message) {
     ),
   ]);
 }
-function holdDiscovery(revision) {
+function holdDiscovery(revision, { announce = false } = {}) {
   const release = Promise.withResolvers();
   const gate = {
     revision,
     release,
-    arrived: Promise.withResolvers(),
+    changed: Promise.withResolvers(),
     outstanding: new Map(),
+    announce,
     released: false,
   };
   gates.push(gate);
   return gate;
 }
-async function waitForHeld(gate) {
+function notifyHold(gate) {
+  gate.changed.resolve();
+  gate.changed = Promise.withResolvers();
+}
+async function waitForHeld(gate, afterId = 0) {
   const active = async () => {
-    while (!gate.outstanding.size) await gate.arrived.promise;
-    return [...gate.outstanding.values()].at(-1);
+    for (;;) {
+      const held = [...gate.outstanding.values()].findLast(
+        ({ proof }) => proof.requestId > afterId,
+      );
+      if (held) return held;
+      await gate.changed.promise;
+    }
   };
   return reached(
     active(),
     `No active real discovery held at revision ${gate.revision}`,
   );
+}
+function activeHoldId(held) {
+  if (!held) return null;
+  const { gate, request, proof } = held;
+  return !gate.released && gate.outstanding.get(request) === held
+    ? proof.requestId
+    : null;
 }
 function releaseDiscovery(gate) {
   gate.released = true;
@@ -141,10 +162,7 @@ try {
     window.addEventListener(
       "pointerup",
       (event) => {
-        if (
-          event.ctrlKey &&
-          event.target.matches?.("[data-project-scene] canvas")
-        )
+        if (event.ctrlKey && event.target === window.previewCaptureViewport)
           window.previewCaptureHits.push(event.isTrusted);
       },
       true,
@@ -154,22 +172,23 @@ try {
   page.setDefaultTimeout(16000);
   page.on("pageerror", (error) => violations.push(error.message));
   page.on("requestfailed", (request) => {
+    if (!discoveryIds.has(request)) return;
+    failedRequests.add(request);
     for (const gate of gates) {
-      if (gate.outstanding.delete(request) && !gate.outstanding.size)
-        gate.arrived = Promise.withResolvers();
+      if (gate.outstanding.delete(request)) notifyHold(gate);
     }
   });
   await page.route(`${origin}/api/v1/**`, async (route) => {
     const request = route.request();
     if (request.method() === "GET") {
-      if (
-        new URL(request.url()).pathname !== pending ||
-        !gates.some((gate) => !gate.released)
-      )
-        return route.continue();
+      if (new URL(request.url()).pathname !== pending) return route.continue();
+      const requestId = ++lastDiscoveryId;
+      discoveryIds.set(request, requestId);
+      if (!gates.some((gate) => !gate.released)) return route.continue();
       const response = await route.fetch({ maxRetries: 0 });
       if (!response.ok()) return route.fulfill({ response });
       const data = await response.json();
+      if (failedRequests.has(request)) return;
       const gate = gates.find(
         (gate) => !gate.released && data.scene_revision === gate.revision,
       );
@@ -180,12 +199,22 @@ try {
       );
       assert.equal(entry?.revision, proposalRevision);
       assert.ok(peer && entry.pin_ids.includes(peer));
-      gate.outstanding.set(request, {
+      const proof = {
+        requestId,
         revision: data.scene_revision,
         proposalRevision: entry.revision,
         includesCommittedPin: true,
-      });
-      gate.arrived.resolve();
+      };
+      if (gate.announce) {
+        // The metadata PATCH itself publishes no comment event. This real
+        // discovery lets the connector observe the advance and refetch the
+        // canonical queries. Hold subsequent reads before they can rearm.
+        gate.announce = false;
+        gate.announcement = { label: "new-revision-discovered", ...proof };
+        return route.fulfill({ response });
+      }
+      gate.outstanding.set(request, { gate, request, proof });
+      notifyHold(gate);
       await gate.release.promise;
       try {
         await route.fulfill({ response });
@@ -193,7 +222,7 @@ try {
         // A superseded discovery may cancel this client GET while held.
         if (gate.outstanding.has(request)) throw error;
       } finally {
-        gate.outstanding.delete(request);
+        if (gate.outstanding.delete(request)) notifyHold(gate);
       }
       return;
     }
@@ -232,7 +261,12 @@ try {
     name: "Comment message",
     exact: true,
   });
-  const scene = page.locator("[data-project-scene] canvas");
+  const viewport = page.locator(
+    "[data-project-scene] [data-scene-input-surface] canvas[data-engine]",
+  );
+  let scene;
+  // The actual copied pixels are appended to the aria-hidden backdrop; the
+  // separate, labelled canvas is the transparent stroke/input layer.
   const annotation = page.locator(
     "[data-scene-annotation] div[aria-hidden=true] > canvas",
   );
@@ -243,16 +277,19 @@ try {
   });
   const pointerSites = [];
   async function waitForPixels(after) {
-    await page.waitForFunction((after) => {
-      const canvas = document.querySelector("[data-project-scene] canvas");
-      if (!canvas) return false;
-      const { green, blue, points } = window.samplePreviewCapture(canvas);
-      return (
-        blue >= 18 && (after ? green >= 18 && points.length > 10 : green === 0)
-      );
-    }, after);
+    await page.waitForFunction(
+      ({ canvas, after }) => {
+        if (!canvas.isConnected) return false;
+        const { green, blue, points } = window.samplePreviewCapture(canvas);
+        return (
+          blue >= 18 &&
+          (after ? green >= 18 && points.length > 10 : green === 0)
+        );
+      },
+      { canvas: scene, after },
+    );
   }
-  async function place(i) {
+  async function place(i, held) {
     await waitForPixels(true);
     const { points } = await scene.evaluate((canvas) =>
       window.samplePreviewCapture(canvas),
@@ -266,6 +303,7 @@ try {
     const previousHits = await page.evaluate(
       () => window.previewCaptureHits.length,
     );
+    if (held) assert.equal(activeHoldId(held), held.proof.requestId);
     await page.keyboard.down("Control");
     try {
       await page.mouse.move(p.x, p.y);
@@ -275,6 +313,7 @@ try {
       await page.keyboard.up("Control");
     }
     await draft.waitFor();
+    if (held) assert.equal(activeHoldId(held), held.proof.requestId);
     assert.deepEqual(
       await page.evaluate(
         (from) => window.previewCaptureHits.slice(from),
@@ -283,21 +322,33 @@ try {
       [true],
     );
   }
-  async function photo(phase, text, expectCopy, gate) {
+  async function photo(phase, text, expectCopy, held) {
     const writesBefore = writes.length;
-    const heldAtClick = gate
-      ? !gate.released && gate.outstanding.size > 0
-      : null;
-    if (gate)
-      assert.equal(heldAtClick, true, `${phase} lost the held browser GET`);
     assert.equal(await field.inputValue(), text);
+    // Sample the renderer's actual drawing buffer and rect before annotation
+    // hides the input surface and mounts two other canvases.
+    const live = expectCopy
+      ? await scene.evaluate((canvas) => {
+          const { green, blue } = window.samplePreviewCapture(canvas);
+          const { x, y, width, height } = canvas.getBoundingClientRect();
+          return { green, blue, bounds: { x, y, width, height } };
+        })
+      : null;
     await page.evaluate(() => (window.previewCaptureQueue = 0));
+    const heldAtClick = activeHoldId(held);
+    if (held)
+      assert.equal(
+        heldAtClick,
+        held.proof.requestId,
+        `${phase} lost its GET before click`,
+      );
     await button("Screenshot").click();
     await page
       .getByLabel("Annotation canvas", { exact: true })
       .or(banner)
       .first()
       .waitFor();
+    const heldAtResult = activeHoldId(held);
     const queued = await page.evaluate(() => {
       const queued = window.previewCaptureQueue;
       window.previewCaptureQueue = null;
@@ -312,43 +363,43 @@ try {
               "The scene comparison is not ready to capture. Your draft is still here."
           ? "comparison-admission-refused"
           : "unexpected";
-    const live = expectCopy
-      ? await scene.evaluate((canvas) => {
-          const { green, blue } = window.samplePreviewCapture(canvas);
-          return { green, blue };
-        })
-      : null;
-    const raster = error
-      ? null
-      : await annotation.evaluate((canvas) => {
-          const { green, blue } = window.samplePreviewCapture(canvas);
-          return { green, blue, width: canvas.width, height: canvas.height };
-        });
     const receipt = {
       phase,
       queued,
       error,
       mode,
       live,
-      raster,
+      raster: null,
       heldAtClick,
-      heldAtResult: gate ? !gate.released && gate.outstanding.size > 0 : null,
+      heldAtResult,
       writesBefore,
       writesAfter: writes.length,
       draftPreserved: false,
     };
     cameras.push(receipt);
-    if (!error) await button("Close annotation").click();
+    if (!error) {
+      receipt.raster = await annotation.evaluate((canvas) => {
+        const { green, blue } = window.samplePreviewCapture(canvas);
+        return { green, blue, width: canvas.width, height: canvas.height };
+      });
+      await button("Close annotation").click();
+    }
     receipt.draftPreserved = (await field.inputValue()) === text;
     assert.equal(receipt.draftPreserved, true);
     assert.equal(receipt.writesAfter, receipt.writesBefore);
-    if (gate) assert.equal(receipt.heldAtResult, true);
+    if (held)
+      assert.equal(
+        heldAtResult,
+        heldAtClick,
+        `${phase} lost its GET before result`,
+      );
     assert.equal(
       mode,
       expectCopy ? "queued-comparison" : "comparison-admission-refused",
       JSON.stringify(receipt),
     );
-    if (expectCopy)
+    if (expectCopy) {
+      const { raster } = receipt;
       assert.ok(
         raster.green >= 18 &&
           raster.blue >= 18 &&
@@ -356,7 +407,14 @@ try {
           raster.height > 0,
         `Expected frozen After pixels: ${JSON.stringify(raster)}`,
       );
-    else assert.equal(await annotation.count(), 0);
+      assert.ok(
+        live.green >= 18 &&
+          live.blue >= 18 &&
+          live.bounds.width > 0 &&
+          live.bounds.height > 0,
+        `Expected live After control before the camera click: ${JSON.stringify(live)}`,
+      );
+    } else assert.equal(await annotation.count(), 0);
   }
   await page.goto(`${origin}/projects/${project}/comment/${source}`, {
     waitUntil: "domcontentloaded",
@@ -366,6 +424,10 @@ try {
   await page.waitForFunction(
     () => window.editor?.getStatus().state === "ready",
   );
+  scene = await viewport.elementHandle();
+  await scene.evaluate((canvas) => {
+    window.previewCaptureViewport = canvas;
+  });
   await page.evaluate(async () => {
     await window.editor.waitForFrame();
     window.editor.setCamera({
@@ -439,20 +501,22 @@ try {
     const revision = cfg.sceneRevision + sendCount;
     const current = holdDiscovery(revision);
     await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    const currentRead = await waitForHeld(current);
     phases.push({
       label: "current-read-held",
-      ...(await waitForHeld(current)),
+      ...currentRead.proof,
     });
     // A native hit must be admitted during the held duplicate read, not before.
-    await place(sendCount);
+    await place(sendCount, currentRead);
     await field.fill(unsent);
-    await photo("current-held", unsent, true, current);
+    await photo("current-held", unsent, true, currentRead);
     releaseDiscovery(current);
 
-    const stale = holdDiscovery(revision + 1);
+    const stale = holdDiscovery(revision + 1, { announce: true });
     const newScene = page.waitForResponse(
       (response) =>
         new URL(response.url()).pathname === sceneList &&
+        response.request().method() === "GET" &&
         response.ok() &&
         response.headers().etag === `"${revision + 1}"`,
     );
@@ -472,9 +536,18 @@ try {
       data: { name: staleRevisionName },
       maxRetries: 0,
     });
-    assert.equal(advance.status(), 200);
-    assert.equal(advance.headers().etag, `"${revision + 1}"`);
-    phases.push({ label: "independent-advance", etag: advance.headers().etag });
+    const advanceProof = {
+      label: "independent-advance",
+      status: advance.status(),
+      etag: advance.headers().etag ?? null,
+    };
+    phases.push(advanceProof);
+    const { name, revision: persistedRevision, detail } = await advance.json();
+    Object.assign(advanceProof, { name, revision: persistedRevision, detail });
+    assert.equal(advanceProof.status, 200, JSON.stringify(advanceProof));
+    assert.equal(advanceProof.etag, `"${revision + 1}"`);
+    assert.equal(name, staleRevisionName);
+    assert.equal(persistedRevision, revision + 1);
     await page.evaluate(() => window.dispatchEvent(new Event("focus")));
     const [read, metadata] = await Promise.all([newScene, newMetadata]);
     assert.equal(await read.finished(), null);
@@ -484,30 +557,40 @@ try {
     await page
       .getByRole("heading", { name: staleRevisionName, exact: true })
       .waitFor();
+    assert.ok(
+      stale.announcement,
+      "No real newer discovery was released to the connector",
+    );
+    phases.push(stale.announcement);
+    // The canonical responses can supersede an in-flight discovery. Trigger
+    // a separate read after those responses, then pin that exact wire request.
+    const beforeRefresh = lastDiscoveryId;
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    const staleRead = await waitForHeld(stale, beforeRefresh);
     phases.push({
       label: "stale-read-held",
-      ...(await waitForHeld(stale)),
+      ...staleRead.proof,
       sceneEtag: read.headers().etag,
       metadataEtag: metadata.headers().etag,
     });
     // Exercise the existing valid draft after its presentation was retired.
     // Do not require #499's display continuity (or that green disappears).
-    await photo("stale-held", unsent, false, stale);
+    await photo("stale-held", unsent, false, staleRead);
 
-    const returned = [];
-    const refreshed = page.waitForResponse(async (response) => {
+    const confirmed = page.waitForResponse(async (response) => {
       if (
-        new URL(response.url()).pathname !== pending ||
-        !response.ok() ||
-        (await response.json()).scene_revision !== revision + 1
+        !(discoveryIds.get(response.request()) > staleRead.proof.requestId) ||
+        !response.ok()
       )
         return false;
-      returned.push(response);
       // The connector rereads discovery after resolving the asset identity.
-      return returned.length === 2;
+      return (await response.json()).scene_revision === revision + 1;
     });
     releaseDiscovery(stale);
-    await refreshed;
+    const released = await staleRead.request.response();
+    assert.ok(released?.ok(), "The exact delayed discovery must finish");
+    assert.equal(await released.finished(), null);
+    const confirmation = await confirmed;
     await page.evaluate(
       () =>
         new Promise((resolve) =>
@@ -517,7 +600,8 @@ try {
     phases.push({
       label: "stale-read-released",
       revision: revision + 1,
-      discoveryReads: returned.length,
+      requestId: staleRead.proof.requestId,
+      confirmationRequestId: discoveryIds.get(confirmation.request()),
     });
     // The old hit may not borrow authority from a replacement presentation.
     // Keep its text witness, then explicitly re-place on the fresh After.
@@ -530,6 +614,7 @@ try {
   assert.equal(writes.length, sendCount);
   assert.deepEqual(violations, []);
 } catch (error) {
+  failure = error.stack ?? String(error);
   if (page)
     await page
       .screenshot({
@@ -539,10 +624,19 @@ try {
       .catch(() => {});
   throw error;
 } finally {
+  const discovery = gates.map((gate) => ({
+    revision: gate.revision,
+    announcement: gate.announcement,
+    outstanding: [...gate.outstanding.values()].map(({ proof }) => proof),
+  }));
   for (const gate of gates) releaseDiscovery(gate);
   await writeFile(
     join(output, "browser.json"),
-    JSON.stringify({ writes, violations, completed, cameras, phases }, null, 2),
+    JSON.stringify(
+      { writes, violations, completed, cameras, phases, discovery, failure },
+      null,
+      2,
+    ),
   );
   await browser.close();
 }

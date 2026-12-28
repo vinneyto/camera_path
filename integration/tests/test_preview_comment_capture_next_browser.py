@@ -88,7 +88,7 @@ def preview_capture_target(editor, request):
         pytest.param(1, True, id="held-post-send"),
     ],
 )
-def test_preview_comment_capture_in_next(preview_capture_target, send_count, held):
+def test_preview_comment_capture_in_next(preview_capture_target, send_count, held, request):
     editor, origin, output = preview_capture_target
     project = editor.project("Synthetic After screenshot")
     saved_model = project.mutate(
@@ -139,36 +139,70 @@ def test_preview_comment_capture_in_next(preview_capture_target, send_count, hel
     assert not route.json()["position_segments"] and not route.json().get("timeline")
     counts = comment_counts(editor)
     log_path = output / "browser.log"
+    browser_path = output / "browser.json"
     with log_path.open("w") as log:
-        result = subprocess.run(
-            ["node", "scripts/preview-comment-capture-next-browser.mjs"],
-            cwd=FRONTEND,
-            env={
-                **os.environ,
-                "CP_NEXT_PREVIEW_CAPTURE_TOKEN": editor.token,
-                "CP_NEXT_PREVIEW_CAPTURE_CONFIG": json.dumps(
-                    {
-                        "origin": origin,
-                        "project": project.id,
-                        "source": source["id"],
-                        "proposal": draft["proposal_id"],
-                        "proposalRevision": draft["revision"],
-                        "sceneRevision": revision,
-                        "sendCount": send_count,
-                        "held": held,
-                        "output": str(output),
-                    }
-                ),
-            },
-            check=False,
-            timeout=120,
-            stdout=log,
-            stderr=subprocess.STDOUT,
-        )
+        try:
+            browser_exit = subprocess.run(
+                ["node", "scripts/preview-comment-capture-next-browser.mjs"],
+                cwd=FRONTEND,
+                env={
+                    **os.environ,
+                    "CP_NEXT_PREVIEW_CAPTURE_TOKEN": editor.token,
+                    "CP_NEXT_PREVIEW_CAPTURE_CONFIG": json.dumps(
+                        {
+                            "origin": origin,
+                            "project": project.id,
+                            "source": source["id"],
+                            "proposal": draft["proposal_id"],
+                            "proposalRevision": draft["revision"],
+                            "sceneRevision": revision,
+                            "sendCount": send_count,
+                            "held": held,
+                            "output": str(output),
+                        }
+                    ),
+                },
+                check=False,
+                timeout=120,
+                stdout=log,
+                stderr=subprocess.STDOUT,
+            ).returncode
+        except subprocess.TimeoutExpired:
+            browser_exit = "timed out after 120 seconds"
 
-    assert (output / "browser.json").is_file(), log_path.read_text()
-    report = json.loads((output / "browser.json").read_text())
+    browser_log = log_path.read_text()
+    browser_report = browser_path.read_text() if browser_path.is_file() else ""
+    request.node.add_report_section("call", "browser.log", browser_log)
+    request.node.add_report_section("call", "browser.json", browser_report)
+
+    # Read the durable state directly even if Chromium stopped before reaching
+    # the PATCH. Show the first browser error as well as the independent result.
+    expected_counts = tuple(n + send_count for n in counts)
+    actual_counts = comment_counts(editor)
+    current = project.get("/scene-objects")
+    current_metadata = project.get()
+    current_route = project.get("/trajectory/compiled")
+    final_revision = revision + send_count + int(held)
+    readback = json.dumps(
+        {
+            "countsBefore": counts,
+            "countsAfter": actual_counts,
+            "expectedCounts": expected_counts,
+            "expectedEtag": f'"{final_revision}"',
+            "sceneEtag": current.headers.get("etag"),
+            "metadataEtag": current_metadata.headers.get("etag"),
+            "metadataName": current_metadata.json()["name"],
+            "metadataRevision": current_metadata.json()["revision"],
+            "trajectoryEtag": current_route.headers.get("etag"),
+        }
+    )
+    (output / "readback.json").write_text(readback + "\n")
+    request.node.add_report_section("call", "independent readback", readback)
+    assert browser_exit == 0, browser_log
+    assert browser_report, "The browser did not record its capture receipt"
+    report = json.loads(browser_report)
     assert report["violations"] == []
+    assert actual_counts == expected_counts
     assert (
         len(report["writes"])
         == len(set(report["writes"]))
@@ -185,23 +219,18 @@ def test_preview_comment_capture_in_next(preview_capture_target, send_count, hel
         assert message["text"] == f"Preview text-only Send {n}"
         assert message["annotation"] is None
         assert project.get(pin_thread(saved["pin"]) + "/scene-diff").json() == draft
-    current = project.get("/scene-objects")
     assert current.json() == scene.json()
-    final_revision = revision + send_count + int(held)
     assert current.headers["etag"] == f'"{final_revision}"'
-    current_metadata = project.get()
     assert current_metadata.headers["etag"] == current.headers["etag"]
+    assert current_metadata.json()["revision"] == final_revision
     assert current_metadata.json()["name"] == (
         "Synthetic revision advance" if held else metadata.json()["name"]
     )
-    current_route = project.get("/trajectory/compiled")
     assert current_route.headers["etag"] == current.headers["etag"]
     assert {k: v for k, v in current_route.json().items() if k != "revision"} == {
         k: v for k, v in route.json().items() if k != "revision"
     }
     assert project.get(pin_thread(source["id"]) + "/scene-diff").json() == draft
-    assert comment_counts(editor) == tuple(n + send_count for n in counts)
-    assert result.returncode == 0, log_path.read_text()
     cameras = report["cameras"]
     assert [camera["phase"] for camera in cameras] == (
         ["current-held", "stale-held", "fresh-retry"] if held else ["settled"]
@@ -212,24 +241,35 @@ def test_preview_comment_capture_in_next(preview_capture_target, send_count, hel
         if camera["phase"] == "stale-held":
             assert camera["mode"] == "comparison-admission-refused" and camera["raster"] is None
         else:
-            assert camera["mode"] == "queued-comparison" and camera["raster"]["green"] >= 18
+            assert camera["mode"] == "queued-comparison"
+            assert camera["live"]["green"] >= 18 and camera["live"]["blue"] >= 18
+            assert camera["raster"]["green"] >= 18 and camera["raster"]["blue"] >= 18
     if held:
-        current_hold, advance, stale_hold, released = report["phases"]
-        assert [phase["label"] for phase in (current_hold, advance, stale_hold, released)] == [
+        current_hold, advance, discovery, stale_hold, released = report["phases"]
+        assert [phase["label"] for phase in report["phases"]] == [
             "current-read-held",
             "independent-advance",
+            "new-revision-discovered",
             "stale-read-held",
             "stale-read-released",
         ]
         assert current_hold["revision"] == revision + 1
+        assert advance["status"] == 200 and advance["name"] == current_metadata.json()["name"]
         assert (
             advance["etag"]
             == stale_hold["sceneEtag"]
             == stale_hold["metadataEtag"]
             == f'"{final_revision}"'
         )
+        assert advance["revision"] == discovery["revision"] == final_revision
         assert stale_hold["revision"] == released["revision"] == final_revision
-        assert released["discoveryReads"] == 2
+        assert (
+            current_hold["requestId"]
+            < discovery["requestId"]
+            < stale_hold["requestId"]
+            == released["requestId"]
+            < released["confirmationRequestId"]
+        )
         for gate, camera in zip((current_hold, stale_hold), cameras, strict=False):
             assert gate["proposalRevision"] == draft["revision"] and gate["includesCommittedPin"]
-            assert camera["heldAtClick"] and camera["heldAtResult"]
+            assert camera["heldAtClick"] == camera["heldAtResult"] == gate["requestId"]
