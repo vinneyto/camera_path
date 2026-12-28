@@ -50,13 +50,15 @@ export type EditedGroupDraft = {
   screenshot?: CommentScreenshotDraft;
   projectLink?: CommentProjectLink;
 };
-export type SavedGroupContent = {
+type GroupDraftVersions = {
+  textVersion: symbol;
+  projectLinkVersion: symbol;
+};
+export type SavedGroupContent = Partial<GroupDraftVersions> & {
   body: Pick<
     Submission["body"],
     "annotation" | "file_attachments" | "linked_project_id"
   >;
-  textVersion?: symbol;
-  projectLinkVersion?: symbol;
 };
 type RecoveryCopy = {
   id: string;
@@ -77,8 +79,7 @@ export type CommentAttempt<T extends Target = Target> = CommentDraft<T> & {
     ownsSelection: () => boolean;
     isCurrent: () => boolean;
   };
-  groupTextVersion?: symbol;
-  groupProjectLinkVersion?: symbol;
+  groupDraftVersions?: GroupDraftVersions;
   savedGroupPinId?: string;
   receiptCheck?: "checking" | "absent" | "stale" | "unavailable";
   retired?: boolean;
@@ -318,8 +319,7 @@ export function useCommentSubmission<T extends Target>(
         annotated: Boolean(source.submission.body.annotation),
         preserveDraft: active.complete(source.draftVersion, false, {
           body: source.submission.body,
-          textVersion: source.groupTextVersion,
-          projectLinkVersion: source.groupProjectLinkVersion,
+          ...source.groupDraftVersions,
         }),
         editorGeneration: scope.generation,
       });
@@ -347,13 +347,14 @@ export function useCommentSubmission<T extends Target>(
   }
 
   async function send(
-    { selection, draftVersion }: CommentDraft<T>,
+    draft: CommentDraft<T> & Pick<CommentAttempt<T>, "groupDraftVersions">,
     submission: Submission,
     replay: boolean,
     reviewedScope?: NonNullable<typeof activeScope.current>,
     assertRepairOpen?: () => void,
   ) {
     if (!allowed() || !ownsScope()) return "blocked";
+    const { selection, draftVersion } = draft;
     const previous = current.current;
     const preview =
       selection.kind === "surface" ? selection.hit.preview : undefined;
@@ -429,17 +430,17 @@ export function useCommentSubmission<T extends Target>(
     }
     setDeletedPin(false);
     setConfirmedGroupSave(false);
-    const groupTextVersion = groupContact
-      ? replay
-        ? previous?.groupTextVersion
-        : composer.current?.textVersion()
-      : undefined;
-    // Replayed or reviewed bytes do not acquire the live draft's newer link.
-    const groupProjectLinkVersion = !groupContact
+    // Only ordinary Send captures live composer versions. Retry and review
+    // submit from a separate snapshot and cannot claim later text or links.
+    const active = composer.current;
+    const groupDraftVersions = !groupContact
       ? undefined
-      : ordinary
-        ? composer.current?.projectLinkVersion()
-        : (replay ? previous : currentReview.current)?.groupProjectLinkVersion;
+      : !ordinary
+        ? draft.groupDraftVersions
+        : active && {
+            textVersion: active.textVersion(),
+            projectLinkVersion: active.projectLinkVersion(),
+          };
     const pending = {
       selection,
       submission,
@@ -447,8 +448,7 @@ export function useCommentSubmission<T extends Target>(
       pending: true,
       assertDispatch,
       groupContact,
-      groupTextVersion,
-      groupProjectLinkVersion,
+      groupDraftVersions,
     };
     function completeDraft(deleted: boolean) {
       const active = composer.current;
@@ -595,7 +595,7 @@ export function useCommentSubmission<T extends Target>(
             selection,
             submission,
             draftVersion,
-            groupProjectLinkVersion,
+            groupDraftVersions,
             pending: false,
             unavailableLink: true,
           });
@@ -611,7 +611,7 @@ export function useCommentSubmission<T extends Target>(
             selection,
             submission,
             draftVersion,
-            groupProjectLinkVersion,
+            groupDraftVersions,
             pending: false,
           };
           if (replay) trackReview(stale);

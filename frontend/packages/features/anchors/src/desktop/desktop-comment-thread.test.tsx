@@ -54,7 +54,7 @@ import { PerspectiveCamera, Vector3 } from "three";
 import { readSceneFrameMetadata } from "@camera-path/scene-runtime/viewport/read-scene-frame-metadata";
 import { ViewportFrameCapture } from "@camera-path/scene-runtime/viewport/viewport-frame-capture";
 import { applyCameraViewOffset } from "@camera-path/feature-camera-view/lib/apply-camera-view-offset";
-import { afterEach, expect, it, onTestFinished, vi } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { MobilePointOverlay } from "../mobile/mobile-point-overlay";
 import { DesktopCommentOverlay } from "./desktop-comment-overlay";
 
@@ -2927,6 +2927,21 @@ it.each([false, true])(
     expect(test.writes[1].body.client_message_id).not.toBe(
       test.writes[0].body.client_message_id,
     );
+    expect(test.writes).toHaveLength(2);
+    expect(test.writes[1].body.text).toBe(
+      "New edit in the still-open composer",
+    );
+    // The explicit restore is an ordinary draft on the new contact. Its own
+    // successful Send must consume the restored text, not carry it as a reply.
+    if (mobile) {
+      expect(test.store.getState().mobilePointSelection).toBeNull();
+      expect(
+        screen.queryByRole("textbox", { name: "Comment text" }),
+      ).toBeNull();
+    } else {
+      expect(input().value).toBe("");
+      expect(send().disabled).toBe(true);
+    }
   },
 );
 
@@ -3041,6 +3056,172 @@ it.each([
   },
 );
 
+describe.each(["desktop", "touch"] as const)(
+  "reviewed group repair text ownership (%s)",
+  (layout) => {
+    it.each([
+      { settle: "POST", edited: true },
+      { settle: "POST", edited: false },
+      { settle: "receipt GET", edited: true },
+      { settle: "receipt GET", edited: false },
+      { settle: "exact retry", edited: true },
+      { settle: "exact retry", edited: false },
+    ])(
+      "settles via $settle (newer text: $edited)",
+      async ({ settle, edited }) => {
+        const mobile = (identity.mobile = layout === "touch");
+        const test = setup({ observePins: true });
+        const originalText = "Original group comment";
+        const repairedText = "Edited in the repair dialog only";
+        // Retry also covers a newer edit with the same trimmed wire text.
+        const laterText =
+          settle === "exact retry"
+            ? ` ${originalText} `
+            : "A later unsent reply";
+        const createUrl = `${pinsUrl}/thread`;
+        const retry = { name: "Retry original comment" };
+        const edit = { name: "Edit recovered comment draft" };
+        const pendingLink = { name: "Pending project link" };
+        if (!mobile) await screen.findByText("Scene marker pin-a");
+        test.createGroup();
+        const ordinaryInput = field();
+        type(originalText);
+        chooseAttachment("Link another project");
+        fireEvent.click(
+          await screen.findByRole("button", { name: "Reference one" }),
+        );
+        test.fail("unsent");
+        fireEvent.click(send());
+        await screen.findByRole("button", retry);
+        fireEvent.click(
+          within(screen.getByRole("group", pendingLink)).getByRole("button", {
+            name: "Remove project link",
+          }),
+        );
+        if (edited) type(laterText);
+        test.removeFirstReference();
+        fireEvent.click(screen.getByRole("button", retry));
+        fireEvent.click(await screen.findByRole("button", edit));
+        const dialog = within(screen.getByRole("dialog", edit));
+        expect(dialog.getByRole<HTMLTextAreaElement>("textbox").value).toBe(
+          originalText,
+        );
+        fireEvent.change(dialog.getByRole("textbox"), {
+          target: { value: repairedText },
+        });
+        fireEvent.click(
+          dialog.getByRole("button", { name: "Remove project link" }),
+        );
+        expect(ordinaryInput.value).toBe(edited ? laterText : originalText);
+        expect(test.wireBodies).toEqual([
+          test.wireBodies[0],
+          test.wireBodies[0],
+        ]);
+        expect(test.threads.has("new-pin")).toBe(false);
+
+        if (settle === "receipt GET") test.fail("network");
+        if (settle === "exact retry") test.fail("unsent");
+        fireEvent.click(dialog.getByRole("button", { name: "Send comment" }));
+        if (settle === "receipt GET") {
+          fireEvent.click(
+            await screen.findByRole("button", { name: "Check original save" }),
+          );
+          await waitFor(() =>
+            expect(test.receiptReads).toEqual([
+              `${pinsUrl}/thread-receipts/${test.writes[2].body.client_message_id}`,
+            ]),
+          );
+        } else if (settle === "exact retry") {
+          fireEvent.click(await screen.findByRole("button", retry));
+        }
+
+        await waitFor(() => {
+          expect(screen.queryByRole("dialog", edit)).toBeNull();
+          expect(screen.queryByRole("button", retry)).toBeNull();
+          expect(
+            screen.queryByRole("button", { name: "Check original save" }),
+          ).toBeNull();
+        });
+        const count = settle === "exact retry" ? 4 : 3;
+        expect(test.writes).toHaveLength(count);
+        const [original, originalRetry, repaired, repairedRetry] = test.writes;
+        const contact = { position: [3, 4, 5], scene_object_id: "instance-a" };
+        expect(original.body).toStrictEqual({
+          ...contact,
+          client_message_id: expect.any(String),
+          text: originalText,
+          linked_project_id: linkedProjects[1].id,
+        });
+        expect(originalRetry).toEqual(original);
+        expect(repaired).toStrictEqual({
+          url: createUrl,
+          revision: original.revision,
+          sessionId: test.sessionId,
+          body: {
+            ...contact,
+            client_message_id: expect.any(String),
+            text: repairedText,
+          },
+        });
+        expect(repaired.body.client_message_id).not.toBe(
+          original.body.client_message_id,
+        );
+        if (repairedRetry) {
+          expect(repairedRetry).toEqual(repaired);
+          expect(test.wireBodies[3]).toBe(test.wireBodies[2]);
+        }
+        if (settle !== "receipt GET") expect(test.receiptReads).toEqual([]);
+        const texts = () =>
+          test.threads.get("new-pin")?.messages.map(({ text }) => text);
+        expect(texts()).toEqual([repairedText]);
+        if (!edited) {
+          expect(
+            screen.queryByText("Your unsent draft is now a reply to this pin."),
+          ).toBeNull();
+          if (mobile) {
+            expect(
+              screen.queryByRole("textbox", { name: "Comment text" }),
+            ).toBeNull();
+            expect(test.store.getState().mobilePointSelection).toBeNull();
+          } else {
+            expect(field().value).toBe("");
+            expect(send().disabled).toBe(true);
+          }
+          return;
+        }
+
+        expect(
+          screen.queryByRole("textbox", {
+            name: mobile ? "Comment text" : "Comment message",
+          }),
+        ).toBe(ordinaryInput);
+        expect(ordinaryInput.value).toBe(laterText);
+        expect(
+          screen.getByText("Your unsent draft is now a reply to this pin."),
+        ).toBeTruthy();
+        if (mobile)
+          expect(test.store.getState().mobilePointSelection).toEqual({
+            kind: "comment",
+            id: "new-pin",
+          });
+        fireEvent.click(send());
+        await waitFor(() =>
+          expect(texts()).toEqual([repairedText, laterText.trim()]),
+        );
+        expect(test.writes).toHaveLength(count + 1);
+        expect(test.writes.at(-1)).toStrictEqual({
+          url: `${pinsUrl}/new-pin/thread`,
+          revision: '"5"',
+          body: {
+            client_message_id: expect.any(String),
+            text: laterText.trim(),
+          },
+        });
+      },
+    );
+  },
+);
+
 it.each([
   { path: "receipt", mobile: false, edit: "untouched" },
   { path: "receipt", mobile: false, edit: "same project" },
@@ -3050,6 +3231,9 @@ it.each([
   { path: "retry", mobile: false, edit: "same project" },
   { path: "retry", mobile: false, edit: "untouched" },
   { path: "initial POST", mobile: true, edit: "untouched" },
+  { path: "initial POST", mobile: true, edit: "none" },
+  { path: "retry", mobile: false, edit: "none" },
+  { path: "receipt", mobile: false, edit: "none" },
 ] as const)(
   "settles only the submitted group link ($path, $edit, mobile=$mobile)",
   async ({ path, mobile, edit }) => {
@@ -3098,8 +3282,8 @@ it.each([
         await waitFor(() => expect(test.threads.has("new-pin")).toBe(true));
       }
 
-      type(newerText);
-      if (edit !== "untouched") {
+      if (edit !== "none") type(newerText);
+      if (edit !== "untouched" && edit !== "none") {
         const remove = within(
           screen.getByRole("group", pendingLink),
         ).getByRole<HTMLButtonElement>("button", {
@@ -3119,8 +3303,6 @@ it.each([
       }
       expect(test.writes[0].body.linked_project_id).toBe(original.id);
       await release();
-      await screen.findByText("Your unsent draft is now a reply to this pin.");
-      expect(field().value).toBe(newerText);
       expect(test.writes).toHaveLength(path === "retry" ? 2 : 1);
       if (path !== "receipt") expect(test.receiptReads).toEqual([]);
       expect(test.threads.get("new-pin")?.messages).toEqual([
@@ -3130,6 +3312,19 @@ it.each([
         }),
       ]);
       const link = screen.queryByRole("group", pendingLink);
+      if (edit === "none") {
+        expect(link).toBeNull();
+        expect(
+          screen.queryByText("Your unsent draft is now a reply to this pin."),
+        ).toBeNull();
+        if (mobile)
+          expect(test.store.getState().mobilePointSelection).toBeNull();
+        else expect(field().value).toBe("");
+        return;
+      }
+
+      await screen.findByText("Your unsent draft is now a reply to this pin.");
+      expect(field().value).toBe(newerText);
       if (replacement) {
         expect(
           link,
