@@ -97,10 +97,12 @@ threads or any saved scene changes.
 
 ## Comment annotations
 
-The **Screenshot** camera button in the comment composer freezes a completed
-frame of the selected Before/After comparison without switching sides. If the
-comparison changes before the frame is ready, take a new screenshot rather than
-falling back to the saved scene. Send it with a text comment either as-is or
+The **Screenshot** camera button in an ordinary comment composer freezes the
+frame already on screen, even if a model, scene update, or camera route is
+still loading. It does not refresh data, change the view, or wait for another
+draw. An explicitly selected Before/After comparison still uses its exact side;
+if that side changes before a frame is available, take a new screenshot rather
+than falling back to the saved scene. Send with a text comment either as-is or
 with freehand marks.
 Undo and Redo affect whole strokes in the current capture only. The drawing
 layer blocks scene input and uses the frozen canvas, not a screenshot of the
@@ -111,9 +113,10 @@ resizes the visual viewport. Closing drawing does not send a comment or clear
 its text.
 
 `scene-runtime/src/viewport` owns the frame snapshot and the separate stroke
-painter. WebGL copies the default framebuffer in Fiber's after-render callback;
-WebGPU copies the composited canvas in the render pipeline's after-render callback.
-Both record the view and projection matrices in the same callback. The drawing
+painter. WebGL reads the retained display buffer on activation; WebGPU retains
+composited pixels only while the editor's viewport can open an ordinary comment
+composer, so the first tap can use the current frame. Both associate the
+display with the view and projection matrices recorded after the draw. The drawing
 surface can resize without changing the saved frame's CSS dimensions or normalized
 stroke coordinates. For replay, use the [version 1 contract](../backend/README.md#private-desktop-annotation-version-1),
 including its column-major matrices, depth convention and top-left CSS-to-raster

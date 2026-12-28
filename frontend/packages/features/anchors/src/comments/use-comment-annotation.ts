@@ -123,7 +123,7 @@ export function useCommentAnnotation(selection: object, onEdit: () => void) {
     });
   }
 
-  async function start() {
+  async function start(beforeComparison?: () => void) {
     if (!allowed() || frame || request.current) return;
     applyEpoch.current = null;
     edit();
@@ -133,7 +133,11 @@ export function useCommentAnnotation(selection: object, onEdit: () => void) {
     setError(undefined);
     closeMenu();
     try {
-      const capture = await frameCapture.request(controller.signal, selection);
+      const capture = await frameCapture.request(
+        controller.signal,
+        selection,
+        beforeComparison,
+      );
       if (!controller.signal.aborted && allowed()) setFrame(capture);
     } catch (error) {
       if (!controller.signal.aborted) {

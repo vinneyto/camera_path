@@ -98,6 +98,35 @@ it.each([false, true])(
   },
 );
 
+it("copies the displayed photo synchronously without admitting a newer frame", async () => {
+  const capture = new ViewportFrameCapture();
+  const invalidate = vi.fn();
+  const signal = new AbortController().signal;
+  capture.connect(invalidate, undefined, undefined, () => () => true);
+  await expect(capture.request(signal)).rejects.toThrow("not ready");
+  const shown = {
+    pixels: document.createElement("canvas"),
+    view_matrix: Array.from({ length: 16 }, (_, i) => i),
+    projection_matrix: Array.from({ length: 16 }, (_, i) => i + 1),
+    css_width: 410,
+    css_height: 550,
+    ndc_depth: "minus_one_to_one" as const,
+  };
+  const copy = vi.fn(() => shown);
+  capture.recordDisplayed(copy);
+  const result = capture.request(signal);
+  expect(copy).toHaveBeenCalledOnce();
+  expect(capture.readPixelRequest()).toBeUndefined();
+  capture.recordDisplayed(() => {
+    throw new Error("must not copy a later draw");
+  });
+  await expect(result).resolves.toBe(shown);
+  expect(invalidate).not.toHaveBeenCalled();
+  capture.fail("graphics lost");
+  capture.restore();
+  await expect(capture.request(signal)).rejects.toThrow("not ready");
+});
+
 it.each([false, true])(
   "fits an oversized source for annotation while preserving its source framing (WebGPU=%s)",
   async (webgpu) => {

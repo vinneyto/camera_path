@@ -24,6 +24,10 @@ export type CapturedSceneFrame = Pick<
 };
 
 type Capture = () => CapturedSceneFrame;
+/** A guard for an ordinary photo, or false to use the explicit comparison path. */
+export type ReadOrdinaryCommentScope = (
+  selection?: object,
+) => (() => boolean) | false | undefined;
 
 export interface PresentedSceneFrame {
   sequence: number;
@@ -53,11 +57,13 @@ export class ViewportFrameCapture {
     invalidate: () => void;
     readError?: () => string | undefined;
     readCommentScope?: (selection?: object) => CommentFrameScope | undefined;
+    readOrdinaryCommentScope?: ReadOrdinaryCommentScope;
     disconnect: () => void;
   };
   private sessionObservers = new Set<(connected: boolean) => void>();
   private captureObservers = new Set<() => void>();
   private renderedFrame?: PresentedSceneFrame;
+  private displayed?: Capture;
   private sequence = 0;
   private rendererGeneration = 0;
   private waiters = new Set<(frame?: PresentedSceneFrame) => void>();
@@ -85,6 +91,7 @@ export class ViewportFrameCapture {
 
   /** A change of editor retires pending reads and retained editor handles. */
   retireSession() {
+    this.displayed = undefined;
     this.cancelRequests();
     this.notifyRendererSession();
   }
@@ -116,6 +123,7 @@ export class ViewportFrameCapture {
     invalidate: () => void,
     readError?: () => string | undefined,
     readCommentScope?: (selection?: object) => CommentFrameScope | undefined,
+    readOrdinaryCommentScope?: ReadOrdinaryCommentScope,
   ) {
     this.connection?.disconnect();
     this.failure = undefined;
@@ -123,10 +131,12 @@ export class ViewportFrameCapture {
       invalidate,
       readError,
       readCommentScope,
+      readOrdinaryCommentScope,
       disconnect: () => {
         if (this.connection !== connection) return;
         this.connection = undefined;
         this.renderedFrame = undefined;
+        this.displayed = undefined;
         this.notifyRendererSession();
         this.cancelRequests();
       },
@@ -172,10 +182,15 @@ export class ViewportFrameCapture {
     }
   }
 
+  recordDisplayed(capture?: Capture) {
+    this.displayed = this.connection && !this.failure ? capture : undefined;
+  }
+
   fail(error: string) {
     if (this.failure !== undefined) return;
     this.failure = error;
     this.renderedFrame = undefined;
+    this.displayed = undefined;
     this.cancelRequests();
     this.notifyRendererSession();
   }
@@ -220,16 +235,43 @@ export class ViewportFrameCapture {
       return view;
   }
 
-  request(
+  async request(
     signal: AbortSignal,
     selection?: object,
+    beforeComparison?: () => void,
   ): Promise<CapturedSceneFrame> {
+    const readOrdinaryScope = this.connection?.readOrdinaryCommentScope;
+    if (readOrdinaryScope) {
+      const current = readOrdinaryScope(selection);
+      if (current !== false) {
+        this.checkRenderer();
+        if (this.error) throw new Error(this.error);
+        if (signal.aborted || this.pending || !current?.() || !this.displayed)
+          throw new Error("The scene frame is not ready to capture.");
+        // Read synchronously in the activation, without queuing a render or
+        // changing the graph. The returned raster belongs to this draft.
+        return this.displayed();
+      }
+    }
     const readScope = this.connection?.readCommentScope;
     const comment = readScope?.(selection);
     if (readScope && !comment)
       return Promise.reject(
         new Error("The scene comparison is not ready to capture."),
       );
+    // Only the resolved comparison path may stop orbit before a future draw.
+    // Recheck the same scope after any synchronous controls events it emits.
+    if (comment && beforeComparison) {
+      const connection = this.connection;
+      this.checkRenderer();
+      if (this.error || signal.aborted || this.pending || !comment.isCurrent())
+        throw new Error(
+          this.error ?? "The scene comparison is not ready to capture.",
+        );
+      beforeComparison();
+      if (this.connection !== connection || !comment.isCurrent())
+        throw new Error(retiredCommentFrame);
+    }
     return this.queueCapture(
       signal,
       { requiresPresentation: false, comment },

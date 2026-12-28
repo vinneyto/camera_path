@@ -46,6 +46,9 @@ import { useSceneReviewLifetime } from "./use-scene-review-lifetime";
 import { areSceneAssetsReady } from "./are-scene-assets-ready";
 import { useCanonicalViewportFrame } from "./use-canonical-viewport-frame";
 import { readCommentFrameScope } from "./read-comment-frame-scope";
+import { readOrdinaryCommentScope } from "./read-ordinary-comment-scope";
+import { hasOrdinaryCommentSurface } from "./has-ordinary-comment-surface";
+import { useMobileScene } from "@camera-path/scene-runtime/viewport/use-mobile-scene";
 import { useProjectModelSources } from "./use-project-model-sources";
 import { hasVisibleSceneLights } from "@camera-path/types/has-visible-scene-lights";
 const PICK_LAYERS = [DEPTH_OF_FIELD_AUTOFOCUS_LAYER] as const;
@@ -77,6 +80,7 @@ export function SceneContents({
   );
   const commentPresentation = pixelRequest?.comment?.presentation;
   const { canEdit, userId, loading } = useAuth();
+  const mobile = useMobileScene();
   const review = canEdit ? ownedReview : null;
   const handoff = canEdit ? ownedHandoff : null;
   const interactive = useCameraState().cameraMode === "orbit";
@@ -459,11 +463,19 @@ export function SceneContents({
             vignette={appearance?.vignette}
             trajectory={frameTrajectory ?? null}
             readOnlyReview={!!review}
+            captureOnly={!!capture}
             readCommentScope={(selection) =>
               canEdit
                 ? readCommentFrameScope(store, projectId, selection)
                 : undefined
             }
+            readOrdinaryCommentScope={(selection) =>
+              canEdit ? readOrdinaryCommentScope(store, selection) : undefined
+            }
+            canRetainOrdinaryPhoto={() =>
+              canEdit && hasOrdinaryCommentSurface(store.getState(), mobile)
+            }
+            observeOrdinaryPhotoSurface={store.subscribe}
             pixelsReadyFor={
               pixelRequest &&
               presented &&
