@@ -256,11 +256,11 @@ def test_preview_comment_capture_in_next(preview_capture_target, send_count, hel
             assert camera["live"]["green"] >= 18 and camera["live"]["blue"] >= 18
             assert camera["raster"]["green"] >= 18 and camera["raster"]["blue"] >= 18
     if held:
-        current_hold, advance, discovery, stale_hold, released = report["phases"]
+        current_hold, advance, announcement, stale_hold, released = report["phases"]
         assert [phase["label"] for phase in report["phases"]] == [
             "current-read-held",
             "independent-advance",
-            "new-revision-discovered",
+            "project-revision-event",
             "stale-read-held",
             "stale-read-released",
         ]
@@ -272,11 +272,10 @@ def test_preview_comment_capture_in_next(preview_capture_target, send_count, hel
             == stale_hold["metadataEtag"]
             == f'"{final_revision}"'
         )
-        assert advance["revision"] == discovery["revision"] == final_revision
+        assert advance["revision"] == announcement["revision"] == final_revision
         assert stale_hold["revision"] == released["revision"] == final_revision
         assert (
             current_hold["requestId"]
-            < discovery["requestId"]
             < stale_hold["requestId"]
             == released["requestId"]
             < released["confirmationRequestId"]

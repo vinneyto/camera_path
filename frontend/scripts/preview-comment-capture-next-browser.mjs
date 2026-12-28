@@ -39,6 +39,7 @@ const interceptions = new Map();
 const routingFailure = Promise.withResolvers();
 const routeErrors = [];
 const exerciseLifetime = new AbortController();
+const projectRevisions = new Set();
 let lastDiscoveryId = 0;
 let permit;
 let page;
@@ -53,7 +54,7 @@ async function reached(promise, message) {
     ),
   ]);
 }
-function holdDiscovery(revision, { announce = false } = {}) {
+function holdDiscovery(revision) {
   const release = Promise.withResolvers();
   const gate = {
     revision,
@@ -61,7 +62,6 @@ function holdDiscovery(revision, { announce = false } = {}) {
     changed: Promise.withResolvers(),
     outstanding: new Map(),
     canceled: [],
-    announce,
     released: false,
   };
   gates.push(gate);
@@ -182,6 +182,30 @@ async function exercise() {
   page = await context.newPage();
   page.setDefaultTimeout(16000);
   page.on("pageerror", (error) => violations.push(error.message));
+  if (held) {
+    // Observe the actual browser's project stream without intercepting it.
+    const stream = await context.newCDPSession(page);
+    const projectStreams = new Set();
+    stream.on("Network.requestWillBeSent", ({ requestId, request }) => {
+      if (request.url === `${origin}${api}/events`)
+        projectStreams.add(requestId);
+    });
+    stream.on(
+      "Network.eventSourceMessageReceived",
+      ({ requestId, eventName, data }) => {
+        if (!projectStreams.has(requestId) || eventName !== "project-revision")
+          return;
+        try {
+          const { revision } = JSON.parse(data);
+          assert.ok(Number.isSafeInteger(revision));
+          projectRevisions.add(revision);
+        } catch {
+          violations.push("Invalid project-revision event in the held fixture");
+        }
+      },
+    );
+    await stream.send("Network.enable");
+  }
   page.on("requestfailed", (request) => {
     const interception = interceptions.get(request);
     if (!interception || interception.controller.signal.aborted) return;
@@ -222,14 +246,6 @@ async function exercise() {
             proposalRevision: entry.revision,
             includesCommittedPin: true,
           };
-          if (gate.announce) {
-            // The metadata PATCH itself publishes no comment event. This real
-            // discovery lets the connector observe the advance and refetch the
-            // canonical queries. Hold subsequent reads before they can rearm.
-            gate.announce = false;
-            gate.announcement = { label: "new-revision-discovered", ...proof };
-            return;
-          }
           gate.outstanding.set(request, { gate, request, proof, signal });
           notifyHold(gate);
           try {
@@ -573,7 +589,10 @@ async function exercise() {
     await photo("current-held", unsent, true, currentRead);
     releaseDiscovery(current);
 
-    const stale = holdDiscovery(revision + 1, { announce: true });
+    // The real project-revision stream owns the canonical refresh after the
+    // PATCH. A focus-driven discovery would race that refresh and could let a
+    // second set of canonical reads retire the GET during the camera click.
+    const stale = holdDiscovery(revision + 1);
     const [read, metadata] = await observe(
       [
         [
@@ -626,7 +645,6 @@ async function exercise() {
         assert.equal(advanceProof.etag, `"${revision + 1}"`);
         assert.equal(name, staleRevisionName);
         assert.equal(persistedRevision, revision + 1);
-        await page.evaluate(() => window.dispatchEvent(new Event("focus")));
       },
     );
     assert.equal(await read.finished(), null);
@@ -637,15 +655,15 @@ async function exercise() {
       .getByRole("heading", { name: staleRevisionName, exact: true })
       .waitFor();
     assert.ok(
-      stale.announcement,
-      "No real newer discovery was released to the connector",
+      projectRevisions.has(revision + 1),
+      "Missing the real project-revision event",
     );
-    phases.push(stale.announcement);
+    phases.push({ label: "project-revision-event", revision: revision + 1 });
     // Let the connector's canonical-query subscription start its own delayed
     // refresh. A second artificial focus here could cancel that very request.
     const staleRead = await waitForStableHold(
       stale,
-      stale.announcement.requestId,
+      currentRead.proof.requestId,
     );
     phases.push({
       label: "stale-read-held",
@@ -721,7 +739,6 @@ try {
 }
 const discovery = gates.map((gate) => ({
   revision: gate.revision,
-  announcement: gate.announcement,
   canceled: gate.canceled,
   outstanding: [...gate.outstanding.values()].map(({ proof }) => proof),
 }));
@@ -750,6 +767,7 @@ try {
         cameras,
         phases,
         discovery,
+        projectRevisions: [...projectRevisions],
         routeErrors,
         cleanupErrors,
         failure: firstFailure && (firstFailure.stack ?? String(firstFailure)),
