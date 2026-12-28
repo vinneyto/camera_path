@@ -160,6 +160,7 @@ export function CameraProgressEditor({
             <label>
               Interpolation
               <select
+                aria-label="Interpolation"
                 name="interpolation"
                 defaultValue="linear"
                 className="block h-9 rounded-md border bg-background px-2"

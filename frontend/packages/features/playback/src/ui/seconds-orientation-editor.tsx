@@ -132,6 +132,7 @@ export function SecondsOrientationEditor({
             <label>
               Orientation interpolation
               <select
+                aria-label="Orientation interpolation"
                 name="interpolation"
                 defaultValue="smoothstep"
                 className="block h-9 rounded-md border bg-background px-2"
