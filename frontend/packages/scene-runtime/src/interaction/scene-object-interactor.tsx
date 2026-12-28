@@ -38,6 +38,7 @@ export function SceneObjectInteractor({
     <SceneObject
       {...props}
       sceneObjectID={model.id}
+      timelineContactBasis={worldMatrix}
       // Rendering and existing raycasts traverse this same Three object.
       matrix={presentationMatrix ?? worldMatrix}
       matrixAutoUpdate={false}

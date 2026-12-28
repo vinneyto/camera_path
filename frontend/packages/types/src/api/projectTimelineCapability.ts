@@ -8,5 +8,7 @@
 
 export const ProjectTimelineCapabilityValue = {
   version: 1,
+  /** Visibility authoring is supported. */
+  visibility_tracks: true,
 } as const;
 export type ProjectTimelineCapability = typeof ProjectTimelineCapabilityValue;

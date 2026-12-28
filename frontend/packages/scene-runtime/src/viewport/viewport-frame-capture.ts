@@ -47,6 +47,8 @@ export type ScenePixelRequest = Readonly<{
 
 const retiredCommentFrame =
   "The scene comparison changed. Try Screenshot again.";
+const canonicalTimelineCaptureUnavailable =
+  "Canonical capture is unavailable while timeline visibility is active or restoring.";
 
 /** One queued pixel snapshot; metadata waits share the same presentation callback. */
 export class ViewportFrameCapture {
@@ -58,12 +60,18 @@ export class ViewportFrameCapture {
     readError?: () => string | undefined;
     readCommentScope?: (selection?: object) => CommentFrameScope | undefined;
     readOrdinaryCommentScope?: ReadOrdinaryCommentScope;
+    requiresTimelineCaptureGuard?: () => boolean;
     disconnect: () => void;
   };
   private sessionObservers = new Set<(connected: boolean) => void>();
   private captureObservers = new Set<() => void>();
   private renderedFrame?: PresentedSceneFrame;
   private displayed?: Capture;
+  private admitted?: {
+    frame: PresentedSceneFrame;
+    copy: Capture;
+    matchesComparison?: (presentation?: ScenePresentation) => boolean;
+  };
   private sequence = 0;
   private rendererGeneration = 0;
   private waiters = new Set<(frame?: PresentedSceneFrame) => void>();
@@ -92,6 +100,7 @@ export class ViewportFrameCapture {
   /** A change of editor retires pending reads and retained editor handles. */
   retireSession() {
     this.displayed = undefined;
+    this.admitted = undefined;
     this.cancelRequests();
     this.notifyRendererSession();
   }
@@ -124,6 +133,7 @@ export class ViewportFrameCapture {
     readError?: () => string | undefined,
     readCommentScope?: (selection?: object) => CommentFrameScope | undefined,
     readOrdinaryCommentScope?: ReadOrdinaryCommentScope,
+    requiresTimelineCaptureGuard?: () => boolean,
   ) {
     this.connection?.disconnect();
     this.failure = undefined;
@@ -132,11 +142,13 @@ export class ViewportFrameCapture {
       readError,
       readCommentScope,
       readOrdinaryCommentScope,
+      requiresTimelineCaptureGuard,
       disconnect: () => {
         if (this.connection !== connection) return;
         this.connection = undefined;
         this.renderedFrame = undefined;
         this.displayed = undefined;
+        this.admitted = undefined;
         this.notifyRendererSession();
         this.cancelRequests();
       },
@@ -173,6 +185,7 @@ export class ViewportFrameCapture {
 
   recordView(view: CommentSceneView | undefined) {
     if (!this.connection || this.failure !== undefined) return;
+    this.admitted = undefined;
     this.renderedFrame = view
       ? { sequence: ++this.sequence, sceneView: view }
       : undefined;
@@ -186,11 +199,27 @@ export class ViewportFrameCapture {
     this.displayed = this.connection && !this.failure ? capture : undefined;
   }
 
+  recordAdmittedCopy(
+    frame?: PresentedSceneFrame,
+    copy?: Capture,
+    matchesComparison?: (presentation?: ScenePresentation) => boolean,
+  ) {
+    this.admitted =
+      this.connection &&
+      !this.failure &&
+      frame &&
+      copy &&
+      frame === this.renderedFrame
+        ? { frame, copy, matchesComparison }
+        : undefined;
+  }
+
   fail(error: string) {
     if (this.failure !== undefined) return;
     this.failure = error;
     this.renderedFrame = undefined;
     this.displayed = undefined;
+    this.admitted = undefined;
     this.cancelRequests();
     this.notifyRendererSession();
   }
@@ -259,6 +288,23 @@ export class ViewportFrameCapture {
       return Promise.reject(
         new Error("The scene comparison is not ready to capture."),
       );
+    if (this.connection?.requiresTimelineCaptureGuard?.()) {
+      this.checkRenderer();
+      if (this.error) throw new Error(this.error);
+      const admitted = this.admitted;
+      if (
+        signal.aborted ||
+        this.pending ||
+        !comment?.isCurrent() ||
+        !comment.presentation ||
+        !admitted?.matchesComparison?.(comment.presentation)
+      )
+        throw new Error("The selected comparison frame is not admitted.");
+      const copied = admitted.copy();
+      if (this.admitted !== admitted || !comment.isCurrent())
+        throw new Error(retiredCommentFrame);
+      return copied;
+    }
     // Only the resolved comparison path may stop orbit before a future draw.
     // Recheck the same scope after any synchronous controls events it emits.
     if (comment && beforeComparison) {
@@ -279,7 +325,14 @@ export class ViewportFrameCapture {
     );
   }
 
-  requestPresentedPixels(signal: AbortSignal) {
+  async requestPresentedPixels(signal: AbortSignal) {
+    this.checkRenderer();
+    // This command targets the canonical graph (not the displayed comparison,
+    // transient placement/transform, or manual Explode). Never substitute it
+    // with an interactive raster or overwrite that raster with a canonical-only
+    // draw while its old pick authority remains mounted.
+    if (this.connection?.requiresTimelineCaptureGuard?.())
+      throw new Error(this.error ?? canonicalTimelineCaptureUnavailable);
     return this.queueCapture(
       signal,
       { requiresPresentation: true },
@@ -288,6 +341,14 @@ export class ViewportFrameCapture {
         return { frame, pixels: capture().pixels };
       },
     );
+  }
+
+  /** Source-off capture can be queued before an active visibility read arrives. */
+  rejectUnsafeTimelineRequest() {
+    if (!this.pending || !this.connection?.requiresTimelineCaptureGuard?.())
+      return false;
+    this.pending.finish();
+    return true;
   }
 
   private queueCapture<T>(

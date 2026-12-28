@@ -1,0 +1,26 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>Native timeline visibility fixture</title>
+<style>
+  html,
+  body,
+  #fixture {
+    margin: 0;
+    width: 100%;
+    height: 100%;
+  }
+  #fixture > div {
+    position: relative;
+    width: 100%;
+    height: 100%;
+  }
+  [data-scene-input-surface] {
+    width: 100%;
+    height: 100%;
+  }
+  #fixture canvas {
+    display: block;
+  }
+</style>
+<div id="fixture"></div>
+<script type="module" src="./mount.tsx"></script>

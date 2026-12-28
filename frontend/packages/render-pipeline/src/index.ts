@@ -9,6 +9,12 @@ export { configureInteractiveRaycasterLayers } from "./configure-interactive-ray
 export { createRenderPipelineEvents } from "./create-render-pipeline-events";
 export { sortRenderPipelineIntersections } from "./sort-render-pipeline-intersections";
 export {
+  connectViewportPickVisibility,
+  isViewportPickVisible,
+  readViewportPickPresentation,
+  setViewportPickPresentation,
+} from "./viewport-pick-presentation";
+export {
   HOVERABLE,
   SELECTABLE,
   CLICKABLE,

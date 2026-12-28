@@ -1,0 +1,109 @@
+import type { ScenePresentation } from "@camera-path/store/editor-store";
+import type { SceneObject } from "@camera-path/types/api";
+import type { CompiledTrajectory } from "@camera-path/types/trajectory";
+import type { TimelineVisibilityTrack } from "@camera-path/trajectory-math/lib/sample-visibility-track";
+import type { ViewportTimelineSource } from "@camera-path/scene-runtime/viewport/viewport-timeline-frame";
+
+/** Project the revision-paired, eligible saved list onto the actual drawn side. */
+export function readViewportTimelineVisibility({
+  projectId,
+  etag,
+  saved,
+  displayed,
+  presentation,
+  trajectory,
+  onMalformed,
+}: {
+  projectId: string;
+  etag?: string;
+  saved?: readonly SceneObject[];
+  displayed?: readonly SceneObject[];
+  presentation?: ScenePresentation;
+  trajectory?: Pick<CompiledTrajectory, "project_id" | "revision" | "timeline">;
+  /** Distinguish invalid admitted tracks from a legitimately empty source. */
+  onMalformed?: () => void;
+}): ViewportTimelineSource | undefined {
+  if (
+    !saved ||
+    !displayed ||
+    !trajectory ||
+    trajectory.project_id !== projectId ||
+    !Number.isSafeInteger(trajectory.revision) ||
+    trajectory.revision < 0 ||
+    etag !== `"${trajectory.revision}"`
+  )
+    return;
+  // Projected camera proposals can have been compiled and stored before a
+  // visibility edit. Only use the paired saved payload, never their key list
+  // or the separate stale_visibility_tracks repair list.
+  const authored = trajectory.timeline?.visibility_tracks;
+  if (!authored?.length) return;
+  const savedById = new Map(saved.map((object) => [object.id, object]));
+  const displayedById = new Map(displayed.map((object) => [object.id, object]));
+  const seen = new Set<string>();
+  const tracks: TimelineVisibilityTrack[] = [];
+  for (const track of authored) {
+    const { target, keys } = track;
+    if (track.property !== "visible" || track.enabled === false || !keys.length)
+      continue;
+    const savedObject = savedById.get(target.id);
+    const displayedObject = displayedById.get(target.id);
+    if (
+      !savedObject ||
+      !displayedObject ||
+      savedObject.project_id !== projectId ||
+      displayedObject.project_id !== projectId ||
+      savedObject.light ||
+      savedObject.skybox ||
+      displayedObject.light ||
+      displayedObject.skybox ||
+      target.kind !== (savedObject.group ? "group" : "placement") ||
+      target.kind !== (displayedObject.group ? "group" : "placement") ||
+      presentation?.recreatedIds?.has(target.id) ||
+      presentation?.draftPlacements?.has(target.id)
+    )
+      continue;
+    if (seen.has(target.id)) {
+      onMalformed?.();
+      return;
+    }
+    seen.add(target.id);
+    let last = -Infinity;
+    const keyIds = new Set<string>();
+    const snapshot: TimelineVisibilityTrack["keys"][number][] = [];
+    for (const key of keys) {
+      if (
+        !key.id ||
+        keyIds.has(key.id) ||
+        !Number.isFinite(key.time_seconds) ||
+        key.time_seconds < 0 ||
+        key.time_seconds <= last ||
+        typeof key.value !== "boolean"
+      ) {
+        onMalformed?.();
+        return;
+      }
+      last = key.time_seconds;
+      keyIds.add(key.id);
+      snapshot.push(Object.freeze({ ...key }));
+    }
+    tracks.push(
+      Object.freeze({
+        property: "visible",
+        enabled: true,
+        target: Object.freeze({ ...target }),
+        keys: Object.freeze(snapshot),
+      }),
+    );
+  }
+  if (!tracks.length) return;
+  return Object.freeze({
+    revision: trajectory.revision,
+    tracks: Object.freeze(tracks),
+    objects: Object.freeze(
+      displayed.map(({ id, parent_id, visible, group }) =>
+        Object.freeze({ id, parent_id, visible, group }),
+      ),
+    ),
+  });
+}

@@ -9,6 +9,7 @@ import { trajectoryObjectId } from "@camera-path/types/trajectory-object-id";
 import { useTrajectoryPlayback } from "../model/use-trajectory-playback";
 import { PlaybackControls as PlaybackControlsView } from "./playback-controls";
 import { ProjectTimelineEditor } from "./project-timeline-editor";
+import { VisibilityTrackAuthoring } from "./visibility-track-authoring";
 export function PlaybackControls() {
   const { trajectory, readOnly } = useDisplayedTrajectory();
   const { canEdit } = useAuth();
@@ -41,6 +42,7 @@ export function PlaybackControls() {
           onSeek={playback.seek}
         />
       )}
+      {canEdit && !readOnly && <VisibilityTrackAuthoring />}
     </>
   );
 }

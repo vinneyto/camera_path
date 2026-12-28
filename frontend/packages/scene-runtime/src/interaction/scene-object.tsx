@@ -3,7 +3,11 @@ import { CLICKABLE, HOVERABLE, SELECTABLE } from "@camera-path/render-pipeline";
 import { useSceneInteraction } from "@camera-path/store";
 import type { ThreeElements } from "@react-three/fiber";
 import { useLayoutEffect, useRef, type ReactNode } from "react";
-import type { Group } from "three";
+import type { Group, Matrix4 } from "three";
+import {
+  viewportTimelineContactBases,
+  viewportTimelinePlacements,
+} from "../viewport/viewport-timeline-placements";
 
 type SceneObjectProps = Omit<ThreeElements["group"], "children" | "ref"> & {
   sceneObjectID: string;
@@ -11,6 +15,8 @@ type SceneObjectProps = Omit<ThreeElements["group"], "children" | "ref"> & {
   hoverable?: boolean;
   selectable?: boolean;
   clickable?: boolean;
+  timelinePlacement?: boolean;
+  timelineContactBasis?: Matrix4;
   children: (state: { hovered: boolean; selected: boolean }) => ReactNode;
 };
 
@@ -20,11 +26,29 @@ export function SceneObject({
   hoverable = true,
   selectable = true,
   clickable = false,
+  timelinePlacement,
+  timelineContactBasis,
   children,
   ...props
 }: SceneObjectProps) {
   const group = useRef<Group>(null);
   const { hoveredObjectId, selectedObjectId } = useSceneInteraction();
+  useLayoutEffect(() => {
+    const object = group.current;
+    if (!object || !timelinePlacement || !timelineContactBasis) return;
+    viewportTimelineContactBases.set(object, timelineContactBasis);
+    return () => {
+      viewportTimelineContactBases.delete(object);
+    };
+  }, [timelinePlacement, timelineContactBasis]);
+  useLayoutEffect(() => {
+    const object = group.current;
+    if (!object || !timelinePlacement) return;
+    viewportTimelinePlacements.set(object, sceneObjectID);
+    return () => {
+      viewportTimelinePlacements.delete(object);
+    };
+  }, [sceneObjectID, timelinePlacement]);
   useLayoutEffect(() => {
     const object = group.current;
     if (!object) return;

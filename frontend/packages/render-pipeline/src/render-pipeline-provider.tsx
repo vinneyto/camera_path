@@ -76,6 +76,18 @@ export function RenderPipelineProvider({
   const layersRef = useRef(new Map<symbol, RenderPipelineLayer>());
   const effectsRef = useRef(new Map<symbol, RenderPipelineEffect>());
   const frameGuards = useRef(new Set<() => boolean>());
+  const frameRenderer = useRef<(draw: () => void) => boolean>(undefined);
+  const registerFrameRenderer = useCallback(
+    (render: (draw: () => void) => boolean) => {
+      if (frameRenderer.current)
+        throw new Error("This viewport already has a frame renderer");
+      frameRenderer.current = render;
+      return () => {
+        if (frameRenderer.current === render) frameRenderer.current = undefined;
+      };
+    },
+    [],
+  );
   const registerFrameGuard = useCallback((handler: () => boolean) => {
     frameGuards.current.add(handler);
     return () => frameGuards.current.delete(handler);
@@ -296,6 +308,7 @@ export function RenderPipelineProvider({
       getOpaqueViewDepth,
       registerAfterRender,
       registerFrameGuard,
+      registerFrameRenderer,
       registerEffect,
       registerLayer,
       renderer,
@@ -314,6 +327,7 @@ export function RenderPipelineProvider({
       registerEffect,
       registerLayer,
       renderer,
+      registerFrameRenderer,
     ],
   );
 
@@ -426,7 +440,11 @@ export function RenderPipelineProvider({
       resourcesRef.current.selectionOutline.setEnabled(
         selectionOutlineCount.current > 0,
       );
-      resourcesRef.current.pipeline.render();
+      const { pipeline } = resourcesRef.current;
+      const draw = () => pipeline.render();
+      if (frameRenderer.current) {
+        if (!frameRenderer.current(draw)) return;
+      } else draw();
       afterRenderRef.current.forEach((fn) => fn());
     }
   }, 1);
