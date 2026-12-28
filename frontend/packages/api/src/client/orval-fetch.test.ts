@@ -8,6 +8,7 @@ import {
   getProject,
   groupSceneObjects,
   listSceneObjects,
+  patchProjectTimeline,
   replaceCommentSceneDiff,
   setCommentThreadWorkflow,
   ungroupSceneObjects,
@@ -47,6 +48,33 @@ it("lets the session query decide whether a 401 is still authoritative", async (
 });
 
 describe("resource revision transport", () => {
+  it("keeps the edited timeline's ETag even with newer cached project metadata", async () => {
+    const matches: (string | null)[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: string, init: RequestInit) => {
+        const match = new Headers(init.headers).get("If-Match");
+        matches.push(match);
+        return matches.length === 1 && match === '"7"'
+          ? Response.json({}, { headers: { ETag: '"8"' } })
+          : Response.json({}, { status: 409 });
+      }),
+    );
+    const patch = { duration_seconds: 12 };
+    await patchProjectTimeline(projectId, patch, {
+      headers: { "If-Match": '"7"' },
+    });
+    expect(getProjectRevision(projectId)).toBe(8);
+    rememberProjectRevision(projectId, 20);
+    await expect(
+      patchProjectTimeline(projectId, patch, {
+        headers: { "If-Match": '"7"' },
+      }),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(matches).toEqual(['"7"', '"7"']);
+    expect(getProjectRevision(projectId)).toBe(20);
+  });
+
   it.each(["group", "ungroup"] as const)(
     "binds generated %s to the scene list, not the newer project GET",
     async (operation) => {

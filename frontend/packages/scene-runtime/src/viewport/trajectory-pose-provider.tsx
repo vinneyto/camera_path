@@ -1,7 +1,7 @@
 "use client";
 import { useEditorStoreApi } from "@camera-path/store";
 import {
-  evaluateTrajectoryCameraPose,
+  createProjectTimeline,
   type CompiledTrajectory,
 } from "@camera-path/trajectory-math";
 import { useFrame } from "@react-three/fiber";
@@ -27,15 +27,13 @@ export function TrajectoryPoseProvider({
 }) {
   const store = useEditorStoreApi();
   const pose = useRef<TrajectoryPose | null>(null);
+  const timeline = createProjectTimeline(trajectory);
   useFrame(() => {
-    if (!trajectory?.position_segments.length) {
+    const value = timeline.poseAt(store.getState().playback.elapsed);
+    if (!value) {
       pose.current = null;
       return;
     }
-    const value = evaluateTrajectoryCameraPose(
-      trajectory,
-      store.getState().playback.pathPosition,
-    );
     pose.current = {
       position: value.position.toArray(),
       orientation: value.quaternion.toArray(),

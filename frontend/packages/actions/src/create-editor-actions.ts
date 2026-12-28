@@ -683,13 +683,27 @@ export function createEditorActions(store: EditorStoreApi) {
       store.setState((state) => ({
         playback: { ...state.playback, pathPosition, elapsed },
       })),
+    advancePlayback: (
+      delta: number,
+      duration: number,
+      frameAt: (seconds: number) => { pathPosition: number; elapsed: number },
+    ) => {
+      store.setState((state) => {
+        if (!state.playback.playing) return state;
+        const { elapsed, pathPosition } = frameAt(
+          state.playback.elapsed + delta,
+        );
+        return {
+          playback: { elapsed, pathPosition, playing: elapsed < duration },
+        };
+      });
+      return store.getState().playback.playing;
+    },
     setPlaying: (playing: boolean) =>
       store.setState((state) => {
         if (state.sceneReview) return state;
         const playback = { ...state.playback, playing };
         if (!playing) return { playback };
-        const preview = readPreviewTrajectory(state);
-        if (preview && !preview.position_segments.length) return state;
         return {
           ...enteringTrajectorySelection(state),
           playback,

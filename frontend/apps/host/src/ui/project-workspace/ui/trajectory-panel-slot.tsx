@@ -19,11 +19,10 @@ export function TrajectoryPanelSlot() {
   const selected = useTrajectorySelection();
   const select = useEditorActions().selectObject;
   const seek = useSeekPlayback();
-  if (!trajectory?.position_segments.length) return null;
   return (
     <div className="overflow-hidden rounded-lg border bg-background/90 shadow-lg backdrop-blur-md">
       <Slot name="timeline.controls" />
-      {selected && (
+      {selected && !!trajectory?.position_segments.length && (
         <section className="border-t bg-muted/35 p-2">
           <div className="mb-1.5 flex items-center justify-between px-0.5">
             <div className="flex items-center gap-2">

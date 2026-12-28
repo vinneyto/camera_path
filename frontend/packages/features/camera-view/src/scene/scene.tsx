@@ -1,6 +1,7 @@
 "use client";
 import { useDisplayedTrajectory } from "@camera-path/api/resources";
 import { useEditorTool, usePlaybackState } from "@camera-path/store";
+import { getProjectClock } from "@camera-path/trajectory-math";
 
 import { useSceneServices } from "@camera-path/scene-runtime/viewport/scene-services-provider";
 import { useSceneEvent } from "@camera-path/scene-runtime/viewport/use-scene-event";
@@ -30,6 +31,8 @@ export function CameraViewScene() {
     services.setOrbitTarget,
   );
   const available = Boolean(trajectory?.position_segments.length);
+  const moving =
+    getProjectClock(trajectory ?? null).frameAt(0).cameraProgress !== null;
   useEffect(() => {
     if (cameraMode !== "orbit") viewport.closeMenu();
   }, [cameraMode, viewport]);
@@ -58,10 +61,10 @@ export function CameraViewScene() {
       <CameraViewOffset bottomInset={services.bottomInset} />
       {cameraMode === "orbit" ? (
         <>
-          {available && trajectory && (
+          {available && moving && trajectory && (
             <PlaybackCamera
               trajectory={trajectory}
-              pathPosition={playback.pathPosition}
+              elapsed={playback.elapsed}
             />
           )}
           <OrbitControls

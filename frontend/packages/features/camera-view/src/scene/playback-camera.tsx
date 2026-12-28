@@ -5,31 +5,30 @@ import { Quaternion, Vector3, type Group } from "three";
 
 import { RENDER_PIPELINE_OVERLAY_LAYER } from "@camera-path/render-pipeline";
 import {
-  evaluateTrajectoryCameraPose,
+  createProjectTimeline,
   type CompiledTrajectory,
 } from "@camera-path/trajectory-math";
 
 import { PLAYBACK_CAMERA_HELPER_SEGMENTS } from "@camera-path/feature-camera-view/lib/create-playback-camera-helper-segments";
 
 interface PlaybackCameraProps {
-  pathPosition: number;
+  elapsed: number;
   trajectory: CompiledTrajectory;
 }
 
 const EDGE_RADIUS = 0.006;
 const EDGE_UP = new Vector3(0, 1, 0);
 
-export function PlaybackCamera({
-  pathPosition,
-  trajectory,
-}: PlaybackCameraProps) {
+export function PlaybackCamera({ elapsed, trajectory }: PlaybackCameraProps) {
   const helperRef = useRef<Group>(null);
+  const timeline = createProjectTimeline(trajectory);
 
   useFrame(() => {
     const helper = helperRef.current;
     if (helper === null) return;
 
-    const pose = evaluateTrajectoryCameraPose(trajectory, pathPosition);
+    const pose = timeline.poseAt(elapsed);
+    if (!pose) return;
     helper.position.copy(pose.position);
     helper.quaternion.copy(pose.quaternion);
     helper.updateMatrixWorld();

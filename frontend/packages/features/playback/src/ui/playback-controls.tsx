@@ -10,9 +10,8 @@ interface PlaybackControlsProps {
   embedded?: boolean;
   elapsed: number;
   onExpand?: () => void;
-  pathPosition: number;
   playing: boolean;
-  onSeek: (position: number) => void;
+  onSeek: (seconds: number) => void;
   onToggle: () => void;
 }
 
@@ -22,7 +21,6 @@ export function PlaybackControls({
   embedded = false,
   elapsed,
   onExpand,
-  pathPosition,
   playing,
   onSeek,
   onToggle,
@@ -56,16 +54,17 @@ export function PlaybackControls({
       </Button>
       <input
         aria-label="Playback position"
+        aria-valuetext={`${elapsed} seconds`}
         className={cn(
           "h-1 flex-1 cursor-pointer accent-orange-500",
           collapsed && "-translate-y-px",
         )}
-        max={1}
+        max={duration}
         min={0}
         onChange={(event) => onSeek(Number(event.target.value))}
-        step={0.001}
+        step="any"
         type="range"
-        value={pathPosition}
+        value={elapsed}
       />
       <span className="w-20 text-right font-mono text-[10px] tabular-nums text-muted-foreground">
         {elapsed.toFixed(1)} / {duration.toFixed(1)} s
