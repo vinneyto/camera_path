@@ -25,9 +25,10 @@ import type { ReactNode } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { useCanonicalViewportFrame } from "./use-canonical-viewport-frame";
 
+const activeProject = vi.hoisted(() => ({ id: "canonical-frame-test" }));
 vi.mock("@camera-path/store", async (load) => ({
   ...(await load<typeof import("@camera-path/store")>()),
-  useProjectId: () => "canonical-frame-test",
+  useProjectId: () => activeProject.id,
 }));
 const projectId = "canonical-frame-test";
 const sceneKey = getListSceneObjectsQueryKey(projectId);
@@ -91,6 +92,7 @@ function setup(
 }
 afterEach(() => {
   cleanup();
+  activeProject.id = projectId;
   client?.clear();
   forgetProjectRevision(projectId);
   vi.unstubAllGlobals();
@@ -359,9 +361,14 @@ it("distinguishes an empty saved route from pending and failed data", async () =
   const next = { requiresPresentation: true };
   rerender({ ...initialProps, pixelRequest: next });
   expect(result.current.capture).toBeUndefined();
-  rememberAnnouncedProjectRevision(projectId, 9);
-  act(() => client.setQueryData(routeKey, empty)); // delayed 200 at 8 is not a recovery
-  expect(result.current.evidenceCurrent()).toBe(false);
+  const awaitingCoherentReads = result.current.evidenceCurrent;
+  act(() => {
+    rememberAnnouncedProjectRevision(projectId, 9);
+    client.setQueryData(routeKey, empty); // delayed 200 at 8 is not a recovery
+  });
+  expect(awaitingCoherentReads()).toBe(false);
+  expect(result.current.capture).toBeUndefined();
+  expect(result.current.authoritativeTrajectory).toBeUndefined();
   const recoveredRoute = route(9, true);
   act(() => {
     client.setQueryData(routeKey, recoveredRoute);
@@ -373,6 +380,139 @@ it("distinguishes an empty saved route from pending and failed data", async () =
   );
   expect(result.current.evidenceCurrent()).toBe(true);
   expect(retired()).toBe(false);
+});
+
+it.each(["scene", "project"] as const)(
+  "admits the comparison base when %s arrives last, with the same route and request",
+  async (last) => {
+    const presentation: ScenePresentation = { objects: [] };
+    const pending: PendingScenePreview = {
+      presentation,
+      etag: '"8"',
+      status: new Map(),
+      before: null,
+      rendered: true,
+    };
+    const pixelRequest = {
+      requiresPresentation: false,
+      comment: {
+        presentation,
+        isCurrent: () => true,
+        subscribe: () => () => {},
+      },
+    };
+    const { result } = setup({ pending, pixelRequest });
+    const savedRoute = route(8, true);
+    const savedScene = scene(8);
+    act(() => {
+      client.setQueryData(routeKey, savedRoute);
+      if (last === "scene") client.setQueryData(projectKey, metadata(8));
+      else client.setQueryData(sceneKey, savedScene);
+    });
+    await waitFor(() =>
+      expect(result.current.authoritativeTrajectory).toBe(savedRoute.data),
+    );
+    expect(result.current.canonicalBase).toBeUndefined();
+    expect(result.current.capture).toBeUndefined();
+    act(() => {
+      if (last === "scene") client.setQueryData(sceneKey, savedScene);
+      else client.setQueryData(projectKey, metadata(8));
+    });
+    await waitFor(() =>
+      expect(result.current.canonicalBase?.objects).toBe(savedScene.data),
+    );
+    expect(result.current.authoritativeTrajectory).toBe(savedRoute.data);
+    expect(result.current.capture).toBeUndefined(); // never stage saved pixels for After
+    expect(result.current.evidenceCurrent()).toBe(true);
+  },
+);
+
+it.each(["scene", "project"] as const)(
+  "retires %s error/eviction and a newer revision without changing the displayed route",
+  async (resource) => {
+    const { result } = setup({ pixelRequest: { requiresPresentation: false } });
+    const savedRoute = route(8, true);
+    const savedScene = scene(8);
+    const savedProject = metadata(8);
+    act(() => {
+      client.setQueryData(routeKey, savedRoute);
+      client.setQueryData(sceneKey, savedScene);
+      client.setQueryData(projectKey, savedProject);
+    });
+    await waitFor(() =>
+      expect(result.current.capture?.objects).toBe(savedScene.data),
+    );
+    const key = resource === "scene" ? sceneKey : projectKey;
+    const query = client.getQueryCache().find({ queryKey: key })!;
+    const health = result.current.evidenceCurrent;
+    act(() =>
+      query.setState({ status: "error", error: new Error("retained data") }),
+    );
+    expect(health()).toBe(false); // action-time fence, not React commit timing
+    await waitFor(() => expect(result.current.capture).toBeUndefined());
+    const restore = () => {
+      if (resource === "scene") client.setQueryData(sceneKey, savedScene);
+      else client.setQueryData(projectKey, savedProject);
+    };
+    act(restore);
+    await waitFor(() =>
+      expect(result.current.capture?.objects).toBe(savedScene.data),
+    );
+    act(() => client.removeQueries({ queryKey: key, exact: true }));
+    await waitFor(() => expect(result.current.capture).toBeUndefined());
+    act(restore);
+    await waitFor(() =>
+      expect(result.current.capture?.objects).toBe(savedScene.data),
+    );
+
+    act(() => rememberAnnouncedProjectRevision("unrelated-project", 50));
+    expect(result.current.capture?.objects).toBe(savedScene.data);
+    forgetProjectRevision("unrelated-project");
+    const beforeAnnouncement = result.current.evidenceCurrent;
+    act(() => rememberAnnouncedProjectRevision(projectId, 9)); // no QueryCache write
+    expect(beforeAnnouncement()).toBe(false);
+    await waitFor(() => expect(result.current.capture).toBeUndefined());
+    act(() => {
+      client.setQueryData(sceneKey, scene(9));
+      client.setQueryData(projectKey, metadata(8));
+    });
+    expect(result.current.capture).toBeUndefined();
+    act(() => client.setQueryData(projectKey, metadata(9)));
+    await waitFor(() => expect(result.current.canonicalBase?.etag).toBe('"9"'));
+    expect(result.current.savedTrajectory.data?.data).toBe(savedRoute.data);
+    expect(result.current.authoritativeTrajectory).toBeUndefined();
+  },
+);
+
+it("does not use a previous project's evidence after the active project changes", async () => {
+  const { result, initialProps, rerender } = setup({
+    pixelRequest: { requiresPresentation: false },
+  });
+  act(() => {
+    client.setQueryData(sceneKey, scene(8));
+    client.setQueryData(projectKey, metadata(8));
+  });
+  await waitFor(() => expect(result.current.canonicalBase?.etag).toBe('"8"'));
+  activeProject.id = "another-canonical-project";
+  rerender({ ...initialProps, pixelRequest: { requiresPresentation: false } });
+  expect(result.current.capture).toBeUndefined();
+  act(() => {
+    client.setQueryData(sceneKey, scene(9));
+    client.setQueryData(projectKey, metadata(9));
+  });
+  expect(result.current.capture).toBeUndefined();
+  const nextProject = metadata(1);
+  act(() => {
+    client.setQueryData(
+      getListSceneObjectsQueryKey(activeProject.id),
+      scene(1),
+    );
+    client.setQueryData(getGetProjectQueryKey(activeProject.id), {
+      ...nextProject,
+      data: { ...nextProject.data, id: activeProject.id },
+    });
+  });
+  await waitFor(() => expect(result.current.canonicalBase?.etag).toBe('"1"'));
 });
 
 it("does not gate a geometry-only Apply or ordinary orbit annotation on an unavailable route", async () => {

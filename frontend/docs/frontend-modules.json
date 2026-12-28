@@ -16623,9 +16623,11 @@
         "apps/host/src/ui/scene-editor/ui/scene-viewport-types.ts",
         "apps/host/src/ui/scene-editor/ui/scene-viewport.tsx",
         "apps/host/src/ui/scene-editor/ui/scene-webgpu-viewport.tsx",
+        "apps/host/src/ui/scene-editor/ui/select-canonical-viewport-frame.ts",
         "apps/host/src/ui/scene-editor/ui/use-canonical-viewport-frame.ts",
         "apps/host/src/ui/scene-editor/ui/use-project-model-sources.ts",
         "apps/host/src/ui/scene-editor/ui/use-scene-review-lifetime.ts",
+        "apps/host/src/ui/scene-editor/ui/use-viewport-query-state.ts",
         "apps/host/src/ui/scene-editor/ui/use-webgpu-availability.ts",
         "apps/host/src/ui/scene-editor/validate-editor-camera.ts",
         "src/app/[...featurePath]/page.tsx",
@@ -16660,7 +16662,7 @@
           "usages": [
             {
               "file": "apps/host/src/ui/scene-editor/ui/use-scene-review-lifetime.ts",
-              "line": 173,
+              "line": 177,
               "column": 27,
               "expression": "connectPendingScenePreview"
             }
@@ -17104,7 +17106,7 @@
           "usages": [
             {
               "file": "apps/host/src/ui/scene-editor/ui/use-scene-review-lifetime.ts",
-              "line": 166,
+              "line": 170,
               "column": 19,
               "expression": "actions.connectSceneReview"
             }
@@ -17122,13 +17124,13 @@
           "usages": [
             {
               "file": "apps/host/src/ui/scene-editor/ui/use-scene-review-lifetime.ts",
-              "line": 42,
+              "line": 43,
               "column": 11,
               "expression": "connectSceneReviewAuthority"
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/use-scene-review-lifetime.ts",
-              "line": 43,
+              "line": 44,
               "column": 25,
               "expression": "connectSceneReviewAuthority"
             }
@@ -17434,7 +17436,7 @@
           "usages": [
             {
               "file": "apps/host/src/ui/scene-editor/ui/use-scene-review-lifetime.ts",
-              "line": 149,
+              "line": 153,
               "column": 29,
               "expression": "actions.getSceneReviewEditor"
             }
@@ -17452,7 +17454,7 @@
           "usages": [
             {
               "file": "apps/host/src/ui/scene-editor/ui/use-scene-review-lifetime.ts",
-              "line": 109,
+              "line": 113,
               "column": 10,
               "expression": "sameSceneApplyHandoffBase"
             }
@@ -17542,7 +17544,7 @@
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/use-scene-review-lifetime.ts",
-              "line": 36,
+              "line": 37,
               "column": 19,
               "expression": "useEditorActions"
             }
@@ -17718,7 +17720,7 @@
           "usages": [
             {
               "file": "apps/host/src/ui/scene-editor/ui/use-canonical-viewport-frame.ts",
-              "line": 38,
+              "line": 61,
               "column": 27,
               "expression": "useCompiledTrajectoryResource()"
             }
@@ -17754,7 +17756,7 @@
           "usages": [
             {
               "file": "apps/host/src/ui/scene-editor/ui/use-canonical-viewport-frame.ts",
-              "line": 59,
+              "line": 82,
               "column": 21,
               "expression": "useGetLidarTimeline(projectId, {\n    query: {\n      enabled: needsLidar && !!successor,\n      notifyOnChangeProps: [\"status\", \"data\", \"fetchStatus\"],\n    },\n  })"
             }
@@ -17772,7 +17774,7 @@
           "usages": [
             {
               "file": "apps/host/src/ui/scene-editor/ui/use-canonical-viewport-frame.ts",
-              "line": 41,
+              "line": 64,
               "column": 24,
               "expression": "useGetProject(projectId, {\n    query: { notifyOnChangeProps: [\"status\", \"data\", \"fetchStatus\"] },\n  })"
             }
@@ -17808,7 +17810,7 @@
           "usages": [
             {
               "file": "apps/host/src/ui/scene-editor/ui/use-canonical-viewport-frame.ts",
-              "line": 51,
+              "line": 74,
               "column": 22,
               "expression": "useListAnchors(projectId, {\n    query: {\n      enabled: needsAnchors && !!successor,\n      // The scheduler reads live query evidence; even an error retaining the\n      // same data must retire the React-side candidate.\n      notifyOnChangeProps: [\"status\", \"data\", \"fetchStatus\"],\n    },\n  })"
             }
@@ -17874,7 +17876,7 @@
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/use-canonical-viewport-frame.ts",
-              "line": 37,
+              "line": 60,
               "column": 24,
               "expression": "useSceneModels()"
             }
@@ -18151,13 +18153,13 @@
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/use-canonical-viewport-frame.ts",
-              "line": 40,
+              "line": 63,
               "column": 21,
               "expression": "useProjectId()"
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/use-scene-review-lifetime.ts",
-              "line": 34,
+              "line": 35,
               "column": 21,
               "expression": "useProjectId()"
             }
