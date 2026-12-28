@@ -40,26 +40,40 @@ export function useDesktopCommentPlacement(
     size: RootState["size"];
   } | null>(null);
   const [preview, setPreview] = useState<SurfacePreview | null>(null);
+  const downHit = useRef<SceneSurfaceHit | null>(null);
   const [wasEnabled, setWasEnabled] = useState(enabled);
   if (wasEnabled !== enabled) {
     setWasEnabled(enabled);
     setPreview(null);
   }
   const tap = usePointerTap<SceneSurfaceHit>({
-    onTap: (hit) =>
+    onTap: (hit) => {
+      const placement = hit.groupCommentPlacement;
+      const down = downHit.current;
+      if (placement || down?.groupCommentPlacement) {
+        if (
+          !placement?.isCurrent() ||
+          !down?.groupCommentPlacement?.isCurrent() ||
+          hit.sceneObjectId !== down.sceneObjectId
+        )
+          return;
+      }
       select({
         kind: "surface",
+        ...(placement && { placementCurrent: placement.isCurrent }),
         hit: {
-          position: hit.position,
+          position: placement?.assembledPosition ?? hit.position,
           normal: normalAt(hit),
           sceneObjectId: hit.sceneObjectId ?? null,
           ...(hit.commentPreview && { preview: hit.commentPreview }),
         },
-      }),
+      });
+    },
   });
 
   function clear() {
     tap.cancel();
+    downHit.current = null;
     setPreview(null);
   }
   useOnSceneWriteRetirement(clear);
@@ -243,6 +257,7 @@ export function useDesktopCommentPlacement(
   useSceneEvent("surfacePointerDown", ({ hit, event: { nativeEvent } }) => {
     clear();
     if (!accepts(nativeEvent) || nativeEvent.button !== 0) return;
+    downHit.current = hit;
     tap.handlePointerDown(hit, nativeEvent);
   });
   useSceneEvent("surfacePointerUp", ({ hit, event: { nativeEvent } }) => {

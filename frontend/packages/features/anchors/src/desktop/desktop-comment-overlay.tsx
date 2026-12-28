@@ -7,7 +7,9 @@ import {
 import { useCommentPinMutation } from "@camera-path/actions/mutations/comment-pins/use-comment-pin-mutation";
 import { useAuth } from "@camera-path/api/identity/auth-provider";
 import { useCommentPins } from "@camera-path/api/resources/use-comment-pins";
+import { mapGroupPresentationPoint } from "@camera-path/scene-runtime/interaction/map-group-presentation-point";
 import { useMobileScene } from "@camera-path/scene-runtime/viewport/use-mobile-scene";
+import { useGroupPresentationOffsets } from "@camera-path/scene-runtime/viewport/viewport-provider";
 import {
   useDesktopCommentPanelSide,
   useDesktopCommentSelection,
@@ -30,6 +32,7 @@ export function DesktopCommentOverlay() {
   const { canEdit, userId } = useAuth();
   const owner = canEdit ? userId : null;
   const selection = useDesktopCommentSelection();
+  const offsets = useGroupPresentationOffsets();
   const review = useSceneReviewActive();
   const side = useDesktopCommentPanelSide();
   const pendingPosition = usePendingCommentConversionPosition(
@@ -82,6 +85,7 @@ export function DesktopCommentOverlay() {
     return canEdit &&
       (submission.attempt ||
         submission.deletedPin ||
+        submission.confirmedGroupSave ||
         submission.review ||
         submission.recoveryCopies.length > 0) ? (
       <div
@@ -116,6 +120,10 @@ export function DesktopCommentOverlay() {
     selection.kind === "comment" && pins.data?.status === 200
       ? pins.data.data.find((item) => item.id === selection.id)
       : undefined;
+  const position = draft?.hit.position ?? pendingPosition ?? pin?.position;
+  const placementId =
+    draft?.hit.sceneObjectId ??
+    (pin?.preview_proposal_id ? undefined : pin?.scene_object_id);
   function deletePin() {
     if (!canEdit || !pin || deleting.current) return;
     // Guard even clicks delivered before the disabled state has rendered.
@@ -155,7 +163,9 @@ export function DesktopCommentOverlay() {
         side,
         onToggleSide: () =>
           setDesktopCommentPanelSide(side === "left" ? "right" : "left"),
-        position: draft?.hit.position ?? pendingPosition ?? pin?.position,
+        position:
+          position &&
+          mapGroupPresentationPoint(position, offsets?.get(placementId ?? "")),
         markerHalfExtent:
           MOBILE_POINT_MARKER_SELECTED_HALF_EXTENT[selection.kind],
         returnFocusId:

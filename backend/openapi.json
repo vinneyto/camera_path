@@ -18417,6 +18417,81 @@
         "x-camera-path-auth": "self-issued-local-client"
       }
     },
+    "/api/v1/projects/{project_id}/comment-pins/thread-receipts/{client_message_id}": {
+      "get": {
+        "description": "Find the active pin created by this editor with the exact client message ID. A missing receipt or inactive pin never creates or replays a comment.",
+        "operationId": "getCommentThreadCreateReceipt",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "client_message_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Client Message Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommentPin"
+                }
+              }
+            },
+            "description": "Successful Response",
+            "headers": {
+              "ETag": {
+                "description": "Revision of the returned project snapshot.",
+                "schema": {
+                  "examples": [
+                    "\"4\""
+                  ],
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Valid editor JWT required."
+          },
+          "404": {
+            "description": "No active creation receipt for this editor and project."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Check an editor's original comment creation",
+        "tags": [
+          "Comment pins"
+        ]
+      }
+    },
     "/api/v1/projects/{project_id}/comment-pins/{pin_id}": {
       "delete": {
         "description": "Delete the active comment pin and its messages from this project. Agent keys require a destructive grant. A prior submission receipt cannot restore a deleted pin.",

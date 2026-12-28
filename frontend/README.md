@@ -44,8 +44,13 @@ and all its descendants translate together, and no part changes shape or scale.
 Authored lights and their shadow-camera fitting stay in assembled space.
 
 Selection follows the displayed parts, and objects outside the focus keep their
-ordinary focus treatment. Authoring tools see the assembled geometry. Inspection
-does not save scene transforms or use undo history.
+ordinary focus treatment. You can place and open comments on a group's saved parts
+while it is assembled or exploded. The pin is saved at the assembled point and
+follows its specific placement while spread; changed or preview-only surfaces
+cannot receive a saved-placement comment. An unshifted After hit can still target
+its proposal. A displaced preview part only blocks hits behind it, because a
+proposal pin does not retain the preview part's identity. Other authoring tools
+still see assembled geometry. Inspection does not save transforms or use undo history.
 
 ## Pending scene changes from comments
 

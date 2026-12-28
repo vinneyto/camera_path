@@ -14,16 +14,27 @@ interface CommentRecoveryProps {
     | "attempt"
     | "deletedPin"
     | "dismissDeletedPin"
+    | "confirmedGroupSave"
+    | "dismissConfirmedGroupSave"
+    | "checkGroupReceipt"
     | "recoveryCopies"
     | "retireAttempt"
     | "dismissRecoveryCopy"
   >;
   onRetry: () => void;
+  preparingGroupDraft?: boolean;
+  onRestoreEditedDraft?: (id: string) => void;
 }
 
-export function CommentRecovery({ submission, onRetry }: CommentRecoveryProps) {
+export function CommentRecovery({
+  submission,
+  onRetry,
+  preparingGroupDraft,
+  onRestoreEditedDraft,
+}: CommentRecoveryProps) {
   const review = useSceneReviewActive();
-  const { attempt, deletedPin, recoveryCopies } = submission;
+  const { attempt, deletedPin, recoveryCopies, confirmedGroupSave } =
+    submission;
   return (
     <div className="space-y-1 text-xs">
       {deletedPin ? (
@@ -46,9 +57,13 @@ export function CommentRecovery({ submission, onRetry }: CommentRecoveryProps) {
       ) : attempt ? (
         <>
           <p role="alert" className="text-destructive">
-            {attempt.assertDispatch
-              ? "Could not confirm the save. Check the thread to see whether it was saved before sending the same text again."
-              : "Could not confirm the save. Retry the original comment before sending another one."}
+            {attempt.savedGroupPinId
+              ? "The original comment was saved. Check whether its pin is still active, or continue with a new comment."
+              : attempt.groupContact
+                ? "Could not confirm the save. Check the original save without sending it again, or continue with a new comment."
+                : attempt.assertDispatch
+                  ? "Could not confirm the save. Check the thread to see whether it was saved before sending the same text again."
+                  : "Could not confirm the save. Retry the original comment before sending another one."}
           </p>
           <p
             className="line-clamp-2 wrap-anywhere"
@@ -64,23 +79,51 @@ export function CommentRecovery({ submission, onRetry }: CommentRecoveryProps) {
                 .join(", ")}
             </p>
           ) : null}
+          {attempt.groupContact && (
+            <>
+              {attempt.receiptCheck && (
+                <p role="status">
+                  {attempt.receiptCheck === "checking"
+                    ? "Checking the original save…"
+                    : attempt.receiptCheck === "absent"
+                      ? attempt.savedGroupPinId
+                        ? "No active pin was found for the saved comment."
+                        : "No saved comment was found. The original request may still complete."
+                      : attempt.receiptCheck === "stale"
+                        ? "The project changed while checking the original save. Check again or continue with a new comment."
+                        : "Could not check the original save."}
+                </p>
+              )}
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={!!review || attempt.receiptCheck === "checking"}
+                onClick={() => void submission.checkGroupReceipt()}
+              >
+                Check original save
+              </Button>
+            </>
+          )}
           {!attempt.retired && (
             <Button
               type="button"
               size="sm"
               variant="outline"
-              disabled={!!review}
+              disabled={!!review || attempt.receiptCheck === "checking"}
               onClick={onRetry}
             >
               Retry original comment
             </Button>
           )}
-          {attempt.assertDispatch && (
+          {(attempt.assertDispatch || attempt.groupContact) && (
             <Button
               type="button"
               size="sm"
               variant="outline"
-              disabled={!!review}
+              disabled={
+                !!review || Boolean(attempt.groupContact && preparingGroupDraft)
+              }
               onClick={submission.retireAttempt}
             >
               Continue with a new comment
@@ -88,25 +131,81 @@ export function CommentRecovery({ submission, onRetry }: CommentRecoveryProps) {
           )}
         </>
       ) : null}
-      {recoveryCopies.map(({ id, text }) => (
-        <div key={id} className="space-y-1">
-          <p role="status" className="text-muted-foreground">
-            Original text kept below. Check the thread to see whether it was
-            saved.
-          </p>
-          <p className="max-h-24 overflow-auto whitespace-pre-wrap wrap-anywhere select-text">
-            {text}
-          </p>
+      {confirmedGroupSave && (
+        <>
+          <p role="status">The original comment was saved.</p>
           <Button
             type="button"
             size="sm"
             variant="outline"
-            onClick={() => submission.dismissRecoveryCopy(id)}
+            onClick={submission.dismissConfirmedGroupSave}
           >
-            Dismiss recovery text
+            Dismiss confirmation
           </Button>
-        </div>
-      ))}
+        </>
+      )}
+      {recoveryCopies.map(
+        ({ id, text, attachments, editedDraft, wasSaved }) => (
+          <div key={id} className="space-y-1">
+            <p role="status" className="text-muted-foreground">
+              {editedDraft
+                ? "Newer unsent draft kept separately. Pick a fresh group surface to restore it."
+                : wasSaved
+                  ? "Original saved version kept below."
+                  : "Original text kept below. Check the thread to see whether it was saved."}
+            </p>
+            <p className="max-h-24 overflow-auto whitespace-pre-wrap wrap-anywhere select-text">
+              {text}
+            </p>
+            {attachments?.map(({ filename, content_base64 }, index) => (
+              <a
+                key={`${index}:${filename}`}
+                className="block wrap-anywhere underline"
+                href={`data:application/octet-stream;base64,${content_base64}`}
+                download={filename}
+              >
+                Download original {filename}
+              </a>
+            ))}
+            {editedDraft && (
+              <>
+                {editedDraft.files?.uploads.length ? (
+                  <p>
+                    Draft files:{" "}
+                    {editedDraft.files.uploads
+                      .map(({ filename }) => filename)
+                      .join(", ")}
+                  </p>
+                ) : null}
+                {editedDraft.screenshot && <p>Draft screenshot kept.</p>}
+                {onRestoreEditedDraft && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={!!review}
+                    onClick={() => onRestoreEditedDraft(id)}
+                  >
+                    Restore newer draft here
+                  </Button>
+                )}
+              </>
+            )}
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => submission.dismissRecoveryCopy(id)}
+            >
+              {editedDraft
+                ? "Dismiss newer draft"
+                : attachments?.length
+                  ? "Dismiss recovery copy"
+                  : "Dismiss recovery text"}
+            </Button>
+          </div>
+        ),
+      )}
     </div>
   );
 }

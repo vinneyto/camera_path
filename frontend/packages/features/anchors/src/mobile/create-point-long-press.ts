@@ -59,6 +59,7 @@ export function createPointLongPress(
       origin = event;
       timer = setTimeout(() => {
         origin = null;
+        if (selection.placementCurrent && !selection.placementCurrent()) return;
         recognized = { pointerId: event.pointerId, selection };
         onHold(selection);
       }, MOBILE_LONG_PRESS_MS);

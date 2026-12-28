@@ -1,10 +1,12 @@
 "use client";
 import { useAuth } from "@camera-path/api/identity/auth-provider";
+import { getLatestObservedProjectRevision } from "@camera-path/api/client/orval-fetch";
 import { useSceneModels } from "@camera-path/api/resources";
 import {
   useCameraState,
   useEditorTool,
   usePlaybackState,
+  useProjectId,
   useSceneInteraction,
   useSceneReviewActive,
 } from "@camera-path/store";
@@ -126,7 +128,10 @@ export function SceneModels() {
   const canPickDesktopComment =
     !mobile && canEdit && !playing && tool.activeTool === "comment";
   const viewport = useViewportServices();
+  const { setGroupPresentationOffsets } = viewport;
   const surfaceEvents = useSurfaceEvents();
+  const projectId = useProjectId();
+  const { captureGroupCommentPlacement } = useEditorActions();
   const action = useSceneObjectActionMutation();
   const { readCommentPreviewHit } = useEditorActions();
   const nativeSceneRevision = /^"(\d+)"$/.exec(
@@ -136,8 +141,8 @@ export function SceneModels() {
     nativeSceneRevision === undefined ? -1 : Number(nativeSceneRevision),
   );
   const draft = transform.preview;
-  // Authoring (including coordinate-writing comment/placement tools) sees
-  // the assembled scene. Inspection never participates in saved transforms.
+  // Comments inspect the displayed surface and store the inverse-mapped point.
+  // Other authoring tools still work against the assembled scene.
   const exploded = useExplodedGroup(
     displayed,
     scope,
@@ -147,10 +152,17 @@ export function SceneModels() {
       !mobile &&
       !playing &&
       mode === "orbit" &&
-      tool.activeTool === null &&
+      (tool.activeTool === null || tool.activeTool === "comment") &&
       !tool.pendingCloud &&
       !draft &&
       !transform.pending,
+  );
+  useLayoutEffect(() => {
+    setGroupPresentationOffsets(exploded.offsets);
+  }, [setGroupPresentationOffsets, exploded.offsets]);
+  useLayoutEffect(
+    () => () => setGroupPresentationOffsets(undefined),
+    [setGroupPresentationOffsets],
   );
   const litObjects =
     draft && !capture && canonicalGeometry(draft.id)
@@ -326,6 +338,23 @@ export function SceneModels() {
         clouds={displayedClouds}
         scope={scope ?? undefined}
         explodedOffsets={exploded.offsets}
+        groupCommentPlacement={
+          scope?.activeGroupId && (canPickDesktopComment || canPickMobilePoint)
+            ? () =>
+                !draft && !transform.pending
+                  ? captureGroupCommentPlacement(
+                      scope.path,
+                      after,
+                      sceneObjects,
+                      () =>
+                        nativeSceneRevision !== undefined &&
+                        Number(nativeSceneRevision) ===
+                          getLatestObservedProjectRevision(projectId),
+                      viewport.frameCapture.capturePresentedRenderer(),
+                    )
+                  : undefined
+            : undefined
+        }
         selectedGroupId={additionalObjectIds.length ? null : selectedObjectId}
         transformGroupEditable={
           !!scope &&
@@ -449,7 +478,7 @@ export function SceneModels() {
         }}
       />
       <SceneLightsContent objects={litObjects} />
-      {exploded.center && (
+      {exploded.center && tool.activeTool === null && (
         <ExplodedGroupHandle
           key={exploded.generation}
           center={exploded.center}

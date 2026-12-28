@@ -232,27 +232,34 @@ export function useSubmitCommentThreadMessage() {
       if (!result) return refresh;
     },
   });
+  async function submitWithReceipt(
+    submission: Submission,
+    assertDispatch?: () => void,
+  ) {
+    const {
+      response: { data, headers },
+    } = await mutation.mutateAsync({ projectId, submission, assertDispatch });
+    const pins = client.getQueryData<listCommentPinsResponseSuccess>(
+      projectKeys.commentPins(projectId),
+    );
+    // Keep the accepted receipt even when a newer scene snapshot disproves
+    // its active pin. Group recovery can then use only that key for a read.
+    const pinMissing = Boolean(
+      pins &&
+      revision(headers) >= 0 &&
+      revision(pins.headers) > revision(headers) &&
+      !pins.data.some(({ id }) => id === data.pin.id),
+    );
+    return { data, headers, pinMissing };
+  }
   return {
+    submitWithReceipt,
     submit: async (submission: Submission, assertDispatch?: () => void) => {
-      const {
-        response: { data, headers },
-      } = await mutation.mutateAsync({
-        projectId,
+      const { data, pinMissing } = await submitWithReceipt(
         submission,
         assertDispatch,
-      });
-      const pins = client.getQueryData<listCommentPinsResponseSuccess>(
-        projectKeys.commentPins(projectId),
       );
-      // A newer scene snapshot can already know that this pin was removed.
-      if (
-        pins &&
-        revision(headers) >= 0 &&
-        revision(pins.headers) > revision(headers) &&
-        !pins.data.some(({ id }) => id === data.pin.id)
-      )
-        return null;
-      return data;
+      return pinMissing ? null : data;
     },
     isPending: mutation.isPending,
     error: mutation.error,

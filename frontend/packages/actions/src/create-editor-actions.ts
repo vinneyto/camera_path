@@ -16,6 +16,7 @@ import type { SceneObjectUpdate } from "@camera-path/types/scene-object-update";
 import { createSceneGroupScope } from "@camera-path/types/create-scene-group-scope";
 import type { SceneObject } from "@camera-path/types/api";
 import { appendChatReference } from "./append-chat-reference";
+import { createCaptureGroupCommentPlacement } from "./capture-group-comment-placement";
 import { createSceneReviewActions } from "./create-scene-review-actions";
 import { readPreviewTrajectory } from "@camera-path/store/read-preview-trajectory";
 import { trajectoryObjectId } from "@camera-path/types/trajectory-object-id";
@@ -140,6 +141,7 @@ export function createEditorActions(store: EditorStoreApi) {
   return {
     ...createSceneReviewActions(store),
     captureDeferredObjectSelection,
+    captureGroupCommentPlacement: createCaptureGroupCommentPlacement(store),
     toggleSceneObjectSelection: (id: string) => {
       store.setState((state) => {
         const scene = state.sceneInteraction;
