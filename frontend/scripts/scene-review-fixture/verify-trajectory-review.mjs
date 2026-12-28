@@ -990,7 +990,10 @@ export async function verifyTrajectoryReview({
       await checkPose(0, -3.1, -2.9);
     }
     const scrub = page.getByRole("slider", { name: "Playback position" });
-    await scrub.fill(String(await page.evaluate(() => window.secondsAtReviewRouteProgress(0.5))));
+    const midTime = await page.evaluate(() =>
+      window.secondsAtReviewRouteProgress(0.5),
+    );
+    await scrub.fill(String(Number(midTime.toFixed(9))));
     await checkPose(0, -0.07, 0.07);
     frames.scrub = await frame();
     await screenshot("camera-view");
