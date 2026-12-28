@@ -139,6 +139,12 @@ are `createAreaMeasurement`, `listAreaMeasurements`, `getAreaMeasurement`, `upda
 and `deleteAreaMeasurement`. Project reset removes that project's rings in its existing transaction;
 project deletion cascades. The area migration refuses to downgrade while saved rings exist.
 
+### Standalone scene text labels
+
+Use [scene text labels](docs/scene-text-labels.md) to author plain text or safe Markdown at an
+independent world point with the project-scoped API and agent CLI. Line mode, fixed width, and
+optional internal scrolling are saved per label. Labels do not create measurement geometry.
+
 ### Comment pin threads
 
 Under `/api/v1/projects/{project_id}/comment-pins`, the public pin list returns
