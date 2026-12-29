@@ -63,11 +63,6 @@ export async function verifyTimelineRollout({
     return route.fulfill({ response });
   });
   try {
-    const capabilityReply = !frontendRoot
-      ? page.waitForResponse((response) =>
-          response.url().endsWith("/api/v1/capabilities/project-timeline"),
-        )
-      : undefined;
     await page.goto(
       `${origin}/scripts/scene-review-fixture/http.html?project=${project}&trajectory=1&layout=desktop`,
       { waitUntil: "commit" },
@@ -126,12 +121,7 @@ export async function verifyTimelineRollout({
       );
     }
     const settings = page.getByText("Timeline settings", { exact: true });
-    await capabilityReply;
-    if (supportsAuthoring) {
-      await settings.waitFor();
-    } else {
-      assert.equal(await settings.count(), 0);
-    }
+    assert.equal(await settings.count(), 0);
     assert.deepEqual(writes, []);
     let created;
     if (create) {
@@ -148,11 +138,10 @@ export async function verifyTimelineRollout({
       ]);
     }
     assert.deepEqual(errors, []);
-    if (!frontendRoot)
-      assert.deepEqual(
-        [...new Set(capabilities)],
-        [supportsAuthoring ? 200 : 404],
-      );
+    assert.deepEqual(
+      [...new Set(capabilities)],
+      create ? [supportsAuthoring ? 200 : 404] : [],
+    );
     console.log(
       `CP484_ROLLOUT=${JSON.stringify({ max, samples, capabilities, writes, created })}`,
     );

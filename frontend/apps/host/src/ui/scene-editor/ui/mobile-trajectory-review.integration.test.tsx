@@ -8,7 +8,7 @@ import { MobilePointOverlay } from "@camera-path/feature-anchors/mobile/mobile-p
 import { CameraModeToggle } from "@camera-path/feature-camera-view/ui/camera-mode-toggle";
 import { slots as playback } from "@camera-path/feature-playback";
 import { ViewportProvider } from "@camera-path/scene-runtime/viewport/viewport-provider";
-import { SlotProvider } from "@camera-path/slots";
+import { Slot, SlotProvider } from "@camera-path/slots";
 import {
   createEditorStore,
   EditorStoreProvider,
@@ -17,8 +17,9 @@ import {
 import type {
   CompiledTrajectory,
   PendingCommentSceneDiffs,
+  ProjectedCompiledTrajectory,
 } from "@camera-path/types/api";
-import { TrajectoryPanelSlot } from "@host/ui/project-workspace/ui/trajectory-panel-slot";
+import { ProjectScene } from "@host/ui/project-workspace/ui/project-scene";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   act,
@@ -37,7 +38,19 @@ vi.mock("@camera-path/scene-runtime/viewport/use-mobile-scene", () => ({
   useMobileScene: () => true,
 }));
 vi.mock("@camera-path/api/resources/use-compiled-trajectory-resource", () => ({
-  useCompiledTrajectoryResource: () => ({}),
+  useCompiledTrajectoryResource: () => ({ data: { data: savedTrajectory } }),
+}));
+vi.mock("@camera-path/api/resources/use-lidar-timeline-resource", () => ({
+  useLidarTimelineResource: () => ({
+    projectId: "project",
+    data: {
+      data: { lidar_keyframe: { id: "saved-lidar" } },
+      headers: new Headers({ ETag: '"3"' }),
+    },
+  }),
+}));
+vi.mock("@host/ui/project-workspace/ui/scene-viewport-container", () => ({
+  SceneViewportContainer: () => null,
 }));
 vi.mock("@camera-path/api/resources/use-comment-pins", () => ({
   useCommentPins: () => ({
@@ -87,6 +100,8 @@ const route = (z: number): CompiledTrajectory => ({
     world_up: [0, 1, 0],
   },
 });
+const savedTrajectory = route(4);
+
 function Controls() {
   const { trajectory } = useDisplayedTrajectory();
   return (
@@ -95,11 +110,16 @@ function Controls() {
         trajectoryAvailable={!!trajectory?.position_segments.length}
         onModeChange={() => {}}
       />
-      <TrajectoryPanelSlot />
+      <Slot name="project.root" />
+      <ProjectScene
+        rendererBackend="webgl"
+        bottomOverlayHeight={0}
+        bottomOverlayRef={null}
+      />
     </>
   );
 }
-function mount(before = route(4), pin = "pin") {
+function mount(before: ProjectedCompiledTrajectory = route(4), pin = "pin") {
   const fetch = vi.fn(() => {
     throw new Error("Unexpected request");
   });
@@ -204,21 +224,21 @@ it.each(["View from trajectory camera", "Play"] as const)(
   },
 );
 
-it("plays empty Before without camera motion and restores only the displayed After", () => {
+it("keeps empty Before idle with no panel despite saved tracks, and restores displayed After", () => {
   const { inspect, selection, fetch } = mount({
     ...route(4),
     position_segments: [],
     total_length: 0,
     duration_seconds: 0,
+    lidar_timeline: { lidar_keyframe: null },
   });
   tap("Before");
   expect(button("View from trajectory camera").disabled).toBe(true);
   expect(
-    screen
-      .getByRole("slider", { name: "Playback position" })
-      .getAttribute("max"),
-  ).toBe("10");
-  expect(button("Play").disabled).toBe(false);
+    screen.queryByRole("slider", { name: "Playback position" }),
+  ).toBeNull();
+  expect(screen.queryByRole("button", { name: /^Play$/ })).toBeNull();
+  expect(document.querySelector("[data-project-timeline]")).toBeNull();
   expect(inspect()).toMatchObject({
     selection,
     before: selection,
@@ -226,15 +246,6 @@ it("plays empty Before without camera motion and restores only the displayed Aft
     camera: "orbit",
     playing: false,
   });
-  tap("Play");
-  expect(inspect()).toMatchObject({
-    selection,
-    before: selection,
-    z: undefined,
-    camera: "orbit",
-    playing: true,
-  });
-  tap("Pause");
   tap("After");
   expect(inspect()).toMatchObject({
     selection,

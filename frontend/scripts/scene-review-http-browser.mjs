@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { setTimeout as sleep } from "node:timers/promises";
 import { verifyComparison } from "./scene-review-fixture/verify-comparison.mjs";
+import { holdPlaybackLidarBody } from "./scene-review-fixture/hold-playback-lidar-body.mjs";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import tailwind from "@tailwindcss/postcss";
 import { chromium } from "playwright";
@@ -75,6 +76,9 @@ const submissionBody = Promise.withResolvers();
 const holdSubmissionResponse = ["submission", "submission-mixed"].includes(
   config.trajectoryCase,
 );
+const playbackLidar = config.laggingLidar
+  ? holdPlaybackLidarBody(backend, `${projectPath}/camera/lidar`)
+  : null;
 // Tile rendering under SwiftShader is substantially slower with a live PLY.
 const compactGaussian = renderer === "webgpu" && Boolean(gaussianId);
 const root =
@@ -121,7 +125,9 @@ const server = await createServer({
           },
         },
       ]
-    : [],
+    : playbackLidar
+      ? [playbackLidar.plugin]
+      : [],
   css: { postcss: { plugins: [tailwind()] } },
   resolve: {
     alias: [
@@ -129,6 +135,15 @@ const server = await createServer({
         find: /^next\/link$/,
         replacement: fileURLToPath(
           new URL("scripts/scene-review-fixture/fixture-link.tsx", root),
+        ),
+      },
+      {
+        find: /^next\/navigation$/,
+        replacement: fileURLToPath(
+          new URL(
+            "./scene-review-fixture/fixture-navigation.ts",
+            import.meta.url,
+          ),
         ),
       },
       ...Object.entries(tsconfig.compilerOptions.paths)
@@ -139,7 +154,15 @@ const server = await createServer({
         })),
     ],
   },
-  server: { host: "127.0.0.1", port: 0, watch: null },
+  server: {
+    host: "127.0.0.1",
+    port: 0,
+    watch: null,
+    proxy:
+      config.trajectoryCase === "playback-only"
+        ? { [`^${projectPath}/events$`]: backend }
+        : undefined,
+  },
 });
 const mobile = layout === "mobile";
 const holdAsset = Promise.withResolvers();
@@ -261,15 +284,21 @@ async function run() {
     return verifyStructuralReview({ browser, origin, renderer, token, config });
   }
   if (trajectory) {
+    if (config.trajectoryCase === "playback-only") {
+      const { verifyPlaybackOnly } =
+        await import("./scene-review-fixture/verify-playback-only.mjs");
+      return verifyPlaybackOnly({
+        browser,
+        origin,
+        token,
+        config,
+        playbackLidar,
+      });
+    }
     if (config.trajectoryCase === "timeline-rollout") {
       const { verifyTimelineRollout } =
         await import("./scene-review-fixture/verify-timeline-rollout.mjs");
       return verifyTimelineRollout({ browser, origin, token, config });
-    }
-    if (config.trajectoryCase === "project-seconds") {
-      const { verifyProjectTimeline } =
-        await import("./scene-review-fixture/verify-project-timeline.mjs");
-      return verifyProjectTimeline({ browser, origin, token, config });
     }
     if (config.trajectoryCase === "timelines") {
       const { verifyTimelineReview } =

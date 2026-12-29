@@ -1,9 +1,6 @@
 "use client";
-import { Editable as EditorOnly } from "../editable-provider";
 
 import { type ReactNode, useState } from "react";
-
-import { ContextMenu, type ContextMenuPosition } from "@camera-path/ui-kit";
 
 import type { TimelineKeyframe } from "@camera-path/types/timeline-track";
 import { graphLeft } from "@camera-path/ui-kit/timeline/graph-layout";
@@ -13,25 +10,14 @@ interface PositionedTimelineKeyframe extends TimelineKeyframe {
 }
 
 interface KeyframeTimelineProps {
-  deleteLabel: string;
-  deletingKeyframeId?: string;
   keyframes: PositionedTimelineKeyframe[];
-  onDeleteKeyframe: (keyframeId: string) => void;
   renderMarker: () => ReactNode;
 }
 
-interface KeyframeMenuState extends ContextMenuPosition {
-  keyframeId: string;
-}
-
 export function KeyframeTimeline({
-  deleteLabel,
-  deletingKeyframeId,
   keyframes,
-  onDeleteKeyframe,
   renderMarker,
 }: KeyframeTimelineProps) {
-  const [menu, setMenu] = useState<KeyframeMenuState | null>(null);
   const [selectedKeyframeId, setSelectedKeyframeId] = useState<string | null>(
     null,
   );
@@ -45,15 +31,6 @@ export function KeyframeTimeline({
           className="group absolute z-30 size-5 -translate-x-1/2 -translate-y-1/2 rounded-sm outline-none aria-pressed:ring-2 aria-pressed:ring-ring"
           data-keyframe-id={keyframe.id}
           key={keyframe.id}
-          onContextMenu={(event) => {
-            event.preventDefault();
-            setSelectedKeyframeId(keyframe.id);
-            setMenu({
-              keyframeId: keyframe.id,
-              x: event.clientX,
-              y: event.clientY,
-            });
-          }}
           onClick={() => setSelectedKeyframeId(keyframe.id)}
           onPointerDown={(event) => event.stopPropagation()}
           style={{ left: graphLeft(keyframe.pathPosition), top: keyframe.top }}
@@ -65,24 +42,6 @@ export function KeyframeTimeline({
           </span>
         </button>
       ))}
-      <EditorOnly>
-        <ContextMenu
-          items={
-            menu
-              ? [
-                  {
-                    destructive: true,
-                    disabled: deletingKeyframeId === menu.keyframeId,
-                    label: deleteLabel,
-                    onSelect: () => onDeleteKeyframe(menu.keyframeId),
-                  },
-                ]
-              : []
-          }
-          onClose={() => setMenu(null)}
-          position={menu}
-        />
-      </EditorOnly>
     </>
   );
 }

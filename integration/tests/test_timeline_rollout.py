@@ -219,7 +219,13 @@ def test_exact_timeline_frontend_api_matrix_and_code_only_reset(tmp_path):
         assert project.get("/trajectory/compiled").content == compiled.content
 
         authored_duration = compiled.json()["duration_seconds"] + 2
-        payload = {"camera_progress": None, "duration_seconds": authored_duration}
+        # A retained but empty seconds orientation track exposes the clock without
+        # moving the camera. Route geometry alone no longer exposes the panel.
+        payload = {
+            "camera_progress": None,
+            "duration_seconds": authored_duration,
+            "orientation": {"kind": "camera_orientation", "keys": []},
+        }
         written = project.mutate("PATCH", "/timeline", json=payload)
         reset_overlay = reset.mutate(
             "PATCH", "/timeline", json={"duration_seconds": 9, "camera_progress": None}

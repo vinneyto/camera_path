@@ -4,14 +4,10 @@ import type { OrientationTimelineInput } from "@camera-path/types/timeline-views
 import type { KeyframeTrackDescriptor } from "@camera-path/types/timeline-track";
 
 interface CreateOrientationTrackOptions {
-  deletingKeyframeId?: string;
-  onDeleteKeyframe: (keyframeId: string) => void;
   trajectory: OrientationTimelineInput["trajectory"];
 }
 
 export function createOrientationTrack({
-  deletingKeyframeId,
-  onDeleteKeyframe,
   trajectory,
 }: CreateOrientationTrackOptions): KeyframeTrackDescriptor {
   const keyframes = trajectory.camera_track.orientation_keyframes.map(
@@ -38,14 +34,11 @@ export function createOrientationTrack({
 
   return {
     color: "var(--chart-orientation)",
-    deleteLabel: "Delete camera orientation keyframe",
-    deletingKeyframeId,
     emptyState: keyframes.length === 0 ? "Default orientation" : null,
     height: 24,
     id: "camera-orientation",
     keyframes,
     lineY: 10,
-    onDeleteKeyframe,
     renderMarker: () => (
       <span className="absolute inset-[5px] rounded-full border-2 border-[var(--chart-orientation)] bg-card shadow-sm" />
     ),
