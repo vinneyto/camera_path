@@ -301,6 +301,7 @@ export function SceneFrameCapture({
     let retained: HTMLCanvasElement | undefined;
     let displayedView: CommentSceneView | undefined;
     let admittedView: CommentSceneView | undefined;
+    let admittedPixels: HTMLCanvasElement | undefined;
     function releasePhoto() {
       if (frameCapture.ownsRenderer(disconnect)) frameCapture.recordDisplayed();
       displayedView = undefined;
@@ -406,7 +407,6 @@ export function SceneFrameCapture({
       if (presented.reduced) releaseAdmitted();
       if (
         !presented.reduced &&
-        !webGpuRenderer &&
         presented.timelineSource &&
         matchesLiveComparison(presented.after, presented.visibility)
       ) {
@@ -418,35 +418,60 @@ export function SceneFrameCapture({
           stamp &&
           pick &&
           pick.isCurrent() &&
-          gl.getContext().getContextAttributes()?.preserveDrawingBuffer &&
+          (webGpuRenderer ||
+            gl.getContext().getContextAttributes()?.preserveDrawingBuffer) &&
           !presented.readOnlyReview &&
           !presented.captureOnly
         ) {
           const shown = view;
-          admittedView = shown;
-          frameCapture.recordAdmittedCopy(
-            stamp,
-            () => {
-              if (
-                !rendererCurrent() ||
-                !matchesSize(shown) ||
-                readViewportPickPresentation(current.scene) !== pick ||
-                !pick.isCurrent()
-              )
-                throw new Error(
-                  "The admitted scene frame is no longer readable.",
+          if (webGpuRenderer) {
+            admittedPixels ??= canvas.ownerDocument.createElement("canvas");
+            // The compositor's current swap texture is only readable here.
+            try {
+              copySceneFrame(
+                canvas,
+                shown,
+                {},
+                { destination: admittedPixels, markerSource: false },
+              );
+            } catch {
+              admittedPixels.width = admittedPixels.height = 0;
+              admittedPixels = undefined;
+            }
+          }
+          const comparisonPixels = webGpuRenderer ? admittedPixels : canvas;
+          if (comparisonPixels) {
+            admittedView = shown;
+            frameCapture.recordAdmittedCopy(
+              stamp,
+              () => {
+                if (
+                  !rendererCurrent() ||
+                  !matchesSize(shown) ||
+                  readViewportPickPresentation(current.scene) !== pick ||
+                  !pick.isCurrent()
+                )
+                  throw new Error(
+                    "The admitted scene frame is no longer readable.",
+                  );
+                return copySceneFrame(
+                  comparisonPixels,
+                  shown,
+                  {
+                    backdrop:
+                      backgroundOverride ??
+                      (mask ? fallbackBackground : undefined),
+                    mask,
+                  },
+                  { markerSource: canvas },
                 );
-              return copySceneFrame(canvas, shown, {
-                backdrop:
-                  backgroundOverride ?? (mask ? fallbackBackground : undefined),
-                mask,
-              });
-            },
-            (side) =>
-              side === presented.after &&
-              readTimeline()?.source === presented.timelineSource &&
-              matchesLiveComparison(side, presented.visibility),
-          );
+              },
+              (side) =>
+                side === presented.after &&
+                readTimeline()?.source === presented.timelineSource &&
+                matchesLiveComparison(side, presented.visibility),
+            );
+          }
         }
       }
       if (captureOrdinary) {
@@ -551,6 +576,7 @@ export function SceneFrameCapture({
       finishWebGl.current = undefined;
       releaseOrdinaryPhoto.current = undefined;
       resize?.disconnect();
+      if (admittedPixels) admittedPixels.width = admittedPixels.height = 0;
       stopWatchingSurface?.();
       stopWatchingSession();
       releasePhoto();

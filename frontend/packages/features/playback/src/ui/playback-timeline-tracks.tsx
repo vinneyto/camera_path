@@ -74,6 +74,27 @@ export function PlaybackTimelineTracks({
               : "Center-weighted",
         })),
       },
+    ...(timeline?.drop_in_tracks ?? []).map((track) => ({
+      id: `drop-in-${track.target.id}`,
+      title: "Drop-in",
+      color: "var(--chart-speed)",
+      disabled: track.enabled === false,
+      keys: [
+        {
+          id: "start",
+          time_seconds: track.start_seconds,
+          label: `${track.distance_metres} m offset`,
+        },
+        {
+          id: "end",
+          time_seconds: Math.min(
+            duration,
+            track.start_seconds + track.duration_seconds,
+          ),
+          label: "Saved position",
+        },
+      ],
+    })),
     ...(timeline?.fade_in_tracks ?? []).map((track) => ({
       id: `fade-in-${track.target.id}`,
       title: "Fade-in",

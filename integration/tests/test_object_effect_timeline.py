@@ -40,6 +40,27 @@ def test_fade_track_uses_saved_mesh_and_project_revision(editor):
     assert compiled["stale_fade_in_tracks"] == [fade]
 
 
+def test_drop_track_defaults_and_independently_preserves_fade(editor):
+    project = editor.project("Drop-in")
+    mesh = project.mutate(
+        "POST", "/scene-objects", 201, json={"primitive": '{"type":"cube"}'}
+    ).json()
+    target = {"kind": "placement", "id": mesh["id"]}
+    interval = {"target": target, "start_seconds": 2, "duration_seconds": 3}
+    fade = {"kind": "fade_in", **interval}
+    drop = {"kind": "drop_in", "distance_metres": 3, **interval}
+    project.mutate("PATCH", "/timeline", json={"fade_in_tracks": [fade]})
+    project.mutate(
+        "PATCH", "/timeline", 422, json={"drop_in_tracks": [{**drop, "direction": [0, 0, 0]}]}
+    )
+    result = project.mutate("PATCH", "/timeline", json={"drop_in_tracks": [drop]}).json()
+    assert result["timeline"]["drop_in_tracks"] == [
+        {**drop, "enabled": True, "direction": [0, 1, 0]}
+    ]
+    assert result["timeline"]["fade_in_tracks"] == [{**fade, "enabled": True}]
+    assert project.get("/scene-objects").json() == [mesh]
+
+
 def test_fade_interval_can_end_at_the_exact_decimal_clock_endpoint(editor):
     project = editor.project("Decimal fade")
     mesh = project.mutate(

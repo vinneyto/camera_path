@@ -6,6 +6,7 @@
  * OpenAPI spec version: 1.0.0
  */
 import type { CameraProgressTrack } from './cameraProgressTrack';
+import type { DropInTrack } from './dropInTrack';
 import type { FadeInTrack } from './fadeInTrack';
 import type { SecondsDepthOfFieldTrack } from './secondsDepthOfFieldTrack';
 import type { SecondsOrientationTrack } from './secondsOrientationTrack';
@@ -14,6 +15,11 @@ import type { VisibilityTrack } from './visibilityTrack';
 export interface ProjectTimelinePatch {
   camera_progress?: CameraProgressTrack | 'legacy' | null;
   depth_of_field?: SecondsDepthOfFieldTrack | 'legacy';
+  /**
+     * Replace all drop-in tracks; omit to keep them or send [] to clear.
+     * @maxItems 512
+     */
+  drop_in_tracks?: DropInTrack[];
   /** @exclusiveMinimum 0 */
   duration_seconds?: number;
   /**
