@@ -146,3 +146,15 @@ PYTHONPATH=integration/tests CP_TEST_EDITOR_WINDOW=1 \
 Set `CP_EDITOR_VERIFY_WEBGPU=1` to also verify WebGPU camera/capture on the same disposable scene, `CP_EDITOR_RENDERER=webgpu` to run the full workflow on WebGPU, or `CP_EDITOR_CHROMIUM_PATH` to select an installed Chromium binary. Run the tests sequentially. The harness launches loopback Next and a temporary backend database; it checks a red cube at independently projected positions, pose round-trip/reset, canvas selection and reference drafting, an unbound comment draft, cross-project placement rejection, no project mutations before composer Send, server readback, guest denial, and old-handle revocation after client navigation. See [separate verification notes](editor-window-verification.md) for what has actually completed on each checkpoint.
 
 Earlier camera checkpoint observations used Chromium with SwiftShader. The WebGL cube moved from PNG centroid `(370.50, 328.50)` to `(148.72, 328.50)` after the second pose; the WebGPU PNG centroid was `(520.50, 328.50)` versus the projected `(521.00, 329.00)`. One desktop Send persisted a comment at `[0, 0, 0.5]` bound to the fixture placement, and touch emulation opened and discarded the mobile draft sheet. These partial observations do not establish a passing full browser run.
+
+## Recording the project viewport
+
+On the regular project page, wait until `window.setProjectRecordingMode` is
+available, then call `window.setProjectRecordingMode(true)`. Wait for
+`[data-project-recording] canvas` to fill the browser viewport before recording.
+Use a browser viewport recording so the resulting frames include projected scene
+labels and measurement badges. The existing `window.editor` camera controls
+remain available under their usual conditions.
+
+Call `window.setProjectRecordingMode(false)` to return to the editor. The
+mounted renderer and camera stay in place. Navigating away ends the mode.

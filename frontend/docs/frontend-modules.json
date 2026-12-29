@@ -16764,6 +16764,7 @@
         "apps/host/src/ui/project-workspace/ui/trajectory-panel-slot.tsx",
         "apps/host/src/ui/project-workspace/ui/use-clear-scene-selection-on-escape.ts",
         "apps/host/src/ui/project-workspace/ui/use-element-height.ts",
+        "apps/host/src/ui/project-workspace/ui/use-project-recording.ts",
         "apps/host/src/ui/scene-editor/bind-editor-window-session.ts",
         "apps/host/src/ui/scene-editor/constants.ts",
         "apps/host/src/ui/scene-editor/create-editor-window-session.ts",
@@ -16953,7 +16954,7 @@
           "usages": [
             {
               "file": "apps/host/src/ui/project-workspace/ui/scene-viewport-container.tsx",
-              "line": 17,
+              "line": 20,
               "column": 34,
               "expression": "actions.hoverObject"
             },
@@ -17685,7 +17686,7 @@
           "usages": [
             {
               "file": "apps/host/src/ui/project-workspace/ui/project-scene.tsx",
-              "line": 19,
+              "line": 21,
               "column": 28,
               "expression": "useDisplayedTimeline"
             }
@@ -17709,7 +17710,7 @@
             },
             {
               "file": "apps/host/src/ui/project-workspace/ui/scene-viewport-container.tsx",
-              "line": 11,
+              "line": 13,
               "column": 19,
               "expression": "useEditorActions"
             },
@@ -17867,7 +17868,7 @@
           "usages": [
             {
               "file": "apps/host/src/ui/project-workspace/ui/project-workspace.tsx",
-              "line": 41,
+              "line": 42,
               "column": 3,
               "expression": "useCommentUpdates(\n    project?.id === projectId ? project.id : undefined,\n    commentEventsOrigin,\n  )"
             }
@@ -17885,7 +17886,7 @@
           "usages": [
             {
               "file": "apps/host/src/ui/project-workspace/ui/project-workspace.tsx",
-              "line": 33,
+              "line": 34,
               "column": 27,
               "expression": "useCompiledTrajectoryQuery(projectId)"
             }
@@ -17993,7 +17994,7 @@
           "usages": [
             {
               "file": "apps/host/src/ui/project-workspace/ui/project-workspace.tsx",
-              "line": 32,
+              "line": 33,
               "column": 24,
               "expression": "useProjectQuery(projectId)"
             }
@@ -18011,7 +18012,7 @@
           "usages": [
             {
               "file": "apps/host/src/ui/project-workspace/ui/project-workspace.tsx",
-              "line": 40,
+              "line": 41,
               "column": 3,
               "expression": "useProjectUpdates(projectId, project !== undefined)"
             }
@@ -18387,7 +18388,7 @@
             },
             {
               "file": "apps/host/src/ui/project-workspace/ui/project-scene.tsx",
-              "line": 18,
+              "line": 20,
               "column": 18,
               "expression": "useSceneReview()"
             },
@@ -18399,7 +18400,7 @@
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-viewport-frame.tsx",
-              "line": 25,
+              "line": 26,
               "column": 18,
               "expression": "useSceneReview()"
             }
@@ -18437,7 +18438,7 @@
           "usages": [
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-viewport-frame.tsx",
-              "line": 27,
+              "line": 28,
               "column": 22,
               "expression": "useSceneReviewAvailable()"
             }
@@ -18462,7 +18463,7 @@
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-viewport-frame.tsx",
-              "line": 26,
+              "line": 27,
               "column": 18,
               "expression": "useSceneReviewNotice()"
             }
@@ -18481,7 +18482,7 @@
           "usages": [
             {
               "file": "apps/host/src/ui/project-workspace/ui/project-workspace.tsx",
-              "line": 31,
+              "line": 32,
               "column": 56,
               "expression": "useUserSettings()"
             },

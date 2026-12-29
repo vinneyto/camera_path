@@ -16,6 +16,7 @@ import { ProjectHeader } from "@host/ui/project-workspace/ui/project-header";
 import { ProjectScene } from "@host/ui/project-workspace/ui/project-scene";
 import { ProjectCommentRoute } from "./project-comment-route";
 import { useClearSceneSelectionOnEscape } from "./use-clear-scene-selection-on-escape";
+import { useProjectRecording } from "./use-project-recording";
 import { useElementHeight } from "./use-element-height";
 
 interface ProjectWorkspaceProps {
@@ -46,7 +47,8 @@ export function ProjectWorkspace({
   const pending =
     projectQuery.isPending || trajectoryQuery.isPending || !settingsReady;
   const { elementRef, height } = useElementHeight(!pending && !!project);
-  const bottomOverlayHeight = height ? height + 12 : 0;
+  const recording = useProjectRecording(!pending && !!project);
+  const bottomOverlayHeight = !recording && height ? height + 12 : 0;
 
   if (pending) {
     return (
@@ -84,6 +86,7 @@ export function ProjectWorkspace({
           rendererBackend={webGpuTileRenderer ? "webgpu" : "webgl"}
           bottomOverlayRef={elementRef}
           bottomOverlayHeight={bottomOverlayHeight}
+          recording={recording}
         />
       </div>
       <div data-project-sidebar className="contents">

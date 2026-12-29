@@ -226,6 +226,62 @@ try {
     first.frame.sequence,
   );
   assert.ok(first.x - second.x > 75, "Camera change did not move the landmark");
+  const note = page.locator("[data-scene-text-label]").filter({
+    hasText: "Recording landmark",
+  });
+  await note.waitFor();
+  const originalCanvas = await page
+    .locator("[data-scene-input-surface] canvas")
+    .elementHandle();
+  const originalPose = await page.evaluate(() => window.editor.getCamera());
+  await page.evaluate(() => {
+    const portal = document.createElement("div");
+    portal.id = "recording-test-notification";
+    portal.setAttribute("role", "status");
+    portal.textContent = "Application notification";
+    document.body.append(portal);
+    window.setProjectRecordingMode(true);
+  });
+  await page.waitForFunction(() => {
+    const canvas = document.querySelector("[data-project-recording] canvas");
+    const bounds = canvas?.getBoundingClientRect();
+    return (
+      bounds?.x === 0 &&
+      bounds.y === 0 &&
+      Math.abs(bounds.width - innerWidth) < 1 &&
+      Math.abs(bounds.height - innerHeight) < 1
+    );
+  });
+  await chat.waitFor({ state: "hidden" });
+  await page
+    .locator("#recording-test-notification")
+    .waitFor({ state: "hidden" });
+  await note.waitFor();
+  const boundsBeforeMove = await note.boundingBox();
+  assert.deepEqual(
+    await page.evaluate(() => window.editor.getCamera()),
+    originalPose,
+  );
+  await page.evaluate(async (pose) => {
+    window.editor.setCamera(pose);
+    await window.editor.waitForFrame();
+  }, pose);
+  const boundsAfterMove = await note.boundingBox();
+  assert.ok(Math.abs(boundsBeforeMove.x - boundsAfterMove.x) > 40);
+  const recordedPose = await page.evaluate(() => window.editor.getCamera());
+  await page.evaluate(() => window.setProjectRecordingMode(false));
+  await chat.waitFor();
+  assert.equal(
+    await originalCanvas.evaluate((canvas) => canvas.isConnected),
+    true,
+  );
+  assert.deepEqual(
+    await page.evaluate(() => window.editor.getCamera()),
+    recordedPose,
+  );
+  await page.evaluate(() =>
+    document.querySelector("#recording-test-notification").remove(),
+  );
   const reset = await page.evaluate(async () => {
     window.editor.resetCamera();
     await window.editor.waitForFrame();

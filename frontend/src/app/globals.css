@@ -182,3 +182,25 @@ textarea {
     transform: translateY(100%);
   }
 }
+
+/*
+ * The scene input surface owns the canvas and its projected scene HTML.
+ * Keep its ancestor path mounted and hide every other DOM branch, including
+ * portals mounted alongside that path. The fixed surface uses the window size.
+ */
+body:has([data-project-recording])
+  :not(
+    [data-project-recording],
+    [data-project-recording] *,
+    :has([data-project-recording])
+  ) {
+  display: none !important;
+}
+
+[data-project-recording] {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  visibility: visible !important;
+  pointer-events: auto;
+}

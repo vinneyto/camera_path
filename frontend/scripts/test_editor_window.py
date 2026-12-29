@@ -22,6 +22,12 @@ def test_editor_window_browser(editor):
             201,
             json={"primitive": '{"type":"cube","color":"#ff0000"}'},
         )
+    project.mutate(
+        "POST",
+        "/scene-text-labels",
+        201,
+        json={"position": [0, 0.8, 0.5], "text": "Recording landmark"},
+    )
     [landmark] = project.get("/scene-objects").json()
     [foreign] = other.get("/scene-objects").json()
     before = project.get().json()["revision"]

@@ -3,13 +3,20 @@
 import { useMobileScene } from "@camera-path/scene-runtime/viewport/use-mobile-scene";
 import { useRef, type ReactNode } from "react";
 
-export function SceneInputSurface({ children }: { children: ReactNode }) {
+export function SceneInputSurface({
+  children,
+  recording,
+}: {
+  children: ReactNode;
+  recording?: boolean;
+}) {
   const touchViewport = useMobileScene();
   const canvasTouch = useRef(false);
 
   return (
     <div
       data-scene-input-surface
+      data-project-recording={recording || undefined}
       // Some renderer controls reset the canvas's inline touchAction to auto.
       className={`h-full w-full touch-none [&_canvas]:touch-none! group-has-[[data-scene-annotation]]/viewport:invisible${touchViewport ? " touch-scene-surface" : ""}`}
       onPointerDownCapture={(event) => {

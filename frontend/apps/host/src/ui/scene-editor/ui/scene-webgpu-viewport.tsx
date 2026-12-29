@@ -13,6 +13,7 @@ export function SceneWebGpuViewport(props: SceneViewportProps) {
       available={available}
       editorRenderer="webgpu"
       onScenePointerLeave={props.onScenePointerLeave}
+      recording={props.recording}
       unavailableMessage="WebGPU is unavailable in this browser"
       renderScene={(context) => (
         <RenderPipelineCanvas
