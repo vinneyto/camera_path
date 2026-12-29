@@ -10,7 +10,7 @@ import {
   type PropsWithChildren,
 } from "react";
 import { Layers, type ToneMapping } from "three";
-import { color, min, pass as scenePass, vec4 } from "three/tsl";
+import { color, min, pass as scenePass, uniform, vec4 } from "three/tsl";
 import {
   PerspectiveCamera,
   RenderPipeline,
@@ -52,6 +52,7 @@ interface PipelineResources {
   areaMeasurements: ReturnType<typeof scenePass>;
   background: ReturnType<typeof scenePass>;
   backgroundScene: Scene;
+  backgroundVisibility: ReturnType<typeof uniform<"float">>;
   effectDisposers: (() => void)[];
   opaque: ReturnType<typeof scenePass>;
   outsideGroup: ReturnType<typeof scenePass>;
@@ -187,7 +188,9 @@ export function RenderPipelineProvider({
       resources.backgroundScene.background = backgroundTexture.current;
       if (backgroundTexture.current !== null) {
         withEffects = compositePremultipliedOver(
-          resources.background,
+          resources.background
+            .getTextureNode()
+            .mul(resources.backgroundVisibility),
           withEffects,
         );
       }
@@ -222,9 +225,14 @@ export function RenderPipelineProvider({
     };
   }, [rebuildOutput]);
 
+  const setBackgroundVisibility = useCallback((visible: boolean) => {
+    const background = resourcesRef.current?.backgroundVisibility;
+    if (background) background.value = Number(visible);
+  }, []);
   const registerBackground = useCallback(
     (texture: Texture) => {
       backgroundTexture.current = texture;
+      setBackgroundVisibility(true);
       rebuildOutput();
       return () => {
         if (backgroundTexture.current !== texture) return;
@@ -232,7 +240,7 @@ export function RenderPipelineProvider({
         rebuildOutput();
       };
     },
-    [rebuildOutput],
+    [rebuildOutput, setBackgroundVisibility],
   );
 
   const getOpaqueViewDepth = useCallback(
@@ -305,6 +313,7 @@ export function RenderPipelineProvider({
       enableSelectionOutline,
       setSelectionOutlineColor,
       registerBackground,
+      setBackgroundVisibility,
       getOpaqueViewDepth,
       registerAfterRender,
       registerFrameGuard,
@@ -321,6 +330,7 @@ export function RenderPipelineProvider({
       enableSelectionOutline,
       setSelectionOutlineColor,
       registerBackground,
+      setBackgroundVisibility,
       getOpaqueViewDepth,
       registerAfterRender,
       registerFrameGuard,
@@ -400,6 +410,7 @@ export function RenderPipelineProvider({
       areaMeasurements,
       background,
       backgroundScene,
+      backgroundVisibility: uniform(1),
       effectDisposers: [],
       opaque,
       outsideGroup,

@@ -13,6 +13,7 @@ interface MeasurementLabelProps {
   unit: "m" | "m²";
   tint: string;
   placement?: "above" | "center";
+  badgeRef?: (element: HTMLElement | null) => void;
 }
 
 export function MeasurementLabel({
@@ -21,6 +22,7 @@ export function MeasurementLabel({
   unit,
   tint,
   placement = "above",
+  badgeRef,
 }: MeasurementLabelProps) {
   // Hide floating-point noise from the server's triangle area sum in the label
   // only. Keep the saved scalar and distance label formatting unchanged.
@@ -32,6 +34,7 @@ export function MeasurementLabel({
       zIndexRange={MEASUREMENT_LABEL_Z_INDEX_RANGE}
     >
       <span
+        ref={badgeRef}
         data-measurement-label
         className={`pointer-events-none absolute left-0 -translate-x-1/2 select-none whitespace-nowrap ${SCENE_BADGE_CLASS} tabular-nums ${placement === "center" ? "top-0 -translate-y-1/2" : "bottom-1.5"}`}
         style={{ borderColor: tint }}

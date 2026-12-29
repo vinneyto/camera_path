@@ -12,4 +12,9 @@ export type VisibilityTargetKind = typeof VisibilityTargetKind[keyof typeof Visi
 export const VisibilityTargetKind = {
   placement: 'placement',
   group: 'group',
+  light: 'light',
+  skybox: 'skybox',
+  text_label: 'text_label',
+  distance_measurement: 'distance_measurement',
+  area_measurement: 'area_measurement',
 } as const;

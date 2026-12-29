@@ -59,6 +59,7 @@ import { readOrdinaryCommentScope } from "./read-ordinary-comment-scope";
 import { hasOrdinaryCommentSurface } from "./has-ordinary-comment-surface";
 import { useMobileScene } from "@camera-path/scene-runtime/viewport/use-mobile-scene";
 import { useProjectModelSources } from "./use-project-model-sources";
+import { TimelineDefaultLights } from "@camera-path/scene-runtime/viewport/timeline-default-lights";
 import { hasVisibleSceneLights } from "@camera-path/types/has-visible-scene-lights";
 const PICK_LAYERS = [DEPTH_OF_FIELD_AUTOFOCUS_LAYER] as const;
 const EMPTY_BOUNDS = {};
@@ -408,6 +409,8 @@ export function SceneContents({
     presented,
     (review?.snapshot?.base ?? (showingSuccessor ? undefined : handoff?.base))
       ?.objects ?? canonicalObjects,
+    visibilitySource?.tracks.find(({ target }) => target.kind === "skybox")
+      ?.target.id,
   );
   const hasCustomLighting = hasVisibleSceneLights(renderObjects);
   const { gaussianDpr } = useUserSettings();
@@ -590,6 +593,11 @@ export function SceneContents({
           surfaceBounds: bounds,
           renderObjects,
           timelineVisibility: timelineEnabled ? timelineOwner : undefined,
+          timelineLightIds: new Set(
+            visibilitySource?.tracks
+              .filter(({ target }) => target.kind === "light")
+              .map(({ target }) => target.id),
+          ),
           panorama,
           reviewAfter: after,
           capturePresentation: capture,
@@ -916,15 +924,29 @@ export function SceneContents({
           >
             <Slot name="project.scene" />
           </FrameTrajectoryContext.Provider>
-          {!hasCustomLighting && (
-            <>
-              <ambientLight intensity={lighting.ambient} />
-              {/* Legacy project meshes did not cast or receive shadows. */}
-              <directionalLight
-                intensity={lighting.directional}
-                position={SCENE_DIRECTIONAL_LIGHT_POSITION}
-              />
-            </>
+          {visibilitySource?.tracks.some(
+            ({ target }) => target.kind === "light",
+          ) ? (
+            <TimelineDefaultLights
+              authoredVisible={!hasCustomLighting}
+              lightIds={(renderObjects ?? [])
+                .filter(({ light }) => light)
+                .map(({ id }) => id)}
+              ambient={lighting.ambient}
+              directional={lighting.directional}
+              direction={SCENE_DIRECTIONAL_LIGHT_POSITION}
+            />
+          ) : (
+            !hasCustomLighting && (
+              <>
+                <ambientLight intensity={lighting.ambient} />
+                {/* Legacy project meshes did not cast or receive shadows. */}
+                <directionalLight
+                  intensity={lighting.directional}
+                  position={SCENE_DIRECTIONAL_LIGHT_POSITION}
+                />
+              </>
+            )
           )}
         </TrajectoryPoseProvider>
       </SceneServicesProvider>
