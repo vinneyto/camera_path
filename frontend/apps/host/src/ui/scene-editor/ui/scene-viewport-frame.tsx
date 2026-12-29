@@ -17,6 +17,7 @@ const LIGHT_BACKGROUND = [235 / 255, 233 / 255, 229 / 255, 1] as const;
 export function SceneViewportFrame({
   available,
   renderScene,
+  recording,
   unavailableMessage = "This renderer is unavailable in this browser",
   editorRenderer,
   onScenePointerLeave,
@@ -38,7 +39,7 @@ export function SceneViewportFrame({
           />
         )}
         {available && (
-          <SceneInputSurface>
+          <SceneInputSurface recording={recording}>
             {renderScene({
               background: dark ? DARK_BACKGROUND : LIGHT_BACKGROUND,
               dark,

@@ -4,9 +4,11 @@ import { SceneViewport, SceneWebGpuViewport } from "@host/ui/scene-editor";
 export function SceneViewportContainer({
   bottomOverlayHeight,
   rendererBackend,
+  recording,
 }: {
   bottomOverlayHeight: number;
   rendererBackend: "webgl" | "webgpu";
+  recording?: boolean;
 }) {
   const actions = useEditorActions();
   const Viewport =
@@ -14,6 +16,7 @@ export function SceneViewportContainer({
   return (
     <Viewport
       bottomOverlayHeight={bottomOverlayHeight}
+      recording={recording}
       onScenePointerLeave={() => actions.hoverObject({ id: null })}
     />
   );

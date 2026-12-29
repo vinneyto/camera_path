@@ -10,12 +10,14 @@ import {
 } from "@camera-path/api/project";
 import { useProjectUpdates } from "@camera-path/api/project/use-project-updates";
 import { useCommentUpdates } from "@camera-path/api/resources/use-comment-updates";
+import { ProjectRecordingContext } from "@camera-path/ui-kit/project-recording-context";
 import { useUserSettings } from "@camera-path/store";
 
 import { ProjectHeader } from "@host/ui/project-workspace/ui/project-header";
 import { ProjectScene } from "@host/ui/project-workspace/ui/project-scene";
 import { ProjectCommentRoute } from "./project-comment-route";
 import { useClearSceneSelectionOnEscape } from "./use-clear-scene-selection-on-escape";
+import { useProjectRecording } from "./use-project-recording";
 import { useElementHeight } from "./use-element-height";
 
 interface ProjectWorkspaceProps {
@@ -46,7 +48,8 @@ export function ProjectWorkspace({
   const pending =
     projectQuery.isPending || trajectoryQuery.isPending || !settingsReady;
   const { elementRef, height } = useElementHeight(!pending && !!project);
-  const bottomOverlayHeight = height ? height + 12 : 0;
+  const { recording, viewport } = useProjectRecording(!pending && !!project);
+  const bottomOverlayHeight = !recording && height ? height + 12 : 0;
 
   if (pending) {
     return (
@@ -65,30 +68,34 @@ export function ProjectWorkspace({
   }
 
   return (
-    <main
-      className="group/project-workspace relative grid h-full min-h-0 grid-cols-1 grid-rows-1 overflow-hidden md:[&:has([data-project-sidebar]>:not([inert]))]:grid-cols-[minmax(0,1fr)_300px]"
-      style={
-        {
-          "--project-bottom-overlay": `${bottomOverlayHeight}px`,
-          "--project-timeline-inset": height
-            ? `calc(${height}px + var(--spacing) * 3)`
-            : undefined,
-        } as CSSProperties
-      }
-    >
-      <ProjectCommentRoute projectId={projectId} />
-      <Slot name="project.root" />
-      <div className="flex min-h-0 min-w-0 flex-col">
-        <ProjectHeader title={project.name} revision={project.revision} />
-        <ProjectScene
-          rendererBackend={webGpuTileRenderer ? "webgpu" : "webgl"}
-          bottomOverlayRef={elementRef}
-          bottomOverlayHeight={bottomOverlayHeight}
-        />
-      </div>
-      <div data-project-sidebar className="contents">
-        <Slot name="project.sidebar" />
-      </div>
-    </main>
+    <ProjectRecordingContext.Provider value={recording}>
+      <main
+        ref={viewport}
+        className="group/project-workspace relative grid h-full min-h-0 grid-cols-1 grid-rows-1 overflow-hidden md:[&:has([data-project-sidebar]>:not([inert]))]:grid-cols-[minmax(0,1fr)_300px]"
+        style={
+          {
+            "--project-bottom-overlay": `${bottomOverlayHeight}px`,
+            "--project-timeline-inset": height
+              ? `calc(${height}px + var(--spacing) * 3)`
+              : undefined,
+          } as CSSProperties
+        }
+      >
+        <ProjectCommentRoute projectId={projectId} />
+        <Slot name="project.root" />
+        <div className="flex min-h-0 min-w-0 flex-col">
+          <ProjectHeader title={project.name} revision={project.revision} />
+          <ProjectScene
+            rendererBackend={webGpuTileRenderer ? "webgpu" : "webgl"}
+            bottomOverlayRef={elementRef}
+            bottomOverlayHeight={bottomOverlayHeight}
+            recording={recording}
+          />
+        </div>
+        <div data-project-sidebar className="contents">
+          <Slot name="project.sidebar" />
+        </div>
+      </main>
+    </ProjectRecordingContext.Provider>
   );
 }

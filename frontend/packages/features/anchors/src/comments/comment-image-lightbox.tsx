@@ -1,7 +1,8 @@
 "use client";
 
+import { ProjectRecordingContext } from "@camera-path/ui-kit/project-recording-context";
 import { X } from "lucide-react";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useContext, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 export function CommentImageLightbox({
@@ -32,7 +33,8 @@ export function CommentImageLightbox({
   const [status, setStatus] = useState<"loading" | "loaded" | "error">(
     "loading",
   );
-  const open = viewing === originalSrc;
+  const recording = useContext(ProjectRecordingContext);
+  const open = viewing === originalSrc && !recording;
   const captionText = status === "loaded" && caption?.trim() ? caption : null;
 
   useLayoutEffect(() => {

@@ -10,10 +10,12 @@ export function ProjectScene({
   rendererBackend,
   bottomOverlayRef,
   bottomOverlayHeight,
+  recording,
 }: {
   rendererBackend: "webgl" | "webgpu";
   bottomOverlayRef: Ref<HTMLDivElement>;
   bottomOverlayHeight: number;
+  recording?: boolean;
 }) {
   const review = useSceneReview();
   const { availability } = useDisplayedTimeline();
@@ -26,6 +28,7 @@ export function ProjectScene({
       <SceneViewportContainer
         rendererBackend={rendererBackend}
         bottomOverlayHeight={bottomOverlayHeight}
+        recording={recording}
       />
       {availability !== "absent" && (
         <div
