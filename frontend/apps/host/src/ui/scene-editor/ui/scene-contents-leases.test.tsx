@@ -40,7 +40,14 @@ import type {
   ViewportAppearance,
 } from "@camera-path/types/api";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { SceneContents } from "./scene-contents";
 import { readOrdinaryCommentScope } from "./read-ordinary-comment-scope";
@@ -642,7 +649,10 @@ it.each([
           expect(store.getState().playback.elapsed).toBe(1);
           renderVisibility();
           expect.soft(graphics.draw).toHaveBeenNthCalledWith(1, false);
-          act(() => screen.getByRole("button", { name: "Restart" }).click());
+          fireEvent.change(
+            screen.getByRole("slider", { name: "Playback position" }),
+            { target: { value: "0" } },
+          );
           expect(store.getState().playback).toMatchObject({
             elapsed: 0,
             playing: false,
