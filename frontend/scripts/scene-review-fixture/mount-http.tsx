@@ -70,6 +70,7 @@ import { UserSettingsStoreProvider } from "@camera-path/store/user-settings-stor
 import { ThemeProvider } from "@camera-path/ui-kit/theme/theme-provider";
 import { ProjectProviders } from "@host/providers/project-providers";
 import { ProjectScene } from "@host/ui/project-workspace/ui/project-scene";
+import { ProjectWorkspace } from "@host/ui/project-workspace/ui/project-workspace";
 import { useElementHeight } from "@host/ui/project-workspace/ui/use-element-height";
 import { useClearSceneSelectionOnEscape } from "@host/ui/project-workspace/ui/use-clear-scene-selection-on-escape";
 import { GroupCommentProbe } from "./group-comment-probe";
@@ -86,6 +87,7 @@ const trajectoryReview = params.has("trajectory");
 const screenshotReview = params.has("screenshot");
 const screenshotPerf = params.has("screenshotPerf");
 const timelineReview = params.has("timelines");
+const workspaceLidarFailure = params.has("workspaceLidarFailure");
 const submissionProbe = params.has("submission");
 const lidarSuccessor = params.has("lidarSuccessor");
 if (modelCache) {
@@ -134,8 +136,28 @@ const appearanceMeshPoint = new Vector3(
 const comparisonStamps = new WeakMap<object, number>();
 let lastComparisonStamp = 0;
 const client = new QueryClient({
-  defaultOptions: { queries: { staleTime: Infinity, retry: false } },
+  defaultOptions: {
+    queries: workspaceLidarFailure
+      ? { refetchOnWindowFocus: false, retry: 1, staleTime: 10_000 }
+      : { staleTime: Infinity, retry: false },
+  },
 });
+if (workspaceLidarFailure)
+  Object.assign(window, {
+    readWorkspaceLidarQuery: () => {
+      const state = client.getQueryState<getLidarTimelineResponse>(
+        getGetLidarTimelineQueryKey(projectId),
+      );
+      return (
+        state && {
+          status: state.status,
+          fetchStatus: state.fetchStatus,
+          failures: state.fetchFailureCount,
+          tag: state.data?.headers.get("ETag"),
+        }
+      );
+    },
+  });
 Object.assign(window, {
   readReviewSession: () => client.getQueryData(editorSessionQueryKey),
   refreshReviewSession: () =>
@@ -730,7 +752,7 @@ function FrameProbe() {
         },
       });
     }
-    if (lidarSuccessor)
+    if (lidarSuccessor || params.has("playbackOnly"))
       Object.assign(window, {
         readSavedLidar: () => {
           const response = client.getQueryData<getLidarTimelineResponse>(
@@ -777,8 +799,12 @@ function FrameProbe() {
 }
 
 const settings = createUserSettingsStore();
+if (workspaceLidarFailure)
+  settings.setState(({ userSettings }) => ({
+    userSettings: { ...userSettings, loading: false, ready: true },
+  }));
 function ReviewScene() {
-  useProjectUpdates(useProjectId(), shared);
+  useProjectUpdates(useProjectId(), shared || params.has("playbackOnly"));
   const { elementRef, height } = useElementHeight(true);
   const bottomOverlayHeight = height ? height + 12 : 0;
   return (
@@ -848,7 +874,16 @@ function Fixture() {
                   },
                 ]}
               >
-                {groupComments ? <GroupCommentScene /> : <ReviewScene />}
+                {workspaceLidarFailure ? (
+                  <ProjectWorkspace
+                    projectId={activeProject}
+                    commentEventsOrigin={null}
+                  />
+                ) : groupComments ? (
+                  <GroupCommentScene />
+                ) : (
+                  <ReviewScene />
+                )}
               </SlotProvider>
             </ProjectProviders>
           </UserSettingsStoreProvider>

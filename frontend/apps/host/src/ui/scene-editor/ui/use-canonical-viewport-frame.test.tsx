@@ -24,6 +24,7 @@ import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { useCanonicalViewportFrame } from "./use-canonical-viewport-frame";
+import { AuthProvider } from "@camera-path/api/identity/auth-provider";
 
 vi.mock("@camera-path/store", async (load) => ({
   ...(await load<typeof import("@camera-path/store")>()),
@@ -84,7 +85,9 @@ function setup(
     ...renderHook(useCanonicalViewportFrame, {
       initialProps,
       wrapper: ({ children }: { children: ReactNode }) => (
-        <QueryClientProvider client={client}>{children}</QueryClientProvider>
+        <QueryClientProvider client={client}>
+          <AuthProvider>{children}</AuthProvider>
+        </QueryClientProvider>
       ),
     }),
   };

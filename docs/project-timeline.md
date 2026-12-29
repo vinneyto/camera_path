@@ -11,9 +11,16 @@ no camera motion. Missing compiled data likewise permits an inert 10-second cloc
 Reading or playing does not write or backfill rows. Project playhead, playing state and
 frame samples are local; a reloaded project starts at zero.
 
-The editor checks `GET /api/v1/capabilities/project-timeline` (`{"version":1}`,
-no store) before enabling timeline settings and again before dispatching an authoring
-write. With verified support, editor creation sends `timeline_duration_seconds: 10`
+The editor's timeline is playback-only. It uses the displayed compiled trajectory
+and LiDAR presence, including the selected proposal presentation. It reserves no
+space when there is no track. An explicit seconds track is still a track when
+disabled or empty; it can retain keys or suppress legacy playback. Legacy motion
+requires a playable route, and default placeholder settings alone don't count.
+Configured legacy lanes and LiDAR are still shown. The duration by itself does
+not create a track.
+
+Project creation checks `GET /api/v1/capabilities/project-timeline` (`{"version":1}`,
+no store). With verified support, editor creation sends `timeline_duration_seconds: 10`
 on `POST /api/v1/projects`. This starts a saved clock with **no** motion track;
 adding route geometry alone does not make the camera move. A predecessor API
 returning 404 gets the legacy create payload with no timeline field. Outages and
@@ -72,16 +79,16 @@ returns the same compiled shape at the committed ETag. For example:
   Returning to Orbit view restores the prior manual view.
 - Timed DOF cuts at keys and can be empty, center-weighted, or reference a saved
   scene point. Missing targets after a legacy point removal use a presentation-only
-  center-weighted fallback without rewriting the saved reference. Select a key and
-  choose an existing point or **Center-weighted** to repair it. A write may retain the
-  same missing reference on the same saved key ID; a newly assigned reference must
+  center-weighted fallback without rewriting the saved reference. To repair it,
+  patch the key's focus to an existing point or the center-weighted kind. A write may
+  retain the same missing reference on the same saved key ID; a newly assigned reference must
   identify a point in the current project. Existing static aim, orientation, speed and
   LiDAR are not fabricated as new timed keys.
 - Legacy interpolation is preserved by `getProjectClock`'s exact historical 512-cell
   inverse time map; inherited channels evaluate in their original domain under that
   map. Authors do not get a visually inaccurate piecewise-linear approximation of
-  the legacy curve between event timestamps. Legacy route-editing lanes remain
-  route-relative compatibility tools and map their cursor into the same clock.
+  the legacy curve between event timestamps. The read-only legacy lanes remain
+  route-relative and map their cursor into the same clock.
 - An unversioned legacy aggregate response does not gain a timeline field. The
   additive SQLite table cascades on project deletion and is cleared by project reset
   **with a compatible API**. A schema downgrade refuses to discard authored data.
@@ -91,12 +98,32 @@ returns the same compiled shape at the committed ETag. For example:
   new operation kind. Apply still compares the old typed operations with the exact
   reviewed proposal and project revisions.
 
+## Legacy agent operations
+
+The legacy lanes retain their own read, settings and keyframe operations. Discover
+the exact operation names with `camera-path-agent operations`. Read the relevant
+lane with `--with-etag` and send that exact ETag on a reviewed write with `--if-match`.
+
+| Lane | Read | Configure | Delete/reset |
+| --- | --- | --- | --- |
+| Speed | `getSpeedTimeline` | `updateMotionProfile` | `deleteSpeedTimeline` |
+| Aim | `getAimTimeline` | `updateCameraTrack` | `deleteAimTimeline` |
+| Orientation | `getOrientationTimeline` | `updateCameraOrientation` | `deleteOrientationTimeline` |
+| Depth of field | `getDepthOfFieldTimeline` | `createDepthOfFieldTimeline` | `deleteDepthOfFieldTimeline` |
+| LiDAR | `getLidarTimeline` | `setLidarTimeline` | `deleteLidarTimeline` |
+
+`create`, `update` and `delete` operations ending in `SpeedKeyframe`,
+`CameraAimKeyframe`, `CameraOrientationKeyframe`, or `DepthOfFieldKeyframe` address
+the legacy keys. LiDAR has a single static presence entry, managed by its lane
+operations rather than by interpolated key CRUD. Removal requires the existing
+destructive permission.
+
 ## Rollout and rollback fence
 
 Migrate and verify the serving API before enabling the new client and authoring.
 The old client works against the upgraded API for legacy projects but ignores the
-overlay on opted-in projects, replaying only the legacy clock/pose. The new client
-reads old API results as legacy data and disables seconds authoring. Treat a
+overlay on opted-in projects, replaying only the legacy clock/pose. The playback-only
+client reads old API results as legacy data. Treat a
 capability probe and its write as targeting one coherent API revision; do not serve
 old and new API workers concurrently under the same origin during the switch.
 

@@ -1,0 +1,43 @@
+import type { CompiledTrajectory } from "@camera-path/types/trajectory";
+
+/** Track presence is distinct from whether a track contributes to a frame. */
+export function getTimelineTrackPresence(trajectory?: CompiledTrajectory) {
+  const camera = trajectory?.camera_track;
+  const motion = trajectory?.motion_profile;
+  const clock = trajectory?.timeline;
+  const progress = clock?.camera_progress;
+  const authoredProgress = progress != null && progress !== "legacy";
+  const authoredOrientation =
+    !!clock?.orientation && clock.orientation !== "legacy";
+  const authoredFocus =
+    !!clock?.depth_of_field && clock.depth_of_field !== "legacy";
+  // Only the legacy selection derives a virtual camera-motion track from a
+  // playable route. An explicit null never inherits motion from the geometry.
+  const cameraProgress =
+    authoredProgress ||
+    (progress !== null && (trajectory?.total_length ?? 0) > 0);
+  const speed =
+    !!motion && (motion.keyframes.length > 0 || motion.default_speed !== 1);
+  const aim =
+    !!camera &&
+    (camera.keyframes.length > 0 ||
+      camera.default_aim.kind === "look_at_point" ||
+      camera.default_aim.direction === "backward" ||
+      camera.world_up.some((value, index) => value !== [0, 1, 0][index]));
+  const orientation =
+    !authoredOrientation &&
+    !!camera &&
+    (camera.orientation_keyframes.length > 0 ||
+      Object.values(camera.default_orientation).some((offset) => offset !== 0));
+  const focus = !authoredFocus && !!camera?.depth_of_field_keyframes.length;
+  const hasLegacyLanes = speed || aim || orientation || focus;
+  return {
+    speed,
+    aim,
+    orientation,
+    focus,
+    hasLegacyLanes,
+    hasTracks:
+      cameraProgress || authoredOrientation || authoredFocus || hasLegacyLanes,
+  };
+}

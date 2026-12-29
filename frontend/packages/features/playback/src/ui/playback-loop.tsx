@@ -1,8 +1,13 @@
 "use client";
-import { useDisplayedTrajectory } from "@camera-path/api/resources";
+import { useDisplayedTimeline } from "@camera-path/actions/use-displayed-timeline";
 
 import { TrajectoryPlaybackLoop } from "./trajectory-playback-loop";
 export function PlaybackLoop() {
-  const { trajectory } = useDisplayedTrajectory();
-  return <TrajectoryPlaybackLoop trajectory={trajectory ?? null} />;
+  const { trajectory, availability } = useDisplayedTimeline();
+  return (
+    <TrajectoryPlaybackLoop
+      trajectory={trajectory ?? null}
+      availability={availability}
+    />
+  );
 }

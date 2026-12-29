@@ -38,13 +38,6 @@ it("keeps scene, timeline, settings and header contributions in host order", () 
     "AddGlbCommand",
     "RemoveCloudCommand",
     "RemoveTrajectoryCommand",
-    "RemoveSpeedCommand",
-    "RemoveAimCommand",
-    "RemoveOrientationCommand",
-    "AddDepthOfFieldCommand",
-    "RemoveDepthOfFieldCommand",
-    "AddLidarCommand",
-    "RemoveLidarCommand",
   ]);
   expect(
     features.flatMap((f) => f.settings?.appearance ?? []).map((c) => c.name),

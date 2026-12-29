@@ -16,8 +16,15 @@ import {
 } from "../client/generated/client";
 import { forgetProjectRevision } from "../client/orval-fetch";
 import { useCommentThread } from "../resources/use-comment-thread";
+import { useLidarTimelineResource } from "../resources/use-lidar-timeline-resource";
 import { projectKeys } from "./project-keys";
 import { useProjectUpdates } from "./use-project-updates";
+
+vi.mock("../identity/auth-provider", () => {
+  const guest = { kind: "guest" } as const;
+  const session = { read: () => guest, subscribe: () => () => {} };
+  return { useAuth: () => ({ editorSettingsAuth: session }) };
+});
 
 class ProjectEventSource extends EventTarget {
   static readonly CLOSED = 2;
@@ -249,6 +256,93 @@ it.each([
       expect(fetch.mock.calls.map(([url]) => url)).toEqual(
         Array(reads).fill(key[0]),
       );
+    } finally {
+      unmount();
+      client.clear();
+      forgetProjectRevision(id);
+    }
+  },
+);
+
+it.each([
+  { first: 4, followUp: 5, reads: 2, final: '"5"' },
+  { first: 5, followUp: 5, reads: 1, final: '"5"' },
+  { first: 4, followUp: 4, reads: 2, final: '"4"' },
+  { first: 4, followUp: 503, reads: 2, final: '"4"' },
+])(
+  "bounds LiDAR catch-up to $reads reads for $first then $followUp",
+  async ({ first, followUp, reads, final }) => {
+    vi.stubGlobal("EventSource", ProjectEventSource);
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const id = "lidar-project";
+    const key = projectKeys.lidar(id);
+    const other = projectKeys.lidar("other-project");
+    const nullLidar = { lidar_keyframe: null };
+    const body = Promise.withResolvers<typeof nullLidar>();
+    const response = (revision: number) =>
+      Response.json(nullLidar, { headers: { ETag: `"${revision}"` } });
+    const held = response(first);
+    const consumeBody = vi.spyOn(held, "json").mockReturnValue(body.promise);
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(held)
+      .mockImplementation(async () =>
+        followUp === 503
+          ? Response.json({ detail: "unavailable" }, { status: 503 })
+          : response(followUp),
+      );
+    vi.stubGlobal("fetch", fetch);
+    client.setQueryData(projectKeys.detail(id), {
+      headers: new Headers({ ETag: '"5"' }),
+    });
+    client.setQueryData(other, {
+      data: nullLidar,
+      headers: new Headers({ ETag: '"2"' }),
+    });
+    const wrapper = ({ children }: PropsWithChildren) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    );
+    const { result, unmount } = renderHook(
+      () => {
+        useProjectUpdates(id, true);
+        return useLidarTimelineResource(id);
+      },
+      { wrapper },
+    );
+    try {
+      await waitFor(() => expect(consumeBody).toHaveBeenCalledOnce());
+      expect(client.getQueryData(key)).toBeUndefined();
+      act(() => ProjectEventSource.latest.revision(5));
+      expect(fetch).toHaveBeenCalledOnce();
+      await act(async () => body.resolve(nullLidar));
+      await waitFor(() => {
+        expect(fetch).toHaveBeenCalledTimes(reads);
+        expect(result.current.fetchStatus).toBe("idle");
+        expect(result.current.data?.headers.get("ETag")).toBe(final);
+      });
+      await act(async () => {
+        ProjectEventSource.latest.revision(5);
+        ProjectEventSource.latest.revision(4);
+        ProjectEventSource.latest.revision(5);
+      });
+      expect(fetch.mock.calls.map(([url]) => url)).toEqual(
+        Array(reads).fill(key[0]),
+      );
+      expect(client.getQueryState(other)?.isInvalidated).toBe(false);
+      if (followUp === 503) {
+        fetch.mockResolvedValueOnce(response(5));
+        act(() => {
+          const stream = ProjectEventSource.latest;
+          stream.dispatchEvent(new Event("open"));
+          stream.revision(5);
+        });
+        await waitFor(() =>
+          expect(result.current.data?.headers.get("ETag")).toBe('"5"'),
+        );
+        expect(fetch).toHaveBeenCalledTimes(reads + 1);
+      }
     } finally {
       unmount();
       client.clear();

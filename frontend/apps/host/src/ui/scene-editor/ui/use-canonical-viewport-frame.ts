@@ -1,5 +1,4 @@
 import {
-  useGetLidarTimeline,
   useGetProject,
   useListAnchors,
 } from "@camera-path/api/client/generated/client";
@@ -7,6 +6,7 @@ import {
   useCompiledTrajectoryResource,
   useSceneModels,
 } from "@camera-path/api/resources";
+import { useLidarTimelineQuery } from "@camera-path/api/resources/use-lidar-timeline-query";
 import { useProjectId } from "@camera-path/store";
 import type {
   PendingScenePreview,
@@ -56,11 +56,9 @@ export function useCanonicalViewportFrame({
       notifyOnChangeProps: ["status", "data", "fetchStatus"],
     },
   });
-  const lidarRead = useGetLidarTimeline(projectId, {
-    query: {
-      enabled: needsLidar && !!successor,
-      notifyOnChangeProps: ["status", "data", "fetchStatus"],
-    },
+  const lidarRead = useLidarTimelineQuery(projectId, {
+    enabled: needsLidar && !!successor,
+    notifyOnChangeProps: ["status", "data", "fetchStatus"],
   });
   const evidence = readCanonicalViewportFrame(
     client,

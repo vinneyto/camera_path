@@ -4,15 +4,11 @@ import type { DepthOfFieldTimelineInput } from "@camera-path/types/timeline-view
 import type { KeyframeTrackDescriptor } from "@camera-path/types/timeline-track";
 
 interface CreateDepthOfFieldTrackOptions {
-  deletingKeyframeId?: string;
-  onDeleteKeyframe: (keyframeId: string) => void;
   project: DepthOfFieldTimelineInput["project"];
   trajectory: DepthOfFieldTimelineInput["trajectory"];
 }
 
 export function createDepthOfFieldTrack({
-  deletingKeyframeId,
-  onDeleteKeyframe,
   project,
   trajectory,
 }: CreateDepthOfFieldTrackOptions): KeyframeTrackDescriptor {
@@ -42,14 +38,11 @@ export function createDepthOfFieldTrack({
 
   return {
     color: "var(--chart-dof)",
-    deleteLabel: "Delete depth of field keyframe",
-    deletingKeyframeId,
     emptyState: null,
     height: 24,
     id: "depth-of-field",
     keyframes,
     lineY: 10,
-    onDeleteKeyframe,
     renderMarker: () => (
       <span className="absolute inset-[4px] rounded-full border-2 border-[var(--chart-dof)] bg-card shadow-sm" />
     ),

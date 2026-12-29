@@ -1,23 +1,33 @@
 "use client";
 import { useEditorActions } from "@camera-path/actions";
-import { useAuth } from "@camera-path/api/identity/auth-provider";
-import { useProjectTimelineCapability } from "@camera-path/api/project/use-project-timeline-capability";
-import { useDisplayedTrajectory } from "@camera-path/api/resources";
+import { useDisplayedTimeline } from "@camera-path/actions/use-displayed-timeline";
 import { useTrajectorySelection } from "@camera-path/store";
 
 import { trajectoryObjectId } from "@camera-path/types/trajectory-object-id";
+import { Button } from "@camera-path/ui-kit";
+import { Pause } from "lucide-react";
 import { useTrajectoryPlayback } from "../model/use-trajectory-playback";
 import { PlaybackControls as PlaybackControlsView } from "./playback-controls";
-import { ProjectTimelineEditor } from "./project-timeline-editor";
+import { SecondsTimelineTracks } from "./seconds-timeline-tracks";
 export function PlaybackControls() {
-  const { trajectory, readOnly } = useDisplayedTrajectory();
-  const { canEdit } = useAuth();
-  const canAuthor = useProjectTimelineCapability(
-    canEdit && !readOnly && !!trajectory,
-  );
+  const { trajectory, availability } = useDisplayedTimeline();
   const expanded = useTrajectorySelection();
   const select = useEditorActions().selectObject;
-  const playback = useTrajectoryPlayback(trajectory ?? null);
+  const playback = useTrajectoryPlayback(trajectory ?? null, availability);
+  if (availability === "pending" && playback.playing) {
+    return (
+      <Button
+        aria-label="Pause"
+        className="pointer-events-auto shadow-lg"
+        onClick={playback.pause}
+        size="icon"
+        variant="outline"
+      >
+        <Pause className="size-3.5" />
+      </Button>
+    );
+  }
+  if (availability !== "present") return null;
   return (
     <>
       <PlaybackControlsView
@@ -34,10 +44,9 @@ export function PlaybackControls() {
         onSeek={playback.seek}
         onToggle={playback.toggle}
       />
-      {canAuthor && trajectory && (
-        <ProjectTimelineEditor
-          trajectory={trajectory}
-          duration={playback.duration}
+      {trajectory?.timeline && (
+        <SecondsTimelineTracks
+          timeline={trajectory.timeline}
           onSeek={playback.seek}
         />
       )}

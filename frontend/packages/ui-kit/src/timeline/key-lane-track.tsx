@@ -37,13 +37,10 @@ export function KeyLaneTrack({ track }: KeyLaneTrackProps) {
           />
         </svg>
         <KeyframeTimeline
-          deleteLabel={track.deleteLabel}
-          deletingKeyframeId={track.deletingKeyframeId}
           keyframes={track.keyframes.map((keyframe) => ({
             ...keyframe,
             top: track.lineY,
           }))}
-          onDeleteKeyframe={track.onDeleteKeyframe}
           renderMarker={track.renderMarker}
         />
         {track.keyframes.length === 0 && track.emptyState && (
