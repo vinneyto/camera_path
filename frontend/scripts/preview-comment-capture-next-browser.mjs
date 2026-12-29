@@ -381,32 +381,59 @@ async function exercise() {
     proposal,
     proposalRevision,
   });
+  async function boundedPlacementRead(read, timeout) {
+    const signal = AbortSignal.any([
+      exerciseLifetime.signal,
+      AbortSignal.timeout(timeout),
+    ]);
+    signal.throwIfAborted();
+    const canceled = Promise.withResolvers();
+    const cancel = () => canceled.reject(signal.reason);
+    signal.addEventListener("abort", cancel, { once: true });
+    try {
+      return await Promise.race([
+        Promise.resolve().then(() => {
+          signal.throwIfAborted();
+          return read();
+        }),
+        canceled.promise,
+      ]);
+    } finally {
+      signal.removeEventListener("abort", cancel);
+    }
+  }
   async function waitForPlacement(expected, successor) {
     const args = { canvas: scene, expected, successor };
     try {
-      const handle = await page.waitForFunction(
-        ({ canvas, expected, successor }) =>
-          window.afterSettlement.inspectPlacement(canvas, expected, successor)
-            .ready,
-        args,
-      );
-      try {
-        return await handle.jsonValue();
-      } finally {
-        await handle.dispose();
-      }
-    } catch (cause) {
-      const last = await page
-        .evaluate(
+      return await boundedPlacementRead(async () => {
+        const handle = await page.waitForFunction(
           ({ canvas, expected, successor }) =>
-            window.afterSettlement.inspectPlacement(
-              canvas,
-              expected,
-              successor,
-            ),
+            window.afterSettlement.inspectPlacement(canvas, expected, successor)
+              .ready,
           args,
-        )
-        .catch(() => null);
+        );
+        try {
+          return await handle.jsonValue();
+        } finally {
+          await handle.dispose();
+        }
+      }, 16000);
+    } catch (cause) {
+      exerciseLifetime.signal.throwIfAborted();
+      const last = await boundedPlacementRead(
+        () =>
+          page.evaluate(
+            ({ canvas, expected, successor }) =>
+              window.afterSettlement.inspectPlacement(
+                canvas,
+                expected,
+                successor,
+              ),
+            args,
+          ),
+        1000,
+      ).catch(() => null);
+      exerciseLifetime.signal.throwIfAborted();
       throw new Error(
         `${successor ? "The held duplicate must not retire the admitted ordinary successor" : "No current ordinary After before placement"} at revision ${expected.revision}: ${JSON.stringify(last)}`,
         { cause },
@@ -416,6 +443,7 @@ async function exercise() {
   async function place(i, revision, held, successor) {
     const expected = placementScope(revision);
     await waitForPlacement(expected, successor);
+    exerciseLifetime.signal.throwIfAborted();
     await waitForPixels(true);
     const { points } = await scene.evaluate((canvas) =>
       window.samplePreviewCapture(canvas),
@@ -452,6 +480,7 @@ async function exercise() {
     );
     try {
       if (held) assert.equal(activeHoldId(held), held.proof.requestId);
+      exerciseLifetime.signal.throwIfAborted();
       await page.keyboard.down("Control");
       try {
         await page.mouse.move(p.x, p.y);
@@ -459,11 +488,14 @@ async function exercise() {
         receipt.readyAtClick = await waitForPlacement(expected, successor);
         receipt.holdAtClick = activeHoldId(held);
         if (held) assert.equal(receipt.holdAtClick, held.proof.requestId);
+        exerciseLifetime.signal.throwIfAborted();
         await page.mouse.click(p.x, p.y);
       } finally {
         await page.keyboard.up("Control");
       }
+      exerciseLifetime.signal.throwIfAborted();
       await draft.waitFor();
+      exerciseLifetime.signal.throwIfAborted();
       receipt.draftOpened = true;
       if (held) assert.equal(activeHoldId(held), held.proof.requestId);
       assert.deepEqual(
