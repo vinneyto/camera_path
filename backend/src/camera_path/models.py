@@ -306,8 +306,23 @@ class FadeInTrack(IntervalObjectEffectTrack):
     kind: Literal["fade_in"]
 
 
+class DropInTrack(IntervalObjectEffectTrack):
+    """World-space displacement that eases to the saved position."""
+
+    kind: Literal["drop_in"]
+    distance_metres: FiniteFloat = Field(ge=0, strict=True)
+    direction: tuple[FiniteFloat, FiniteFloat, FiniteFloat] = (0, 1, 0)
+
+    @model_validator(mode="after")
+    def validate_direction(self) -> Self:
+        if not any(self.direction):
+            raise ValueError("Drop-in direction must be non-zero")
+        return self
+
+
+DropInTracks = Annotated[list[DropInTrack], Field(max_length=512)]
 FadeInTracks = Annotated[list[FadeInTrack], Field(max_length=512)]
-OBJECT_EFFECT_FIELDS = ("fade_in_tracks",)
+OBJECT_EFFECT_FIELDS = ("fade_in_tracks", "drop_in_tracks")
 
 
 class ProjectTimeline(BaseModel):
@@ -323,6 +338,7 @@ class ProjectTimeline(BaseModel):
         description="Visibility tracks for exact saved targets. Absent when there are none.",
     )
 
+    drop_in_tracks: DropInTracks = Field(default_factory=list, exclude_if=lambda tracks: not tracks)
     fade_in_tracks: FadeInTracks = Field(default_factory=list, exclude_if=lambda tracks: not tracks)
 
     @model_validator(mode="after")
@@ -377,10 +393,10 @@ class StoredProjectTimeline(ProjectTimeline):
         stale = set(self.retired_effect_target_ids.get(field, []))
         for track in getattr(self, field):
             kind = target_kinds.get(track.target.id)
-            required = "mesh" if field == "fade_in_tracks" else "placement"
+            placement_kinds = {"mesh"} if field == "fade_in_tracks" else {"mesh", "placement"}
             if not (
                 (track.target.kind == "group" and kind == "group")
-                or (track.target.kind == "placement" and kind == required)
+                or (track.target.kind == "placement" and kind in placement_kinds)
             ):
                 stale.add(track.target.id)
         return stale
@@ -396,6 +412,10 @@ class StoredProjectTimeline(ProjectTimeline):
 @with_config(ConfigDict(extra="forbid", json_schema_extra={"minProperties": 1}))
 class ProjectTimelinePatch(TypedDict, total=False):
     duration_seconds: ProjectDuration
+    drop_in_tracks: Annotated[
+        DropInTracks,
+        Field(description="Replace all drop-in tracks; omit to keep them or send [] to clear."),
+    ]
     fade_in_tracks: Annotated[
         FadeInTracks,
         Field(description="Replace all fade-in tracks; omit to keep them or send [] to clear."),
@@ -419,6 +439,11 @@ class CompiledSecondsDepthOfFieldTrack(SecondsDepthOfFieldTrack):
 
 class CompiledProjectTimeline(ProjectTimeline):
     depth_of_field: CompiledSecondsDepthOfFieldTrack | Literal["legacy"] = "legacy"
+    stale_drop_in_tracks: DropInTracks = Field(
+        default_factory=list,
+        exclude_if=lambda tracks: not tracks,
+        json_schema_extra={"readOnly": True},
+    )
     stale_fade_in_tracks: FadeInTracks = Field(
         default_factory=list,
         exclude_if=lambda tracks: not tracks,
@@ -541,6 +566,7 @@ class ProjectTimelineCapability(BaseModel):
     version: Literal[1]
     visibility_tracks: Literal[True] = Field(description="Visibility authoring is supported.")
     fade_in_tracks: Literal[True]
+    drop_in_tracks: Literal[True]
 
 
 class ProjectCreate(BaseModel):

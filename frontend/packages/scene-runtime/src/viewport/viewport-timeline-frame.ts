@@ -6,7 +6,12 @@ import {
 import { createTimelineFrameRuntime } from "@camera-path/trajectory-math";
 import { evaluateTimelineVisibility } from "@camera-path/trajectory-math/lib/evaluate-timeline-visibility";
 import { sampleMeshGroupFadeIn } from "@camera-path/trajectory-math/lib/sample-mesh-group-fade-in";
-import type { FadeInTrack, SceneObject } from "@camera-path/types/api";
+import { sampleDirectionalDrop } from "@camera-path/trajectory-math/lib/sample-directional-drop";
+import type {
+  DropInTrack,
+  FadeInTrack,
+  SceneObject,
+} from "@camera-path/types/api";
 import type { TimelinePresentationSource } from "@camera-path/types/timeline-presentation";
 import type {
   Object3D,
@@ -24,10 +29,17 @@ import { withViewportTimelineVisibilityDependents } from "./with-viewport-timeli
 import { resolveViewportTimelineVisibility } from "./resolve-viewport-timeline-visibility";
 
 import { resolveViewportOpacity } from "./resolve-viewport-opacity";
+import { resolveViewportOffsets } from "./resolve-viewport-offsets";
+import { ViewportObjectOffsets } from "./viewport-object-offsets";
 import { ViewportMeshFade } from "./viewport-mesh-fade";
 
 const evaluators = {
   visible: evaluateTimelineVisibility,
+  worldOffset: (source: ViewportTimelineSource, seconds: number) =>
+    source.dropTracks?.flatMap((track) => {
+      const sample = sampleDirectionalDrop(track, seconds);
+      return sample ? [sample] : [];
+    }),
   opacityFactor: (source: ViewportTimelineSource, seconds: number) =>
     source.fadeTracks?.flatMap((track) => {
       const sample = sampleMeshGroupFadeIn(track, seconds);
@@ -38,6 +50,7 @@ const evaluators = {
 export type ViewportTimelineSource = TimelinePresentationSource &
   Readonly<{
     fadeTracks?: readonly FadeInTrack[];
+    dropTracks?: readonly DropInTrack[];
     objects: readonly Readonly<
       Pick<SceneObject, "id" | "parent_id" | "visible" | "group"> & {
         mesh?: boolean;
@@ -54,6 +67,7 @@ const NATIVE_PREPARE_TIMEOUT_MS = 4000;
 export class ViewportTimelineFrame {
   private runtime = createTimelineFrameRuntime(evaluators);
   private readonly meshFade = new ViewportMeshFade();
+  private readonly objectOffsets: ViewportObjectOffsets;
   private native?: NativeVisibilityGate;
   private engaged = false;
   private hitSource?: ViewportTimelineSource;
@@ -75,7 +89,9 @@ export class ViewportTimelineFrame {
   constructor(
     private readonly scene: Scene,
     private readonly backend: GaussianRenderingBackend,
-  ) {}
+  ) {
+    this.objectOffsets = new ViewportObjectOffsets(scene);
+  }
 
   readPresented = () => this.runtime.readPresented();
   needsAuthoredRestoration = () => this.engaged;
@@ -165,6 +181,10 @@ export class ViewportTimelineFrame {
     const retiring = !source && !capture;
     const applied = new Map<Object3D, boolean>();
     const original = new Map<Object3D, boolean>();
+    const offsets =
+      source && frame && resolveViewportOffsets(source.objects, frame);
+    const motion = this.objectOffsets.prepare(offsets);
+    let retainMotion = false;
     try {
       this.scene.traverse((object) => {
         const id = viewportTimelinePlacements.get(object);
@@ -223,6 +243,7 @@ export class ViewportTimelineFrame {
           // authored native membership can actually be drawn.
           this.native.drawWithoutGaussians(draw);
           if (!current()) return false;
+          retainMotion = true;
           this.runtime = createTimelineFrameRuntime(evaluators);
           this.retirePick();
           setViewportPickPresentation(this.scene, {
@@ -250,7 +271,10 @@ export class ViewportTimelineFrame {
       if (!current()) return false;
       // WebGPU's retained tile output must redraw on a visibility change, not
       // merely when the camera or graph happens to change.
-      if (!this.native && !sameVisibility(this.nativeValues, applied))
+      if (
+        motion.changed ||
+        (!this.native && !sameVisibility(this.nativeValues, applied))
+      )
         this.backend.invalidate();
       const drawWithDependents = () =>
         withViewportTimelineVisibilityDependents(this.scene, visibility, () =>
@@ -263,6 +287,7 @@ export class ViewportTimelineFrame {
       // Screenshot fulfillment uses the existing real canvas capture path but
       // cannot retire, replace or publish the viewport's pick presentation.
       if (capture) return true;
+      retainMotion = true;
       if (!frame) {
         this.reset();
         this.status(report);
@@ -278,6 +303,7 @@ export class ViewportTimelineFrame {
       const preserveGestures =
         source === this.hitSource &&
         sameGeometry &&
+        !motion.changed &&
         !this.pickRetired &&
         sameVisibility(this.pickValues, applied);
       if (!preserveGestures) this.pickEpoch = {};
@@ -314,12 +340,17 @@ export class ViewportTimelineFrame {
       this.status(report);
       return true;
     } finally {
+      if (!retainMotion && generation === this.generation) {
+        motion.rollback();
+        if (motion.changed) this.backend.invalidate();
+      }
       for (const [object, visible] of original) object.visible = visible;
     }
   }
 
   reset() {
     this.generation++;
+    this.objectOffsets.reset();
     this.meshFade.dispose();
     this.native?.dispose();
     this.native = undefined;

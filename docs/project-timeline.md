@@ -334,3 +334,33 @@ unavailable track, include it unchanged from the compiled response's
 `stale_fade_in_tracks`. Removing a track requires the destructive Agent-key
 grant or an editor session. Apply the rollout fence above to APIs with this
 effect field.
+
+## Drop-in tracks (#487)
+
+With `drop_in_tracks: true` on the capability response, send a
+`drop_in_tracks` list on the same revision-checked timeline PATCH. For example:
+
+```json
+{
+  "drop_in_tracks": [
+    {
+      "kind": "drop_in",
+      "target": {"kind": "group", "id": "group-id"},
+      "start_seconds": 2,
+      "duration_seconds": 1.5,
+      "distance_metres": 3,
+      "direction": [1, 0, 0]
+    }
+  ]
+}
+```
+
+The direction defaults to positive world Y. Any finite nonzero vector is
+normalized. At the start, the group's parts are displaced by the full
+distance in world metres. Smooth interpolation reaches zero at the end.
+Outside the interval the track supplies no offset. Group and child offsets
+add without changing relative rotations, scales, or saved transforms.
+
+The same replacement, stale-target, enabled and authorization rules as
+Fade-in apply to Drop-in. The compiled response includes
+`stale_drop_in_tracks` when applicable.

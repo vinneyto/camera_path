@@ -7,6 +7,7 @@
  */
 
 export const ProjectTimelineCapabilityValue = {
+  drop_in_tracks: true,
   fade_in_tracks: true,
   version: 1,
   /** Visibility authoring is supported. */

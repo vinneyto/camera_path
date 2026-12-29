@@ -6,9 +6,13 @@ import { useCompiledTrajectoryQuery } from "@camera-path/api/project";
 import { useSceneModels } from "@camera-path/api/resources";
 import { useProjectId, useSceneReviewActive } from "@camera-path/store";
 import { getProjectClock } from "@camera-path/trajectory-math";
-import type { FadeInTrack } from "@camera-path/types/api";
+import type { DropInTrack, FadeInTrack } from "@camera-path/types/api";
 import { Button } from "@camera-path/ui-kit";
 import { useState } from "react";
+
+type EffectKind = "fade_in" | "drop_in";
+type EffectTrack = FadeInTrack | DropInTrack;
+const axes = ["X", "Y", "Z"] as const;
 
 export function ObjectEffectEditor() {
   const { canEdit } = useAuth();
@@ -17,6 +21,7 @@ export function ObjectEffectEditor() {
   const { data: trajectory } = useCompiledTrajectoryQuery(projectId);
   const { data: scene } = useSceneModels();
   const save = usePatchProjectTimeline();
+  const [kind, setKind] = useState<EffectKind>("fade_in");
   const [targetId, setTargetId] = useState("");
   if (
     !canEdit ||
@@ -28,44 +33,56 @@ export function ObjectEffectEditor() {
     return null;
 
   const timeline = trajectory.timeline;
-  const tracks = [
-    ...(timeline?.fade_in_tracks ?? []),
-    ...(timeline?.stale_fade_in_tracks ?? []),
-  ];
-  const staleIds = new Set(
-    timeline?.stale_fade_in_tracks?.map(({ target }) => target.id),
-  );
+  const stale =
+    kind === "fade_in"
+      ? timeline?.stale_fade_in_tracks
+      : timeline?.stale_drop_in_tracks;
+  const active =
+    kind === "fade_in" ? timeline?.fade_in_tracks : timeline?.drop_in_tracks;
+  const tracks = [...(active ?? []), ...(stale ?? [])];
+  const staleIds = new Set(stale?.map(({ target }) => target.id));
   const targets = scene.data.filter(
     (object) =>
       !object.light &&
       !object.skybox &&
-      (object.group || object.primitive || object.format === "glb") &&
+      (kind === "drop_in" ||
+        object.group ||
+        object.primitive ||
+        object.format === "glb") &&
       !staleIds.has(object.id),
   );
-  if (!targets.length && !staleIds.size) return null;
+  if (
+    !scene.data.some((object) => !object.light && !object.skybox) &&
+    !timeline?.stale_fade_in_tracks?.length &&
+    !timeline?.stale_drop_in_tracks?.length
+  )
+    return null;
   const object = targets.find(({ id }) => id === targetId);
   const track = tracks.find(({ target }) => target.id === targetId);
   const duration = getProjectClock(trajectory).duration;
-  const saveTracks = (next: FadeInTrack[]) =>
+  const drop = track?.kind === "drop_in" ? track : undefined;
+  const saveTracks = (next: EffectTrack[]) =>
     save.mutate({
       revision: trajectory.revision,
-      patch: { fade_in_tracks: next },
+      patch:
+        kind === "fade_in"
+          ? { fade_in_tracks: next.filter((item) => item.kind === "fade_in") }
+          : { drop_in_tracks: next.filter((item) => item.kind === "drop_in") },
     });
 
   return (
     <details className="pointer-events-auto w-fit max-w-full rounded-md border bg-card px-2 py-1 text-xs shadow-sm">
-      <summary className="cursor-pointer px-1 py-1">Fade-in tracks</summary>
+      <summary className="cursor-pointer px-1 py-1">Object animation</summary>
       <form
-        key={`${trajectory.revision}:${targetId}`}
+        key={`${trajectory.revision}:${kind}:${targetId}`}
         className="flex flex-wrap items-end gap-2 p-1"
         onSubmit={(event) => {
           event.preventDefault();
           if (!object || save.isPending) return;
           const values = new FormData(event.currentTarget);
-          const next: FadeInTrack = {
-            kind: "fade_in",
+          const common = {
             target: {
-              kind: object.group ? "group" : "placement",
+              kind: object.group ? ("group" as const) : ("placement" as const),
               id: object.id,
             },
             start_seconds: Number(values.get("start")),
@@ -74,10 +91,36 @@ export function ObjectEffectEditor() {
           };
           saveTracks([
             ...tracks.filter(({ target }) => target.id !== targetId),
-            next,
+            kind === "fade_in"
+              ? { ...common, kind }
+              : {
+                  ...common,
+                  kind,
+                  distance_metres: Number(values.get("distance")),
+                  direction: [
+                    Number(values.get("X")),
+                    Number(values.get("Y")),
+                    Number(values.get("Z")),
+                  ],
+                },
           ]);
         }}
       >
+        <label className="grid gap-1">
+          Effect
+          <select
+            className="rounded border bg-background p-1"
+            value={kind}
+            disabled={save.isPending}
+            onChange={(event) => {
+              setKind(event.target.value === "drop_in" ? "drop_in" : "fade_in");
+              setTargetId("");
+            }}
+          >
+            <option value="fade_in">Fade-in</option>
+            <option value="drop_in">Drop-in</option>
+          </select>
+        </label>
         <label className="grid gap-1">
           Target
           <select
@@ -86,7 +129,11 @@ export function ObjectEffectEditor() {
             disabled={save.isPending}
             onChange={(event) => setTargetId(event.target.value)}
           >
-            <option value="">Select a mesh or group</option>
+            <option value="">
+              {kind === "fade_in"
+                ? "Select a mesh or group"
+                : "Select an object or group"}
+            </option>
             {targets.map(({ id, name }) => (
               <option key={id} value={id}>
                 {name}
@@ -130,6 +177,40 @@ export function ObjectEffectEditor() {
                 defaultValue={track?.duration_seconds ?? Math.min(1, duration)}
               />
             </label>
+            {kind === "drop_in" && (
+              <>
+                <label className="grid gap-1">
+                  Distance (m)
+                  <input
+                    className="w-20 rounded border bg-background p-1"
+                    name="distance"
+                    type="number"
+                    min={0}
+                    step="any"
+                    required
+                    defaultValue={drop?.distance_metres ?? 1}
+                  />
+                </label>
+                <fieldset className="flex gap-1">
+                  <legend>Direction</legend>
+                  {axes.map((axis, index) => (
+                    <label key={axis} className="grid gap-1">
+                      {axis}
+                      <input
+                        className="w-14 rounded border bg-background p-1"
+                        name={axis}
+                        type="number"
+                        step="any"
+                        required
+                        defaultValue={
+                          drop?.direction?.[index] ?? Number(axis === "Y")
+                        }
+                      />
+                    </label>
+                  ))}
+                </fieldset>
+              </>
+            )}
             <label className="flex items-center gap-1 pb-1">
               <input
                 name="enabled"

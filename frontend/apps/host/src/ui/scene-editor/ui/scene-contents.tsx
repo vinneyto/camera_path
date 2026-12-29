@@ -570,6 +570,9 @@ export function SceneContents({
     savedTrajectory.data?.data.timeline?.visibility_tracks?.some(
       (track) => track.enabled !== false && track.keys.length > 0,
     ) === true ||
+    savedTrajectory.data?.data.timeline?.drop_in_tracks?.some(
+      (track) => track.enabled !== false,
+    ) === true ||
     savedTrajectory.data?.data.timeline?.fade_in_tracks?.some(
       (track) => track.enabled !== false,
     ) === true;
