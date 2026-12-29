@@ -96,13 +96,14 @@ router = APIRouter(route_class=AuthenticatedRoute)
     tags=["Projects"],
     summary="Read project timeline authoring support",
     description=(
-        "Advertise the seconds timeline create and patch contract for mixed-version clients."
+        "Advertise the seconds timeline create and patch contract and visibility authoring "
+        "support for mixed-version clients."
     ),
     operation_id="getProjectTimelineCapability",
 )
 async def get_project_timeline_capability(response: Response) -> ProjectTimelineCapability:
     response.headers["Cache-Control"] = "no-store"
-    return ProjectTimelineCapability(version=1)
+    return ProjectTimelineCapability(version=1, visibility_tracks=True)
 
 
 def _metadata(project: Project) -> ProjectMetadata:
@@ -640,7 +641,9 @@ async def get_compiled_trajectory(
     description=(
         "Set the project duration or replace individual seconds tracks without changing saved "
         "route geometry. Omitted fields are unchanged. Null removes camera progress; legacy "
-        "selects the corresponding route-relative source. Returns the revised compiled snapshot."
+        "selects the corresponding route-relative source. A visibility list replaces all "
+        "visibility tracks for saved objects and groups, without changing their saved state; "
+        "an empty list removes all of them. Returns the revised compiled snapshot."
     ),
     operation_id="patchProjectTimeline",
     responses={

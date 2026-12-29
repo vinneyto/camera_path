@@ -4,7 +4,6 @@ import type { KeyframeTrackDescriptor } from "@camera-path/types/timeline-track"
 
 export function createLidarTrack(
   keyframe: LidarKeyframe,
-  onDelete: () => void,
 ): KeyframeTrackDescriptor {
   return {
     id: "lidar",
@@ -12,9 +11,7 @@ export function createLidarTrack(
     color: "var(--chart-lidar)",
     height: 24,
     lineY: 10,
-    deleteLabel: "Remove LiDAR",
     emptyState: null,
-    onDeleteKeyframe: onDelete,
     summary: `${keyframe.horizontal_resolution} × ${keyframe.vertical_resolution} rays · ${keyframe.vertical_fov_deg}° vertical`,
     keyframes: [
       {

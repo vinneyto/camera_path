@@ -40,6 +40,8 @@ export interface SceneRenderPipeline {
 export interface RenderPipelineContextValue extends SceneRenderPipeline {
   /** Returning false skips this submission, including after-render callbacks. */
   registerFrameGuard: (handler: () => boolean) => () => void;
+  /** Wrap the actual canvas composite; false skips its completion observers. */
+  registerFrameRenderer: (render: (draw: () => void) => boolean) => () => void;
   enableAreaMeasurements: () => () => void;
   enableGroupFocus: () => () => void;
   enableSelectionOutline: () => () => void;

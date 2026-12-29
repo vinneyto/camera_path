@@ -2,6 +2,7 @@ from math import isfinite
 
 from pydantic import ValidationError
 from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from camera_path.models import (
     DEFAULT_PROJECT_DURATION_SECONDS,
@@ -13,13 +14,13 @@ from camera_path.models import (
     MotionProfile,
     OrientationTimeline,
     Project,
-    ProjectTimeline,
     ProjectTimelinePatch,
     ScenePointDepthOfFieldFocus,
     SpiralSegment,
     SpiralSegmentCreate,
     SplineSegment,
     SplineSegmentCreate,
+    StoredProjectTimeline,
     new_id,
 )
 from camera_path.persistence.records import ProjectTimelineRecord
@@ -31,6 +32,7 @@ from camera_path.repositories.chat_message import ChatMessageRepository
 from camera_path.repositories.depth_of_field_timeline import DepthOfFieldTimelineRepository
 from camera_path.repositories.lidar_timeline import LidarTimelineRepository
 from camera_path.repositories.orientation_timeline import OrientationTimelineRepository
+from camera_path.repositories.scene_object import SceneObjectRepository
 from camera_path.repositories.scene_point import ScenePointRepository
 from camera_path.repositories.speed_timeline import SpeedTimelineRepository
 from camera_path.repositories.trajectory import TrajectoryRepository
@@ -59,7 +61,7 @@ class TrajectoryService(ServiceBase):
             project = await self.repository._load(session, project_id, include_chat=False)
             if project.timeline is None:
                 duration = self.compile_draft(project).duration_seconds
-                previous = ProjectTimeline(
+                previous = StoredProjectTimeline(
                     duration_seconds=duration
                     if duration > 0 and isfinite(duration)
                     else DEFAULT_PROJECT_DURATION_SECONDS
@@ -67,7 +69,7 @@ class TrajectoryService(ServiceBase):
             else:
                 previous = project.timeline
             try:
-                updated = ProjectTimeline.model_validate({**previous.model_dump(), **patch})
+                updated = StoredProjectTimeline.model_validate({**previous.model_dump(), **patch})
             except ValidationError as error:
                 raise GeometryError(error.errors()[0]["msg"]) from error
             for name in ("camera_progress", "orientation", "depth_of_field"):
@@ -98,6 +100,10 @@ class TrajectoryService(ServiceBase):
                         and previous_focus.get(key.id) != key.focus
                     ):
                         raise GeometryError("Depth of field must reference a saved scene point")
+            if "visibility_tracks" in patch:
+                await self._validate_visibility_tracks(
+                    session, project, previous, updated, destructive=destructive
+                )
             record = await session.get(ProjectTimelineRecord, project_id)
             payload = updated.model_dump(mode="json")
             if record is None:
@@ -106,6 +112,37 @@ class TrajectoryService(ServiceBase):
                 record.data = payload
             project.timeline = updated
             return self.compile_draft(project)
+
+    @staticmethod
+    async def _validate_visibility_tracks(
+        session: AsyncSession,
+        project: Project,
+        previous: StoredProjectTimeline,
+        updated: StoredProjectTimeline,
+        *,
+        destructive: bool,
+    ) -> None:
+        before = {track.target.id: track for track in previous.visibility_tracks}
+        after = {track.target.id: track for track in updated.visibility_tracks}
+        stale = previous.stale_visibility_targets(project.visibility_target_kinds)
+        target_kinds = await SceneObjectRepository.visibility_target_kinds(
+            session, project.id, after.keys() - stale
+        )
+        for id_, track in after.items():
+            if id_ in stale:
+                if track != before[id_]:
+                    raise GeometryError("Remove the stale visibility track before reauthoring it")
+            elif target_kinds.get(id_) != track.target.kind:
+                raise GeometryError(
+                    "Visibility must reference a saved placement or group of the selected kind"
+                )
+        for id_, track in before.items():
+            if id_ not in after or not {key.id for key in track.keys}.issubset(
+                key.id for key in after[id_].keys
+            ):
+                require_destructive_permission(destructive)
+        updated.retired_visibility_target_ids = sorted(stale & after.keys())
+        project.visibility_target_kinds = target_kinds
 
     async def save_agent_draft(self, draft: Project, expected: int, *, on_commit=None) -> Project:
         """Commit the resources changed by a multi-command agent turn atomically."""

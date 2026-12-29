@@ -1,16 +1,12 @@
 "use client";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useState } from "react";
 
 export function useElementHeight(active: boolean) {
-  const elementRef = useRef<HTMLDivElement>(null);
+  const [element, elementRef] = useState<HTMLDivElement | null>(null);
   const [height, setHeight] = useState(0);
 
   useLayoutEffect(() => {
-    const element = elementRef.current;
-    if (!active || !element) {
-      setHeight(0);
-      return;
-    }
+    if (!active || !element) return;
 
     const updateHeight = () =>
       setHeight(element.getBoundingClientRect().height);
@@ -18,7 +14,7 @@ export function useElementHeight(active: boolean) {
     updateHeight();
     observer.observe(element);
     return () => observer.disconnect();
-  }, [active]);
+  }, [active, element]);
 
-  return { elementRef, height };
+  return { elementRef, height: active && element ? height : 0 };
 }

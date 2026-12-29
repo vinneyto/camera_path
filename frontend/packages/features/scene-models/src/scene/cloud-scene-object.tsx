@@ -28,6 +28,7 @@ export interface CloudSceneObjectProps extends Omit<
   transformInteraction?: SceneObjectTransformInteraction;
   transformEditable?: boolean;
   effectiveVisible: boolean;
+  timelinePlacement?: boolean;
   hoverable?: boolean;
   selectable?: boolean;
   selectionId?: string;
@@ -50,6 +51,7 @@ export function CloudSceneObject({
   transformInteraction,
   transformEditable = false,
   effectiveVisible,
+  timelinePlacement,
   hoverable = true,
   selectable = true,
   selectionId,
@@ -111,6 +113,7 @@ export function CloudSceneObject({
       <SceneObjectInteractor
         {...commentPlacementOccluder}
         model={cloud}
+        timelinePlacement={timelinePlacement}
         selectionId={selectionId}
         worldMatrix={worldMatrix}
         presentationMatrix={presentationMatrix}
@@ -118,8 +121,8 @@ export function CloudSceneObject({
         parentRotation={parentRotation}
         interaction={transformInteraction}
         editable={transformEditable && effectiveVisible && !loading}
-        hoverable={hoverable && effectiveVisible}
-        selectable={selectable && effectiveVisible}
+        hoverable={hoverable && (effectiveVisible || timelinePlacement)}
+        selectable={selectable && (effectiveVisible || timelinePlacement)}
         visible={effectiveVisible}
       >
         {({ hovered, selected }) => (

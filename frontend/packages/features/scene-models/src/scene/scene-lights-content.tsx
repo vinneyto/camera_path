@@ -12,8 +12,12 @@ export function SceneLightsContent({
 }: {
   objects: readonly SceneObject[];
 }) {
-  const { surfaceBounds, renderedSurfaceBounds = surfaceBounds } =
-    useSceneServices();
+  const {
+    surfaceBounds,
+    renderedSurfaceBounds = surfaceBounds,
+    timelineVisibility,
+  } = useSceneServices();
+  // Own authored visibility is a hard gate, separate from inherited visibility.
   const lights = objects.filter((object) => object.visible && object.light);
   const hasShadowLight = lights.some(
     ({ light }) => light && light.type !== "ambient" && light.cast_shadow,
@@ -37,7 +41,7 @@ export function SceneLightsContent({
           }),
         )
       : null;
-  return lights.map(({ id, name, light }) => {
+  return lights.map(({ id, name, light, parent_id }) => {
     if (!light) return null;
     switch (light.type) {
       case "ambient":
@@ -51,13 +55,20 @@ export function SceneLightsContent({
         );
       case "point": {
         const transform = transforms?.get(id);
-        if (!transform?.visible) return null;
+        // The viewport resolves the displayed branch; draft groups can still
+        // inherit an unchanged ancestor's keys.
+        const timelineLightId =
+          timelineVisibility && parent_id !== null ? id : null;
+        if (!transform || (!transform.visible && timelineLightId === null))
+          return null;
         // Recreate only this renderer light on a shadow toggle; R3F disposes its old map.
         return (
           <ScenePointLight
             key={`${id}:${light.cast_shadow}`}
             name={name}
             light={light}
+            authoredVisible={transform.visible}
+            timelineLightId={timelineLightId}
             position={new Vector3()
               .setFromMatrixPosition(transform.matrix)
               .toArray()}

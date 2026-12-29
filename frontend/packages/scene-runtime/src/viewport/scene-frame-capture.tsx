@@ -2,6 +2,7 @@
 
 import {
   observeWebGpuDeviceLoss,
+  readViewportPickPresentation,
   useOptionalRenderPipeline,
 } from "@camera-path/render-pipeline";
 import type {
@@ -15,6 +16,10 @@ import { isUsableSceneView } from "./is-usable-scene-view";
 import { readSceneFrameMetadata } from "./read-scene-frame-metadata";
 import { useViewportServices } from "./viewport-provider";
 import { ViewportVignetteLayer } from "./viewport-vignette-layer";
+import type {
+  ViewportTimelineFrame,
+  ViewportTimelineSource,
+} from "./viewport-timeline-frame";
 import type { ScenePresentation } from "@camera-path/store/editor-store";
 import type {
   CommentFrameScope,
@@ -26,6 +31,7 @@ type ReadyPixels = Readonly<{
   request: ScenePixelRequest;
   presentation: ScenePresentation;
 }>;
+type EffectiveVisibility = ReadonlyMap<string, boolean>;
 
 export function SceneFrameCapture({
   after,
@@ -37,14 +43,18 @@ export function SceneFrameCapture({
   captureOnly = false,
   pixelsReadyFor,
   canCopyPixels,
+  canCopyAdmittedComparison,
   readCommentScope,
   readOrdinaryCommentScope,
   canRetainOrdinaryPhoto,
   observeOrdinaryPhotoSurface,
   canSubmitSuccessor,
   onReviewFrame,
+  onReducedFrame,
   readyHandoff,
   onHandoffFrame,
+  canonicalVisibilityMayAffectCapture = false,
+  timeline,
 }: {
   after?: ScenePresentation;
   backgroundOverride?: string;
@@ -58,19 +68,35 @@ export function SceneFrameCapture({
     ready: ReadyPixels,
     trajectory: NonNullable<ScenePresentation["trajectory"]> | null,
   ) => boolean;
+  canCopyAdmittedComparison?: (
+    presentation?: ScenePresentation,
+    visibility?: EffectiveVisibility,
+  ) => boolean;
   readCommentScope?: (selection?: object) => CommentFrameScope | undefined;
   readOrdinaryCommentScope?: ReadOrdinaryCommentScope;
   canRetainOrdinaryPhoto?: () => boolean;
   observeOrdinaryPhotoSurface?: (listener: () => void) => () => void;
   /** Present only while this committed successor still owns the handoff. */
-  canSubmitSuccessor?: () => boolean;
+  canSubmitSuccessor?: (visibility?: EffectiveVisibility) => boolean;
   onReviewFrame?: (
     after: ScenePresentation,
     trajectory: NonNullable<ScenePresentation["trajectory"]> | null,
     rendererCurrent: () => boolean,
+    visibility?: EffectiveVisibility,
+    source?: ViewportTimelineSource,
   ) => void;
+  onReducedFrame?: (after: ScenePresentation) => void;
   readyHandoff?: ScenePresentation;
   onHandoffFrame?: (successor: ScenePresentation, displayed: boolean) => void;
+  canonicalVisibilityMayAffectCapture?: boolean;
+  timeline?: {
+    owner: ViewportTimelineFrame;
+    source: ViewportTimelineSource | undefined;
+    canSubmit: () => boolean;
+    capturePickAuthority?: () => () => boolean;
+    readElapsedSeconds: () => number;
+    report: (message?: string) => void;
+  };
 } = {}) {
   const { frameCapture } = useViewportServices();
   const get = useThree((state) => state.get);
@@ -78,11 +104,16 @@ export function SceneFrameCapture({
   const pipeline = useOptionalRenderPipeline();
   const registerAfterRender = pipeline?.registerAfterRender;
   const registerFrameGuard = pipeline?.registerFrameGuard;
+  const registerFrameRenderer = pipeline?.registerFrameRenderer;
+  const timelineOwner = timeline?.owner;
   const webGpuRenderer = pipeline?.renderer;
   const readyRequest = pixelsReadyFor?.request;
   const readyPresentation = pixelsReadyFor?.presentation;
   const captureOrdinary = readOrdinaryCommentScope !== undefined;
+  const captureComparison = canCopyAdmittedComparison !== undefined;
   const rendererUsable = useRef<() => boolean>(undefined);
+  const submitTimelineFrame = useRef<(draw: () => void) => boolean>(undefined);
+  const finishWebGl = useRef<() => void>(undefined);
   const releaseOrdinaryPhoto = useRef<() => void>(undefined);
   const frame = useRef<{
     after?: ScenePresentation;
@@ -92,6 +123,9 @@ export function SceneFrameCapture({
     trajectory: typeof trajectory;
     readOnlyReview: boolean;
     captureOnly: boolean;
+    reduced?: boolean;
+    visibility?: EffectiveVisibility;
+    timelineSource?: ViewportTimelineSource;
     pixelsReadyFor?: ReadyPixels;
     readyHandoff?: ScenePresentation;
   }>(undefined);
@@ -100,7 +134,19 @@ export function SceneFrameCapture({
       stamp: ScenePresentation,
       drawnTrajectory: typeof trajectory,
       rendererCurrent: () => boolean,
-    ) => onReviewFrame?.(stamp, drawnTrajectory, rendererCurrent),
+      visibility?: EffectiveVisibility,
+      source?: ViewportTimelineSource,
+    ) =>
+      onReviewFrame?.(
+        stamp,
+        drawnTrajectory,
+        rendererCurrent,
+        visibility,
+        source,
+      ),
+  );
+  const reportReducedFrame = useEffectEvent((stamp: ScenePresentation) =>
+    onReducedFrame?.(stamp),
   );
   const canCopy = useEffectEvent(
     (ready: ReadyPixels, drawnTrajectory: typeof trajectory) =>
@@ -108,6 +154,10 @@ export function SceneFrameCapture({
   );
   const readComment = useEffectEvent((selection?: object) =>
     readCommentScope?.(selection),
+  );
+  const matchesLiveComparison = useEffectEvent(
+    (presentation?: ScenePresentation, visibility?: EffectiveVisibility) =>
+      canCopyAdmittedComparison?.(presentation, visibility) === true,
   );
   const readOrdinaryComment = useEffectEvent((selection?: object) =>
     readOrdinaryCommentScope?.(selection),
@@ -119,20 +169,84 @@ export function SceneFrameCapture({
     (stamp: ScenePresentation, displayed: boolean) =>
       onHandoffFrame?.(stamp, displayed),
   );
-  const checkPipelineSubmission = useEffectEvent(() => {
-    if (!canSubmitSuccessor) return true;
-    if (rendererUsable.current?.() && canSubmitSuccessor()) return true;
-    frame.current = undefined;
-    return false;
+  const successorMayDraw = useEffectEvent(
+    (visibility?: EffectiveVisibility) =>
+      !canSubmitSuccessor ||
+      (!!rendererUsable.current?.() && canSubmitSuccessor(visibility)),
+  );
+  const readTimeline = useEffectEvent(() => timeline);
+  const requiresTimelineCaptureGuard = useEffectEvent(
+    () =>
+      canonicalVisibilityMayAffectCapture ||
+      !!timeline?.source ||
+      timeline?.owner.needsAuthoredRestoration() === true,
+  );
+  const retireTimeline = useEffectEvent(() => timelineOwner?.reset());
+  const renderTimeline = useEffectEvent((draw: () => void) => {
+    if (!timeline) return false;
+    const state = get();
+    const presented = frame.current;
+    const request = frameCapture.readPixelRequest();
+    let visibility: EffectiveVisibility | undefined;
+    const admitted = timeline.owner.submit({
+      source: timeline.source,
+      elapsedSeconds: timeline.readElapsedSeconds(),
+      camera: state.camera,
+      capture: !!request,
+      canPick: timeline.capturePickAuthority?.(),
+      allowReduced: !canSubmitSuccessor,
+      requestFrame: state.invalidate,
+      canDraw: (sample) => {
+        visibility = sample;
+        return (
+          !!rendererUsable.current?.() &&
+          readTimeline()?.owner === timeline.owner &&
+          readTimeline()?.source === timeline.source &&
+          (!timeline.source || timeline.canSubmit()) &&
+          frameCapture.readPixelRequest() === request &&
+          state.gl.getRenderTarget() === null &&
+          successorMayDraw(sample)
+        );
+      },
+      draw,
+      report: timeline.report,
+    });
+    if (presented && frame.current === presented) {
+      if (admitted === false) frame.current = undefined;
+      else {
+        presented.reduced = admitted === "reduced";
+        presented.visibility = visibility;
+      }
+    }
+    return admitted !== false;
   });
-  // Take over Fiber's automatic WebGL draw only for a provisional successor.
-  // All other WebGL frames retain the ordinary Fiber loop.
-  const submitWebGl = !!canSubmitSuccessor && !pipeline;
+  useLayoutEffect(() => {
+    if (!timelineOwner) return;
+    const disconnect = timelineOwner.connect();
+    const submit = (draw: () => void) => renderTimeline(draw);
+    submitTimelineFrame.current = submit;
+    const unregister = registerFrameRenderer?.(submit);
+    return () => {
+      submitTimelineFrame.current = undefined;
+      unregister?.();
+      disconnect();
+    };
+  }, [registerFrameRenderer, timelineOwner]);
+  // Ordinary WebGL still uses Fiber's automatic draw. The timeline and
+  // provisional successor paths need ownership before the framebuffer clears.
+  const submitWebGl =
+    !!(
+      canSubmitSuccessor ||
+      timelineOwner ||
+      canonicalVisibilityMayAffectCapture
+    ) && !pipeline;
   useFrame(
     (state) => {
       if (
         submitWebGl &&
-        (!rendererUsable.current?.() || !canSubmitSuccessor?.())
+        (frameCapture.rejectUnsafeTimelineRequest() ||
+          !rendererUsable.current?.() ||
+          (!timelineOwner && canSubmitSuccessor && !canSubmitSuccessor()))
       ) {
         frame.current = undefined;
         return;
@@ -147,10 +261,17 @@ export function SceneFrameCapture({
         trajectory,
         readOnlyReview,
         captureOnly,
+        timelineSource: timeline?.source,
         pixelsReadyFor,
         readyHandoff,
       };
-      if (submitWebGl) state.gl.render(state.scene, state.camera);
+      if (submitWebGl) {
+        const draw = () => state.gl.render(state.scene, state.camera);
+        if (timelineOwner) {
+          if (!submitTimelineFrame.current?.(draw)) frame.current = undefined;
+          else finishWebGl.current?.();
+        } else draw();
+      }
     },
     submitWebGl ? 1 : 0,
   );
@@ -176,6 +297,7 @@ export function SceneFrameCapture({
         !gl.getContext().getContextAttributes()?.preserveDrawingBuffer);
     let retained: HTMLCanvasElement | undefined;
     let displayedView: CommentSceneView | undefined;
+    let admittedView: CommentSceneView | undefined;
     function releasePhoto() {
       if (frameCapture.ownsRenderer(disconnect)) frameCapture.recordDisplayed();
       displayedView = undefined;
@@ -194,6 +316,11 @@ export function SceneFrameCapture({
       );
     }
     const previousBackground = canvas.style.backgroundColor;
+    function releaseAdmitted() {
+      admittedView = undefined;
+      if (frameCapture.ownsRenderer(disconnect))
+        frameCapture.recordAdmittedCopy();
+    }
     let presentedBackground: string | undefined;
     const lossError = "The scene graphics context was lost.";
     const disconnect = frameCapture.connect(
@@ -207,18 +334,23 @@ export function SceneFrameCapture({
       captureOrdinary
         ? (selection) => readOrdinaryComment(selection)
         : undefined,
+      () => requiresTimelineCaptureGuard(),
     );
     releaseOrdinaryPhoto.current = releasePhoto;
     const stopWatchingSurface = observeOrdinaryPhotoSurface?.(() => {
       if (!canRetainPhoto()) releasePhoto();
     });
-    const stopWatchingSession =
-      frameCapture.observeRendererSession(releasePhoto);
-    const resize = captureOrdinary
-      ? new ResizeObserver(() => {
-          if (displayedView && !matchesSize(displayedView)) releasePhoto();
-        })
-      : undefined;
+    const stopWatchingSession = frameCapture.observeRendererSession(() => {
+      releasePhoto();
+      releaseAdmitted();
+    });
+    const resize =
+      captureOrdinary || captureComparison
+        ? new ResizeObserver(() => {
+            if (displayedView && !matchesSize(displayedView)) releasePhoto();
+            if (admittedView && !matchesSize(admittedView)) releaseAdmitted();
+          })
+        : undefined;
     resize?.observe(canvas);
     const rendererCurrent = () => {
       if (!frameCapture.ownsRenderer(disconnect) || get().gl !== gl)
@@ -227,12 +359,16 @@ export function SceneFrameCapture({
       return !frameCapture.error;
     };
     rendererUsable.current = rendererCurrent;
-    const loseContext = () => frameCapture.fail(lossError);
+    const loseContext = () => {
+      retireTimeline();
+      frameCapture.fail(lossError);
+    };
     const restoreContext = () => frameCapture.restore();
     const stopObserving = webGpuRenderer
-      ? observeWebGpuDeviceLoss(webGpuRenderer, () =>
-          frameCapture.fail("The WebGPU device was lost."),
-        )
+      ? observeWebGpuDeviceLoss(webGpuRenderer, () => {
+          retireTimeline();
+          frameCapture.fail("The WebGPU device was lost.");
+        })
       : undefined;
     if (!webGpuRenderer) {
       canvas.addEventListener("webglcontextlost", loseContext);
@@ -246,7 +382,7 @@ export function SceneFrameCapture({
       const current = get();
       if (current.gl !== gl) return;
       frameCapture.checkRenderer();
-      if (frameCapture.error) return;
+      if (frameCapture.error || !successorMayDraw(presented.visibility)) return;
       const { backgroundOverride, fallbackBackground, vignette } = presented;
       if (presentedBackground !== backgroundOverride) {
         presentedBackground = backgroundOverride;
@@ -262,7 +398,54 @@ export function SceneFrameCapture({
       }
       // The default preview uses the live camera. Pose/frame observers do
       // not need canonical pixels, while a historical review is isolated.
-      if (!presented.readOnlyReview) frameCapture.recordView(view);
+      if (!presented.readOnlyReview && !presented.reduced)
+        frameCapture.recordView(view);
+      if (presented.reduced) releaseAdmitted();
+      if (
+        !presented.reduced &&
+        !webGpuRenderer &&
+        presented.timelineSource &&
+        matchesLiveComparison(presented.after, presented.visibility)
+      ) {
+        releaseAdmitted();
+        const stamp = frameCapture.readFrame();
+        const pick = readViewportPickPresentation(current.scene);
+        if (
+          view &&
+          stamp &&
+          pick &&
+          pick.isCurrent() &&
+          gl.getContext().getContextAttributes()?.preserveDrawingBuffer &&
+          !presented.readOnlyReview &&
+          !presented.captureOnly
+        ) {
+          const shown = view;
+          admittedView = shown;
+          frameCapture.recordAdmittedCopy(
+            stamp,
+            () => {
+              if (
+                !rendererCurrent() ||
+                !matchesSize(shown) ||
+                readViewportPickPresentation(current.scene) !== pick ||
+                !pick.isCurrent()
+              )
+                throw new Error(
+                  "The admitted scene frame is no longer readable.",
+                );
+              return copySceneFrame(canvas, shown, {
+                backdrop:
+                  backgroundOverride ?? (mask ? fallbackBackground : undefined),
+                mask,
+              });
+            },
+            (side) =>
+              side === presented.after &&
+              readTimeline()?.source === presented.timelineSource &&
+              matchesLiveComparison(side, presented.visibility),
+          );
+        }
+      }
       if (captureOrdinary) {
         if (
           view &&
@@ -303,11 +486,19 @@ export function SceneFrameCapture({
           }
         } else releasePhoto();
       }
+      if (presented.reduced) {
+        // The fallback pixels are readable as an ordinary photo, but are not
+        // a completed viewport sample or proof of a comparison or handoff.
+        if (presented.after) reportReducedFrame(presented.after);
+        return;
+      }
       if (view && presented.after)
         reportReviewFrame(
           presented.after,
           presented.trajectory,
           rendererCurrent,
+          presented.visibility,
+          presented.timelineSource,
         );
       if (view && presented.readyHandoff)
         reportHandoffFrame(
@@ -333,18 +524,28 @@ export function SceneFrameCapture({
         });
       });
     }
+    // The owned WebGL submission captures synchronously and clears the slot;
+    // the automatic source-off draw still finishes through Fiber's callback.
+    finishWebGl.current = capture;
     const unregister = registerAfterRender
       ? registerAfterRender(capture)
       : addAfterEffect(capture);
-    const unregisterGuard = registerFrameGuard?.(() =>
-      checkPipelineSubmission(),
-    );
+    const unregisterGuard = registerFrameGuard?.(() => {
+      if (
+        !frameCapture.rejectUnsafeTimelineRequest() &&
+        (readTimeline() || successorMayDraw())
+      )
+        return true;
+      frame.current = undefined;
+      return false;
+    });
     return () => {
       frame.current = undefined;
       vignetteLayer.dispose();
       if (presentedBackground !== undefined)
         canvas.style.backgroundColor = previousBackground;
       rendererUsable.current = undefined;
+      finishWebGl.current = undefined;
       releaseOrdinaryPhoto.current = undefined;
       resize?.disconnect();
       stopWatchingSurface?.();
@@ -353,11 +554,12 @@ export function SceneFrameCapture({
       stopObserving?.();
       canvas.removeEventListener("webglcontextlost", loseContext);
       canvas.removeEventListener("webglcontextrestored", restoreContext);
-      unregister();
+      unregister?.();
       unregisterGuard?.();
       disconnect();
     };
   }, [
+    captureComparison,
     captureOrdinary,
     frameCapture,
     get,

@@ -1,13 +1,10 @@
 "use client";
-import { EditorOnly } from "../ports/editor-only";
-
 import { useState } from "react";
 
 import {
   evaluateSpeed,
   type CompiledTrajectory,
 } from "@camera-path/trajectory-math";
-import { ContextMenu, type ContextMenuPosition } from "@camera-path/ui-kit";
 
 import {
   GRAPH_HEIGHT,
@@ -21,26 +18,14 @@ import {
 } from "@camera-path/ui-kit/timeline/graph-layout";
 
 interface SpeedGraphProps {
-  deletingKeyframeId?: string;
-  onDeleteKeyframe?: (keyframeId: string) => void;
   pathPosition: number;
   trajectory: Pick<CompiledTrajectory, "motion_profile">;
 }
 
-interface SpeedMenuState extends ContextMenuPosition {
-  keyframeId: string;
-}
-
-export function SpeedGraph({
-  deletingKeyframeId,
-  onDeleteKeyframe,
-  pathPosition,
-  trajectory,
-}: SpeedGraphProps) {
+export function SpeedGraph({ pathPosition, trajectory }: SpeedGraphProps) {
   const [hoveredKeyframeId, setHoveredKeyframeId] = useState<string | null>(
     null,
   );
-  const [menu, setMenu] = useState<SpeedMenuState | null>(null);
   const samples = Array.from({ length: 101 }, (_, index) => ({
     position: index / 100,
     speed: evaluateSpeed(trajectory, index / 100),
@@ -134,15 +119,6 @@ export function SpeedGraph({
               className="group absolute z-10 size-5 -translate-x-1/2 -translate-y-1/2 rounded-full outline-none"
               key={keyframe.id}
               onBlur={() => setHoveredKeyframeId(null)}
-              onContextMenu={(event) => {
-                if (!onDeleteKeyframe) return;
-                event.preventDefault();
-                setMenu({
-                  keyframeId: keyframe.id,
-                  x: event.clientX,
-                  y: event.clientY,
-                });
-              }}
               onFocus={() => setHoveredKeyframeId(keyframe.id)}
               onMouseEnter={() => setHoveredKeyframeId(keyframe.id)}
               onMouseLeave={() => setHoveredKeyframeId(null)}
@@ -163,24 +139,6 @@ export function SpeedGraph({
           );
         })}
       </div>
-      <EditorOnly>
-        <ContextMenu
-          items={
-            menu && onDeleteKeyframe
-              ? [
-                  {
-                    destructive: true,
-                    disabled: deletingKeyframeId === menu.keyframeId,
-                    label: "Delete speed keyframe",
-                    onSelect: () => onDeleteKeyframe(menu.keyframeId),
-                  },
-                ]
-              : []
-          }
-          onClose={() => setMenu(null)}
-          position={onDeleteKeyframe ? menu : null}
-        />
-      </EditorOnly>
     </div>
   );
 }

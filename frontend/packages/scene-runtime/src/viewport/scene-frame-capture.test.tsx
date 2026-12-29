@@ -1,9 +1,13 @@
 // @vitest-environment happy-dom
 import { act, cleanup, render } from "@testing-library/react";
-import { PerspectiveCamera, WebGPUCoordinateSystem } from "three";
+import { Group, PerspectiveCamera, Scene, WebGPUCoordinateSystem } from "three";
 import { afterEach, expect, it, vi } from "vitest";
+import { readViewportPickPresentation } from "@camera-path/render-pipeline";
+import type { ScenePresentation } from "@camera-path/store/editor-store";
 import { SceneFrameCapture } from "./scene-frame-capture";
 import { ViewportFrameCapture } from "./viewport-frame-capture";
+import { ViewportTimelineFrame } from "./viewport-timeline-frame";
+import { viewportTimelinePlacements } from "./viewport-timeline-placements";
 
 const runtime = vi.hoisted(() => ({
   useFrame: vi.fn(),
@@ -12,20 +16,25 @@ const runtime = vi.hoisted(() => ({
   invalidate: vi.fn(),
   copy: vi.fn(),
   get: vi.fn(),
+  webgl: false,
   capture: undefined as ViewportFrameCapture | undefined,
 }));
 vi.mock("@react-three/fiber", () => ({
   useThree: (select: (state: object) => unknown) =>
     select({ ...runtime.get(), get: runtime.get }),
   useFrame: runtime.useFrame,
-  addAfterEffect: vi.fn(),
+  addAfterEffect: runtime.afterRender,
 }));
-vi.mock("@camera-path/render-pipeline", () => ({
+vi.mock("@camera-path/render-pipeline", async (load) => ({
+  ...(await load<typeof import("@camera-path/render-pipeline")>()),
   observeWebGpuDeviceLoss: runtime.observeDeviceLoss,
-  useOptionalRenderPipeline: () => ({
-    renderer: runtime.get().gl,
-    registerAfterRender: runtime.afterRender,
-  }),
+  useOptionalRenderPipeline: () =>
+    runtime.webgl
+      ? undefined
+      : {
+          renderer: runtime.get().gl,
+          registerAfterRender: runtime.afterRender,
+        },
 }));
 vi.mock("./viewport-provider", () => ({
   useViewportServices: () => ({ frameCapture: runtime.capture }),
@@ -35,8 +44,194 @@ afterEach(() => {
   cleanup();
   vi.resetAllMocks();
   vi.restoreAllMocks();
+  runtime.webgl = false;
   document.body.replaceChildren();
 });
+
+it.each(["guarded successor", "ordinary exit", "ordinary source-off"])(
+  "keeps Spark review and Apply authority distinct from pixels during %s",
+  async (kind) => {
+    const guarded = kind === "guarded successor";
+    const active = kind !== "ordinary source-off";
+    const capture = new ViewportFrameCapture();
+    runtime.capture = capture;
+    runtime.webgl = true;
+    runtime.afterRender.mockReturnValue(() => {});
+    const canvas = document.body.appendChild(document.createElement("canvas"));
+    canvas.getBoundingClientRect = () =>
+      new DOMRect(0, 0, canvas.width, canvas.height);
+    const scene = new Scene();
+    const camera = new PerspectiveCamera(50, 2, 0.1, 200);
+    const group = new Group();
+    viewportTimelinePlacements.set(group, "group");
+    scene.add(group);
+    const raster = document.createElement("canvas");
+    runtime.copy.mockReturnValue({ pixels: raster });
+    const ready = vi.fn(() => true);
+    const reduced = vi.fn((draw: () => void) => draw());
+    const owner = new ViewportTimelineFrame(scene, {
+      container: null,
+      beginViewportVisibility: () => ({
+        ready,
+        draw: (render) => render(),
+        drawWithoutGaussians: reduced,
+        dispose: vi.fn(),
+      }),
+      createCloud: () => {
+        throw new Error("no clouds in CPU fixture");
+      },
+      createHighlightVolume: () => {
+        throw new Error("no selection in CPU fixture");
+      },
+      invalidate: vi.fn(),
+      dispose: vi.fn(),
+    });
+    const nativeDraw = vi.fn();
+    const state = {
+      scene,
+      camera,
+      invalidate: runtime.invalidate,
+      gl: {
+        domElement: canvas,
+        getContext: () => ({
+          isContextLost: () => false,
+          getContextAttributes: () => ({ preserveDrawingBuffer: true }),
+        }),
+        getRenderTarget: () => null,
+        render: nativeDraw,
+      },
+    };
+    runtime.get.mockReturnValue(state);
+    const source = {
+      revision: 7,
+      objects: [{ id: "group", group: true, parent_id: null, visible: true }],
+      tracks: [
+        {
+          property: "visible",
+          enabled: true,
+          target: { kind: "group", id: "group" },
+          keys: [{ id: "hide", time_seconds: 1, value: false }],
+        },
+      ],
+    } as const;
+    const held: ScenePresentation = { objects: [] };
+    const successor: ScenePresentation = { objects: [] };
+    const review = vi.fn();
+    const acknowledge = vi.fn();
+    const reportReduced = vi.fn();
+    const selection = {};
+    let comparison = true;
+    let owns = true;
+    const settings = {
+      readOrdinaryCommentScope: () =>
+        comparison ? (false as const) : () => true,
+      readCommentScope: () => ({
+        presentation: held,
+        isCurrent: () => true,
+        subscribe: () => () => {},
+      }),
+      canRetainOrdinaryPhoto: () => true,
+      canCopyAdmittedComparison: () => true,
+      onReviewFrame: review,
+      onHandoffFrame: acknowledge,
+      onReducedFrame: reportReduced,
+    };
+    const timeline = {
+      owner,
+      source,
+      canSubmit: () => true,
+      readElapsedSeconds: () => 1,
+      report: vi.fn(),
+    };
+    const renderFrame = () =>
+      act(() => {
+        const [frame, priority] = runtime.useFrame.mock.lastCall!;
+        frame(state);
+        if (!priority) nativeDraw();
+        runtime.afterRender.mock.lastCall?.[0]();
+      });
+    const mount = render(
+      <SceneFrameCapture
+        {...settings}
+        after={held}
+        timeline={active ? timeline : undefined}
+      />,
+    );
+    renderFrame();
+    expect(review).toHaveBeenCalledOnce();
+    expect(review.mock.lastCall?.[3]).toEqual(
+      active ? new Map([["group", false]]) : undefined,
+    );
+    const initial = capture.readFrame()!;
+    if (active) {
+      expect(ready).toHaveBeenCalledOnce();
+      await expect(
+        capture.request(new AbortController().signal, selection),
+      ).resolves.toEqual({ pixels: raster });
+    }
+    review.mockClear();
+    nativeDraw.mockClear();
+    const now = vi.spyOn(performance, "now").mockReturnValue(0);
+    ready.mockReturnValue(false);
+    mount.rerender(
+      <SceneFrameCapture
+        {...settings}
+        timeline={active ? { ...timeline, source: undefined } : undefined}
+        after={guarded ? successor : held}
+        readyHandoff={successor}
+        canSubmitSuccessor={guarded ? () => owns : undefined}
+      />,
+    );
+    renderFrame();
+    now.mockReturnValue(4001);
+    if (active) {
+      expect(nativeDraw).not.toHaveBeenCalled();
+      renderFrame();
+      expect(acknowledge).not.toHaveBeenCalled();
+      expect(review).not.toHaveBeenCalled();
+      expect(capture.readFrame()?.sequence).toBe(initial.sequence);
+      if (guarded) {
+        expect(reduced).not.toHaveBeenCalled();
+        expect(nativeDraw).not.toHaveBeenCalled();
+        expect(reportReduced).not.toHaveBeenCalled();
+      } else {
+        expect(reduced).toHaveBeenCalledOnce();
+        expect(nativeDraw).toHaveBeenCalledOnce();
+        expect(reportReduced).toHaveBeenCalledExactlyOnceWith(held);
+        expect(readViewportPickPresentation(scene)?.isCurrent()).toBe(false);
+        await expect(
+          capture.request(new AbortController().signal, selection),
+        ).rejects.toThrow(/not admitted/);
+        comparison = false;
+        await expect(
+          capture.request(new AbortController().signal, selection),
+        ).resolves.toEqual({ pixels: raster });
+        expect(nativeDraw).toHaveBeenCalledOnce();
+      }
+      ready.mockReturnValue(true);
+      if (guarded) {
+        owns = false;
+        renderFrame();
+        expect(nativeDraw).not.toHaveBeenCalled();
+        expect(acknowledge).not.toHaveBeenCalled();
+        owns = true;
+        nativeDraw.mockImplementationOnce(() => {
+          owns = false;
+        });
+        renderFrame();
+        expect(nativeDraw).toHaveBeenCalledOnce();
+        expect(acknowledge).not.toHaveBeenCalled();
+        expect(capture.readFrame()?.sequence).toBe(initial.sequence);
+        owns = true;
+      }
+      renderFrame();
+    } else {
+      expect(nativeDraw).toHaveBeenCalledOnce();
+    }
+    expect(acknowledge).toHaveBeenCalledExactlyOnceWith(successor, guarded);
+    expect(capture.readFrame()?.sequence).toBe(initial.sequence + 1);
+  },
+);
 
 it("does not allocate or copy WebGPU pixels outside the ordinary comment surface and serves its first composer without another draw", async () => {
   const capture = new ViewportFrameCapture();

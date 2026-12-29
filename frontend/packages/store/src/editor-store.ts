@@ -64,6 +64,12 @@ export type SceneApplyHandoff = Readonly<{
   assetRecovery?: "refreshing" | "retry";
   assetRetry?: object;
 }>;
+/** Local loader continuity receipt; does not authorize review, picking or writes. */
+export type PublishedSceneApply = Readonly<{
+  successor: ScenePresentation;
+  retry?: object;
+  rendererCurrent: () => boolean;
+}>;
 export type CommentSceneProposalStatus = { revision: number } & (
   | { state: "included" }
   | { state: "canonical-conflict" | "preview-conflict"; reason: string }
@@ -77,6 +83,7 @@ export type PendingScenePreview = Readonly<{
   /** One admitted trajectory proposal, accessible from any of its active peers. */
   trajectoryOwner?: { key: string; pinIds: readonly string[] };
   pipelines?: ReadonlyMap<string, ProjectedPipelineDraft | null>;
+  publishedApply?: PublishedSceneApply;
   rendered: boolean;
 }>;
 export type SceneReview = Readonly<{

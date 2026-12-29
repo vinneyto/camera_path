@@ -56,7 +56,22 @@ export interface GaussianCloudInstance {
   getHit(intersection: Intersection<Object3D>, ray: Ray): SceneSurfaceHit;
 }
 
+export interface NativeVisibilityGate {
+  ready(
+    scene: Scene,
+    camera: Camera,
+    requireCurrent: boolean,
+    prepare: boolean,
+  ): boolean;
+  draw(draw: () => void): void;
+  /** After a failed exit, release auto-update and draw without stale native geometry. */
+  drawWithoutGaussians?(draw: () => void): void;
+  dispose(): void;
+}
+
 export interface GaussianRenderingBackend {
+  /** Extend viewport admission for backends that present asynchronously staged membership. */
+  beginViewportVisibility?(): NativeVisibilityGate;
   /** Fully render a static viewer frame, including asynchronous GPU sorting. */
   renderStillFrame?(scene: Scene, camera: Camera): Promise<void>;
   /** Caller owns an isolated six-face float32 scene-depth capture. */

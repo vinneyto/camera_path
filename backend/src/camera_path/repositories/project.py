@@ -13,7 +13,7 @@ from camera_path.models import (
     OrientationTimeline,
     Project,
     ProjectMetadata,
-    ProjectTimeline,
+    StoredProjectTimeline,
 )
 from camera_path.persistence.database import create_engine_and_session_factory
 from camera_path.persistence.records import (
@@ -222,7 +222,15 @@ class ProjectRepository:
         if record is None:
             raise ProjectNotFoundError(project_id)
 
-        timeline = await session.get(ProjectTimelineRecord, project_id)
+        overlay = await session.get(ProjectTimelineRecord, project_id)
+        timeline = StoredProjectTimeline.model_validate(overlay.data) if overlay else None
+        visibility_target_kinds = (
+            await SceneObjectRepository.visibility_target_kinds(
+                session, project_id, {track.target.id for track in timeline.visibility_tracks}
+            )
+            if timeline and timeline.visibility_tracks
+            else {}
+        )
         anchors = await AnchorRepository(session).list(project_id)
         scene_points = await ScenePointRepository(session).list(project_id)
         segments = await TrajectoryRepository(session).get(project_id)
@@ -234,7 +242,8 @@ class ProjectRepository:
         chat_history = await ChatMessageRepository(session).list(project_id) if include_chat else []
 
         return Project(
-            timeline=ProjectTimeline.model_validate(timeline.data) if timeline else None,
+            timeline=timeline,
+            visibility_target_kinds=visibility_target_kinds,
             id=record.id,
             name=record.name,
             cover_version=record.cover_version,

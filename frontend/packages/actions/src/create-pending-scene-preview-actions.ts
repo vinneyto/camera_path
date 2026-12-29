@@ -449,10 +449,23 @@ export function createPendingScenePreviewActions(
   }
 
   function clearSceneApplyHandoff() {
+    finishSceneApplyHandoff();
+  }
+
+  function finishSceneApplyHandoff(
+    publishedApply?: PendingScenePreview["publishedApply"],
+  ) {
     handoff?.assetRefresh?.abort();
     handoff = undefined;
-    if (store.getState().sceneApplyHandoff)
-      store.setState({ sceneApplyHandoff: null });
+    const { sceneApplyHandoff, pendingScenePreview } = store.getState();
+    if (sceneApplyHandoff)
+      store.setState({
+        sceneApplyHandoff: null,
+        ...(publishedApply &&
+          pendingScenePreview?.presentation === publishedApply.successor && {
+            pendingScenePreview: { ...pendingScenePreview, publishedApply },
+          }),
+      });
   }
 
   function withSuccessor(
@@ -1209,10 +1222,18 @@ export function createPendingScenePreviewActions(
         },
       };
     },
-    completeSceneApplyHandoff(successor: ScenePresentation) {
+    completeSceneApplyHandoff(
+      successor: ScenePresentation,
+      rendererCurrent?: () => boolean,
+    ) {
+      if (rendererCurrent?.() === false) return;
       const active = store.getState().sceneApplyHandoff;
       if (active?.successor === successor && candidate() === successor)
-        clearSceneApplyHandoff();
+        finishSceneApplyHandoff(
+          rendererCurrent
+            ? { successor, retry: active.assetRetry, rendererCurrent }
+            : undefined,
+        );
     },
     failSceneApplyAsset(successor: ScenePresentation, object: SceneObject) {
       const active = store.getState().sceneApplyHandoff;

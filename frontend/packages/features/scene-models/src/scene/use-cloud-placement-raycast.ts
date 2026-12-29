@@ -4,6 +4,7 @@ import type { CanvasCssPoint } from "@camera-path/scene-runtime/viewport/viewpor
 import { useThree } from "@react-three/fiber";
 import { useEffect, useEffectEvent, useRef } from "react";
 import { Raycaster, Vector2 } from "three";
+import { readViewportPickPresentation } from "@camera-path/render-pipeline";
 import type { useCloudPlacementInteraction } from "./use-cloud-placement-interaction";
 
 export function useCloudPlacementRaycast(
@@ -30,10 +31,11 @@ export function useCloudPlacementRaycast(
       ((event.clientX - rect.left) / rect.width) * 2 - 1,
       (-(event.clientY - rect.top) / rect.height) * 2 + 1,
     );
-    camera.updateWorldMatrix(true, false);
-    raycaster.setFromCamera(pointer, camera);
-    raycaster.near = camera.near;
-    raycaster.far = camera.far;
+    const pickCamera = readViewportPickPresentation(scene)?.camera ?? camera;
+    pickCamera.updateWorldMatrix(true, false);
+    raycaster.setFromCamera(pointer, pickCamera);
+    raycaster.near = pickCamera.near;
+    raycaster.far = pickCamera.far;
     return raycastPlacementSurfaces(scene, raycaster);
   }
   const raycast = useEffectEvent(hit);

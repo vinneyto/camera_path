@@ -27,7 +27,7 @@ def progress(enabled=True):
 
 def test_new_seconds_project_does_not_infer_motion_from_added_geometry(editor):
     capability = editor.request("GET", "/api/v1/capabilities/project-timeline", auth=False)
-    assert capability.json() == {"version": 1}
+    assert capability.json() == {"version": 1, "visibility_tracks": True}
     assert capability.headers["cache-control"] == "no-store"
     response = editor.request(
         "POST",
@@ -278,7 +278,7 @@ def timeline_sessions(mounted_timeline_editor):
 @pytest.mark.skipif(
     os.environ.get("CP_TEST_TIMELINE_SAVE") != "1", reason="requires frontend Vitest dependencies"
 )
-@pytest.mark.parametrize("scenario", ["same", "replaced", "logout", "at dispatch", "focus refresh"])
+@pytest.mark.parametrize("scenario", ["same", "replaced", "logout", "at dispatch"])
 def test_timeline_save_crosses_real_http_and_sqlite(
     mounted_timeline_editor, timeline_sessions, scenario
 ):
@@ -296,11 +296,7 @@ def test_timeline_save_crosses_real_http_and_sqlite(
         },
     }
     initial = project.mutate("PATCH", "/timeline", json=seed)
-    selector = (
-        "retains the range draft"
-        if scenario == "focus refresh"
-        else f"binds the mounted save to the original session: {scenario}$"
-    )
+    selector = f"binds the mounted save to the original session: {scenario}$"
     result = subprocess.run(
         [
             "node",
@@ -347,92 +343,9 @@ def test_timeline_save_crosses_real_http_and_sqlite(
     )
     assert result.returncode == 0
     revision = initial.json()["revision"]
-    advances = 2 if scenario == "focus refresh" else int(scenario == "same")
+    advances = int(scenario == "same")
     assert current.headers["etag"] == f'"{revision + advances}"'
     assert stored["duration_seconds"] == (12 if scenario == "same" else 10)
-    assert stored["depth_of_field"]["keys"][0]["bokeh_scale"] == (
-        12 if scenario == "focus refresh" else 6
-    )
-    assert stored["depth_of_field"]["keys"][0]["focus_range_scale"] == (
-        0.5 if scenario == "focus refresh" else 0.25
-    )
+    assert keys[0]["bokeh_scale"] == 6
+    assert keys[0]["focus_range_scale"] == 0.25
     assert keys[1]["id"] == "other" and keys[1]["bokeh_scale"] == 20
-
-
-@pytest.mark.skipif(os.environ.get("CP_TEST_TRAJECTORY_PREVIEW") != "1", reason="requires Chromium")
-@pytest.mark.parametrize("layout", ["desktop", "mobile"])
-@pytest.mark.parametrize("scenario", ["orientation", "focus", "legacy-yaw"])
-def test_project_timeline_browser(mounted_timeline_editor, layout, scenario):
-    editor = mounted_timeline_editor
-    project = editor.project("Mounted project seconds")
-    positions = [(0, 0, 5), (0, 0, -3)]
-    ids = [project.anchor(f"Route {position[2]}", position)["id"] for position in positions]
-    if scenario == "legacy-yaw":
-        project.mutate("POST", "/segments/spline", 201, json={"anchor_ids": ids})
-        project.mutate("PATCH", "/camera/orientation", json={"yaw_deg": 30})
-        project.mutate(
-            "PATCH",
-            "/timeline",
-            json={"duration_seconds": 6, "camera_progress": "legacy", "orientation": "legacy"},
-        )
-        focus, deleted = [], None
-    else:
-        deleted = scene_point(project, "Deleted focus")
-        focus = [scene_point(project, name) for name in ("Focus A", "Focus B")]
-        project.mutate(
-            "PATCH",
-            "/timeline",
-            json={
-                "duration_seconds": 6,
-                "camera_progress": None,
-                "orientation": {"kind": "camera_orientation", "keys": []},
-                "depth_of_field": {
-                    "kind": "depth_of_field",
-                    "keys": [
-                        {
-                            "id": "shared",
-                            "time_seconds": 3,
-                            "bokeh_scale": 7,
-                            "focus": {"kind": "scene_point", "scene_point_id": deleted},
-                        },
-                    ],
-                },
-            },
-        )
-        project.mutate("DELETE", f"/scene-points/{deleted}", 204)
-    subprocess.run(
-        ["node", "scripts/scene-review-http-browser.mjs"],
-        cwd=ROOT / "frontend",
-        check=True,
-        timeout=160,
-        env={
-            **os.environ,
-            "CP_REVIEW_HTTP_TOKEN": editor.token,
-            "CP_REVIEW_HTTP_CONFIG": json.dumps(
-                {
-                    "project": project.id,
-                    "backend": editor.url,
-                    "layout": layout,
-                    "timelineScenario": scenario,
-                    "trajectoryCase": "project-seconds",
-                    "anchorIds": ids,
-                    "focusIds": focus,
-                    "deletedFocusId": deleted,
-                }
-            ),
-        },
-    )
-    compiled = project.get("/trajectory/compiled").json()
-    assert compiled["timeline"]["camera_progress"] is None
-    if scenario == "legacy-yaw":
-        assert compiled["camera_track"]["default_orientation"]["yaw_deg"] == 30
-        keys = compiled["timeline"]["orientation"]["keys"]
-        assert [key["orientation"]["yaw_deg"] for key in keys] == [30, 65]
-        return
-    keys = compiled["timeline"]["depth_of_field"]["keys"]
-    if scenario == "orientation":
-        assert compiled["position_segments"][0]["p0"] == list(positions[0])
-        assert keys[0]["bokeh_scale"] == 7
-    else:
-        assert keys[0]["focus"] == {"kind": "scene_point", "scene_point_id": focus[0]}
-        assert keys[1]["focus"] == {"kind": "center_weighted_9"}

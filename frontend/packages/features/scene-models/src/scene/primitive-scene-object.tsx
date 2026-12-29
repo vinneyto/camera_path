@@ -17,6 +17,7 @@ export function PrimitiveSceneObject({
   transformInteraction,
   transformEditable = false,
   effectiveVisible,
+  timelinePlacement,
   hoverable = true,
   selectable = true,
   selectionId,
@@ -47,6 +48,7 @@ export function PrimitiveSceneObject({
     <SceneObjectInteractor
       {...commentPlacementOccluder}
       model={cloud}
+      timelinePlacement={timelinePlacement}
       selectionId={selectionId}
       worldMatrix={worldMatrix}
       presentationMatrix={presentationMatrix}
@@ -54,8 +56,8 @@ export function PrimitiveSceneObject({
       parentRotation={parentRotation}
       interaction={transformInteraction}
       editable={transformEditable && effectiveVisible}
-      hoverable={hoverable && effectiveVisible}
-      selectable={selectable && effectiveVisible}
+      hoverable={hoverable && (effectiveVisible || timelinePlacement)}
+      selectable={selectable && (effectiveVisible || timelinePlacement)}
       visible={effectiveVisible}
     >
       {({ hovered, selected }) => (

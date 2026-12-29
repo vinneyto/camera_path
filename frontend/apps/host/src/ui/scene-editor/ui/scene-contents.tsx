@@ -22,6 +22,14 @@ import {
 import { DEPTH_OF_FIELD_AUTOFOCUS_LAYER } from "@camera-path/render-pipeline";
 import { SceneServicesProvider } from "@camera-path/scene-runtime/viewport/scene-services-provider";
 import { SceneFrameCapture } from "@camera-path/scene-runtime/viewport/scene-frame-capture";
+import {
+  ViewportTimelineFrame,
+  type ViewportTimelineSource,
+} from "@camera-path/scene-runtime/viewport/viewport-timeline-frame";
+import { resolveViewportTimelineVisibility } from "@camera-path/scene-runtime/viewport/resolve-viewport-timeline-visibility";
+import { composeTimelinePresentation } from "@camera-path/trajectory-math";
+import { evaluateTimelineVisibility } from "@camera-path/trajectory-math/lib/evaluate-timeline-visibility";
+import { readViewportTimelineVisibility } from "./read-viewport-timeline-visibility";
 import { readScenePanorama } from "@camera-path/scene-runtime/viewport/read-scene-panorama";
 import { useViewportServices } from "@camera-path/scene-runtime/viewport/viewport-provider";
 import { useAuth } from "@camera-path/api/identity/auth-provider";
@@ -32,6 +40,7 @@ import type { CompiledTrajectory } from "@camera-path/types/trajectory";
 import type { ProjectedCompiledTrajectory } from "@camera-path/types/api";
 import { useThree } from "@react-three/fiber";
 import {
+  useCallback,
   useLayoutEffect,
   useMemo,
   useState,
@@ -65,13 +74,15 @@ export function SceneContents({
   depthSupported?: boolean;
 }) {
   const camera = useThree((s) => s.camera);
-  const { orbitCamera, frameCapture } = useViewportServices();
+  const scene = useThree((s) => s.scene);
+  const invalidate = useThree((s) => s.invalidate);
+  const { orbitCamera, frameCapture, setMessage } = useViewportServices();
+  const store = useEditorStoreApi();
   const projectId = useProjectId();
   const lighting = selectSceneLighting(dark);
   const modelSources = useProjectModelSources(projectId);
   const ownedReview = useSceneReview();
   const pending = usePendingScenePreview();
-  const store = useEditorStoreApi();
   const heldCommentAfter = useSyncExternalStore(
     store.subscribe,
     () => store.getState().heldCommentAfter,
@@ -110,6 +121,7 @@ export function SceneContents({
     evidenceCurrent,
     captureHasCamera,
     authoritativeTrajectory,
+    lastPairedTrajectory,
     authoritativeAnchors,
     authoritativeLidar,
   } = useCanonicalViewportFrame({
@@ -179,15 +191,75 @@ export function SceneContents({
   const successorPanorama = successor
     ? readScenePanorama(replacementObjects, successor, canonicalObjects)
     : undefined;
-  const successorReady =
-    !!successor &&
-    successorCurrent &&
-    areSceneAssetsReady(
-      successor,
-      assetBounds.get(successor) ?? EMPTY_BOUNDS,
-      !!successorPanorama &&
-        panoramas.get(successor)?.owner === successorPanorama.owner,
+  const {
+    source: successorVisibilitySource,
+    malformed: malformedSuccessorVisibility,
+  } = useMemo(() => {
+    let malformed = false;
+    const source =
+      successor && canonicalBase?.etag === canonicalEtag
+        ? readViewportTimelineVisibility({
+            projectId,
+            etag: canonicalEtag,
+            saved: canonicalBase?.objects,
+            displayed: replacementObjects,
+            presentation: successor,
+            trajectory: authoritativeTrajectory,
+            onMalformed: () => {
+              malformed = true;
+            },
+          })
+        : undefined;
+    return { source, malformed };
+  }, [
+    authoritativeTrajectory,
+    canonicalBase,
+    canonicalEtag,
+    projectId,
+    replacementObjects,
+    successor,
+  ]);
+  const tracksStagedVisibility = !!successorVisibilitySource;
+  // Only a staged timeline candidate needs React to follow seeks. The drawn
+  // side still reads the clock directly at native submission.
+  const subscribeStagedElapsed = useCallback(
+    (notify: () => void) =>
+      tracksStagedVisibility ? store.subscribe(notify) : () => {},
+    [store, tracksStagedVisibility],
+  );
+  const stagedElapsed = useSyncExternalStore(
+    subscribeStagedElapsed,
+    () => (tracksStagedVisibility ? store.getState().playback.elapsed : 0),
+    () => 0,
+  );
+  function sampleStagedVisibility(elapsedSeconds: number) {
+    if (!successorVisibilitySource) return;
+    return resolveViewportTimelineVisibility(
+      successorVisibilitySource.objects,
+      composeTimelinePresentation(
+        evaluateTimelineVisibility(successorVisibilitySource, elapsedSeconds) ??
+          [],
+      ),
     );
+  }
+  function successorAssetsReady(visibility?: ReadonlyMap<string, boolean>) {
+    return (
+      !!successor &&
+      areSceneAssetsReady(
+        successor,
+        assetBounds.get(successor) ?? EMPTY_BOUNDS,
+        !!successorPanorama &&
+          panoramas.get(successor)?.owner === successorPanorama.owner,
+        visibility,
+      )
+    );
+  }
+  const stagedVisibility = sampleStagedVisibility(stagedElapsed);
+  const successorReady =
+    successorCurrent && successorAssetsReady(stagedVisibility);
+  useLayoutEffect(() => {
+    if (successorReady) invalidate();
+  }, [invalidate, successor, successorReady]);
   const [takeover, setTakeover] = useState<{
     successor: ScenePresentation;
     panoramaOwner?: string;
@@ -219,6 +291,64 @@ export function SceneContents({
     capture?.objects ??
     sceneObjects.data?.data;
   const presented = after ?? capture;
+  const publishedApply = pending?.publishedApply;
+  const publishingCurrent =
+    !!publishedApply &&
+    canEdit &&
+    !handoff &&
+    !review &&
+    !capture &&
+    canonicalEtag === pending?.etag &&
+    (!after || after === publishedApply.successor);
+  const holding = !!handoff && !showingSuccessor;
+  const displayEtag = holding
+    ? handoff.base.etag
+    : (review?.snapshot?.base.etag ??
+      (normalPreview && after === normalPreview
+        ? pending?.etag
+        : canonicalEtag));
+  const visibilityBase = holding ? handoff.base : canonicalBase;
+  const visibilityTrajectory = holding
+    ? lastPairedTrajectory
+    : authoritativeTrajectory;
+  const [drawnVisibility, setDrawnVisibility] = useState<{
+    presentation: ScenePresentation;
+    source: ViewportTimelineSource;
+  }>();
+  // The pending geometry can reparent or remove a saved target, but cannot
+  // replace the visibility payload with the camera proposal's stored copy.
+  // Keep the pairing stable through ordinary pose/store updates.
+  const liveVisibilitySource = useMemo(() => {
+    if (showingSuccessor) return successorVisibilitySource;
+    return !heldDisplay && !review && visibilityBase?.etag === displayEtag
+      ? readViewportTimelineVisibility({
+          projectId,
+          etag: displayEtag,
+          saved: visibilityBase?.objects,
+          displayed: renderObjects,
+          presentation: presented,
+          trajectory: visibilityTrajectory,
+        })
+      : undefined;
+  }, [
+    review,
+    renderObjects,
+    visibilityBase,
+    visibilityTrajectory,
+    displayEtag,
+    projectId,
+    presented,
+    heldDisplay,
+    showingSuccessor,
+    successorVisibilitySource,
+  ]);
+  // A reply may advance one cached query before the others. Do not apply a
+  // new revision's visibility to the old, display-only After graph.
+  const visibilitySource = heldDisplay
+    ? drawnVisibility?.presentation === heldDisplay
+      ? drawnVisibility.source
+      : undefined
+    : liveVisibilitySource;
   const appearance = presented
     ? presented.appearance
     : review?.snapshot
@@ -312,13 +442,20 @@ export function SceneContents({
   const presentedBounds = presented
     ? (assetBounds.get(presented) ?? EMPTY_BOUNDS)
     : EMPTY_BOUNDS;
-  const assetsReady =
-    !!presented &&
-    areSceneAssetsReady(
-      presented,
-      presentedBounds,
-      !!panorama && panoramas.get(presented)?.owner === panorama.owner,
+  function presentedAssetsReady(visibility?: ReadonlyMap<string, boolean>) {
+    return (
+      !!presented &&
+      areSceneAssetsReady(
+        presented,
+        presentedBounds,
+        !!panorama && panoramas.get(presented)?.owner === panorama.owner,
+        visibility,
+      )
     );
+  }
+  // Queued pixels keep their existing capture policy. Authoritative timeline
+  // receipts below use the effective visibility of the completed submission.
+  const assetsReady = !!pixelRequest && presentedAssetsReady();
   const comparisonCaptureReady =
     !!commentPresentation &&
     after === commentPresentation &&
@@ -345,7 +482,7 @@ export function SceneContents({
           (!state.heldCommentAfterCameraOnly && state.heldCommentAfter)) ===
           stamp;
   }
-  function ownsSuccessor(stamp: ScenePresentation) {
+  function ownsSuccessorCandidate(stamp: ScenePresentation) {
     const state = store.getState();
     const current = state.sceneApplyHandoff;
     return (
@@ -353,8 +490,47 @@ export function SceneContents({
       current?.successor === stamp &&
       current.held === handoff?.held &&
       current.assetRetry === handoff?.assetRetry &&
-      state.pendingScenePreview?.presentation === stamp &&
-      evidenceCurrent()
+      state.pendingScenePreview?.presentation === stamp
+    );
+  }
+  function ownsSuccessor(stamp: ScenePresentation) {
+    return ownsSuccessorCandidate(stamp) && evidenceCurrent();
+  }
+  function readPublishedSuccessor() {
+    const state = store.getState();
+    const receipt = state.pendingScenePreview?.publishedApply;
+    return !state.sceneApplyHandoff &&
+      !!receipt &&
+      receipt.successor === successor &&
+      receipt.retry === handoff?.assetRetry
+      ? receipt
+      : undefined;
+  }
+  function observePublishedModelRetirement(retire: () => void) {
+    return frameCapture.observeRendererSession(() => {
+      // The former provisional graph can still be mounted after native ack.
+      if (readPublishedSuccessor()?.rendererCurrent() === false) retire();
+    });
+  }
+  function canRecoverSuccessorModel(id: string) {
+    if (
+      !successor ||
+      !successorCurrent ||
+      malformedSuccessorVisibility ||
+      !ownsSuccessor(successor)
+    )
+      return false;
+    if (!successorVisibilitySource)
+      return (
+        resolveViewportTimelineVisibility(
+          replacementObjects ?? successor.objects,
+        ).get(id) === true
+      );
+    const elapsed = store.getState().playback.elapsed;
+    return (
+      Number.isFinite(elapsed) &&
+      elapsed >= 0 &&
+      sampleStagedVisibility(elapsed)?.get(id) === true
     );
   }
   const [depthRequests, setDepthRequests] = useState<Record<string, boolean>>(
@@ -382,6 +558,18 @@ export function SceneContents({
     depthSupported && Object.values(depthRequests).some(Boolean),
     PICK_LAYERS,
   );
+  const timelineOwner = useMemo(
+    () => new ViewportTimelineFrame(scene, backend),
+    [scene, backend],
+  );
+  const [timelineEnabled, setTimelineEnabled] = useState(!!visibilitySource);
+  // Retain the submitter after disable/removal until it can restore authored
+  // pixels and ordinary picking together, even across a pending Spark sort.
+  if (visibilitySource && !timelineEnabled) setTimelineEnabled(true);
+  const canonicalVisibilityMayAffectCapture =
+    savedTrajectory.data?.data.timeline?.visibility_tracks?.some(
+      (track) => track.enabled !== false && track.keys.length > 0,
+    ) === true;
   const radius = Object.values(bounds).length
     ? Math.max(...Object.values(bounds).map((b) => b.radius))
     : null;
@@ -398,9 +586,28 @@ export function SceneContents({
           radius,
           surfaceBounds: bounds,
           renderObjects,
+          timelineVisibility: timelineEnabled ? timelineOwner : undefined,
           panorama,
           reviewAfter: after,
           capturePresentation: capture,
+          publishedApply: publishingCurrent
+            ? {
+                ...publishedApply,
+                observeRetirement: (retire) =>
+                  frameCapture.observeRendererSession(() => {
+                    if (!publishedApply.rendererCurrent()) retire();
+                  }),
+                canTransfer: () => {
+                  const live = store.getState();
+                  return (
+                    !!modelSources &&
+                    !modelSources.signal.aborted &&
+                    !live.sceneApplyHandoff &&
+                    live.pendingScenePreview?.publishedApply === publishedApply
+                  );
+                },
+              }
+            : undefined,
           applyHandoff: handoff
             ? {
                 heldBase: showingSuccessor ? undefined : handoff.base,
@@ -420,6 +627,13 @@ export function SceneContents({
                     : undefined,
                 successor,
                 successorObjects: successor && replacementObjects,
+                successorVisibility: stagedVisibility,
+                canReportSuccessorModels:
+                  successor && (() => ownsSuccessorCandidate(successor)),
+                canFinishPublishedModels: () =>
+                  readPublishedSuccessor()?.rendererCurrent() === true,
+                observePublishedModelRetirement,
+                canRecoverSuccessorModel,
                 successorPanorama,
                 assetRetry: handoff.assetRetry,
               }
@@ -503,6 +717,52 @@ export function SceneContents({
       >
         <TrajectoryPoseProvider trajectory={frameTrajectory ?? null}>
           <SceneFrameCapture
+            canonicalVisibilityMayAffectCapture={
+              canonicalVisibilityMayAffectCapture
+            }
+            timeline={
+              timelineEnabled
+                ? {
+                    owner: timelineOwner,
+                    source: visibilitySource,
+                    canSubmit: () => {
+                      const live = store.getState();
+                      if (holding)
+                        return live.sceneApplyHandoff?.held === presented;
+                      if (heldDisplay)
+                        return (
+                          live.heldCommentAfter === heldDisplay &&
+                          !live.heldCommentAfterCameraOnly &&
+                          !live.pendingScenePreview &&
+                          !live.sceneApplyHandoff &&
+                          !live.sceneReview &&
+                          !frameCapture.readPixelRequest()
+                        );
+                      return (
+                        evidenceCurrent() &&
+                        (!presented || ownsPresentation(presented))
+                      );
+                    },
+                    capturePickAuthority: () => {
+                      const { commentSurfaceEpoch } = store.getState();
+                      return () => {
+                        const live = store.getState();
+                        return (
+                          !heldBridge &&
+                          !live.heldCommentAfter &&
+                          live.commentSurfaceEpoch === commentSurfaceEpoch
+                        );
+                      };
+                    },
+                    readElapsedSeconds: () => store.getState().playback.elapsed,
+                    report: (text) =>
+                      setMessage(
+                        "timeline.visibility",
+                        text ? { text, error: true } : null,
+                      ),
+                  }
+                : undefined
+            }
             after={after}
             backgroundOverride={colorOverride ?? undefined}
             fallbackBackground={`rgb(${background
@@ -513,7 +773,7 @@ export function SceneContents({
             trajectory={frameTrajectory ?? null}
             // Stamp the sampled graph as read-only, even if the bridge ends
             // between frame admission and the completed native draw.
-            readOnlyReview={!!review || !!heldDisplay}
+            readOnlyReview={!!review || !!heldBridge}
             captureOnly={!!capture}
             readCommentScope={(selection) =>
               canEdit
@@ -527,6 +787,19 @@ export function SceneContents({
               canEdit && hasOrdinaryCommentSurface(store.getState(), mobile)
             }
             observeOrdinaryPhotoSurface={store.subscribe}
+            canCopyAdmittedComparison={(side, visibility) =>
+              !!side &&
+              canEdit &&
+              !review &&
+              !handoff &&
+              !heldBridge &&
+              !store.getState().heldCommentAfter &&
+              after === side &&
+              presentedAssetsReady(visibility) &&
+              !!canonicalBase &&
+              ownsPresentation(side) &&
+              evidenceCurrent()
+            }
             pixelsReadyFor={
               pixelRequest &&
               presented &&
@@ -549,36 +822,83 @@ export function SceneContents({
             }
             canSubmitSuccessor={
               showingSuccessor && successor
-                ? () => ownsSuccessor(successor)
+                ? (visibility) =>
+                    ownsSuccessor(successor) && successorAssetsReady(visibility)
                 : undefined
             }
-            readyHandoff={successorReady ? successor : undefined}
+            readyHandoff={successorCurrent ? successor : undefined}
             onHandoffFrame={(stamp, displayed) => {
-              if (!successorReady || !ownsSuccessor(stamp)) return;
+              if (!ownsSuccessor(stamp)) return;
               // Readiness on a held frame permits the swap. Only a completed
               // frame of the exact successor can restore write eligibility.
-              if (displayed && showingSuccessor)
-                completeSceneApplyHandoff(stamp);
-              else if (!showingSuccessor)
+              if (displayed && showingSuccessor) {
+                const rendererCurrent = frameCapture.capturePresentedRenderer();
+                if (rendererCurrent)
+                  completeSceneApplyHandoff(stamp, rendererCurrent);
+              } else if (
+                !showingSuccessor &&
+                successorAssetsReady(
+                  sampleStagedVisibility(store.getState().playback.elapsed),
+                )
+              )
                 setTakeover({
                   successor: stamp,
                   panoramaOwner: successorPanorama?.owner,
                 });
             }}
-            onReviewFrame={(stamp, trajectory, rendererCurrent) => {
+            onReducedFrame={(stamp) => {
+              if (
+                !handoff &&
+                !heldBridge &&
+                !store.getState().heldCommentAfter &&
+                stamp === after &&
+                ownsPresentation(stamp)
+              )
+                invalidateSceneReviewFrame(stamp);
+            }}
+            onReviewFrame={(
+              stamp,
+              trajectory,
+              rendererCurrent,
+              visibility,
+              drawnSource,
+            ) => {
               if (
                 !pixelRequest &&
                 !frameCapture.readPixelRequest() &&
                 !handoff &&
-                !heldDisplay &&
-                stamp === after
-              )
+                !heldBridge &&
+                !store.getState().heldCommentAfter &&
+                stamp === after &&
+                ownsPresentation(stamp)
+              ) {
+                const ready = presentedAssetsReady(visibility);
+                if (
+                  exactNormalAfter &&
+                  ready &&
+                  drawnSource === visibilitySource &&
+                  evidenceCurrent()
+                ) {
+                  if (drawnSource) {
+                    if (
+                      drawnVisibility?.presentation !== stamp ||
+                      drawnVisibility.source !== drawnSource
+                    )
+                      setDrawnVisibility({
+                        presentation: stamp,
+                        source: drawnSource,
+                      });
+                  } else if (drawnVisibility) setDrawnVisibility(undefined);
+                }
+                if (visibility && !ready && pending?.rendered)
+                  invalidateSceneReviewFrame(stamp);
                 recordSceneReviewFrame(
                   stamp,
-                  assetsReady,
+                  ready,
                   trajectory,
                   rendererCurrent,
                 );
+              }
             }}
           />
           <SceneHoverEffect />

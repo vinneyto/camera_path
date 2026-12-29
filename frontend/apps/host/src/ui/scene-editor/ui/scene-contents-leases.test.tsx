@@ -24,6 +24,7 @@ import {
 import { useSubmitCommentThreadMessage } from "@camera-path/actions/mutations/comment-pins/use-submit-comment-thread-message";
 import { editorSessionQueryKey } from "@camera-path/api/identity/editor-session-query-key";
 import { useSceneServices } from "@camera-path/scene-runtime/viewport/scene-services-provider";
+import type { SceneFrameCapture } from "@camera-path/scene-runtime/viewport/scene-frame-capture";
 import type { SceneSurfaceBounds } from "@camera-path/scene-runtime/surface";
 import { ViewportProvider } from "@camera-path/scene-runtime/viewport/viewport-provider";
 import { SlotProvider } from "@camera-path/slots";
@@ -42,7 +43,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { SceneContents } from "./scene-contents";
 import { readOrdinaryCommentScope } from "./read-ordinary-comment-scope";
 import { FrameTrajectoryContext } from "@camera-path/api/resources/use-displayed-trajectory";
-import { useContext, useMemo } from "react";
+import { useContext, useMemo, type ComponentProps } from "react";
 import { Matrix4 } from "three";
 import { useSceneModelSources } from "@camera-path/scene-runtime/surface/ui/scene-surface-provider";
 import { sceneModelSourceKey } from "@camera-path/types/scene-model-source-key";
@@ -50,13 +51,15 @@ import { sceneModelSourceKey } from "@camera-path/types/scene-model-source-key";
 // Only the graphics boundary is stubbed. SceneContents, canonical resource
 // observers, discovery, authority, presentation and render-list actions are real.
 vi.mock("@react-three/fiber", async (load) => {
-  const { PerspectiveCamera } = await import("three");
+  const { PerspectiveCamera, Scene } = await import("three");
   const state = {
     gl: {
       domElement: document.createElement("canvas"),
       getContext: () => ({ isContextLost: () => false }),
     },
     camera: new PerspectiveCamera(),
+    scene: new Scene(),
+    invalidate: vi.fn(),
   };
   return {
     ...(await load<typeof import("@react-three/fiber")>()),
@@ -71,8 +74,13 @@ vi.mock("@camera-path/scene-runtime/surface", async (load) => {
     useGaussianRenderingBackend: () => backend,
   };
 });
+const { captureInputs } = vi.hoisted(() => ({
+  captureInputs: vi.fn<(_: ComponentProps<typeof SceneFrameCapture>) => null>(
+    () => null,
+  ),
+}));
 vi.mock("@camera-path/scene-runtime/viewport/scene-frame-capture", () => ({
-  SceneFrameCapture: () => null,
+  SceneFrameCapture: captureInputs,
 }));
 vi.mock("./scene-hover-effect", () => ({ SceneHoverEffect: () => null }));
 vi.mock("./scene-select-effect", () => ({ SceneSelectEffect: () => null }));
@@ -219,6 +227,7 @@ function ReplyProbe() {
 
 afterEach(() => {
   cleanup();
+  captureInputs.mockClear();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   forgetProjectRevision(id);
@@ -234,6 +243,7 @@ it.each([
   ["custom", "held-route", { background: { dark: "#39302b" } }],
   ["custom", "held-restamp", { background: { dark: "#39302b" } }],
   ["mesh bounds", "held-restamp", undefined],
+  ["mesh bounds", "held-visibility", undefined],
   ["custom", "held-camera-missing", { background: { dark: "#39302b" } }],
   ["custom", "held-camera-foreign", { background: { dark: "#39302b" } }],
   ["custom", "held-camera-old", { background: { dark: "#39302b" } }],
@@ -265,6 +275,8 @@ it.each([
       defaultOptions: { queries: { retry: false, staleTime: Infinity } },
     });
     const withBounds = mode === "mesh bounds";
+    const withVisibility = ending === "held-visibility";
+    const restamped = ending === "held-restamp" || withVisibility;
     const features = [
       {
         project: {
@@ -368,7 +380,20 @@ it.each([
         project_id: projectId,
         revision,
         duration_seconds: clock ? 4 : 0,
-        timeline: clock ? { duration_seconds: clock } : undefined,
+        timeline: clock
+          ? {
+              duration_seconds: clock,
+              ...(withVisibility && {
+                visibility_tracks: [
+                  {
+                    property: "visible",
+                    target: { kind: "placement", id: shape.id },
+                    keys: [{ id: "hide", time_seconds: 0, value: false }],
+                  },
+                ],
+              }),
+            }
+          : undefined,
         total_length: clock ? 3 : 0,
         warnings: [],
         arc_length_table: [],
@@ -467,9 +492,27 @@ it.each([
         const preHoldEpoch = store.getState().commentSurfaceEpoch;
         const selected = { kind: "comment", id: "pin" } as const;
         if (superseded) act(() => actions.selectMobilePoint(selected));
-        act(() =>
-          actions.recordSceneReviewFrame(preview, true, route, () => true),
-        );
+        const capture = captureInputs.mock.lastCall?.[0];
+        const drawnSource = capture?.timeline?.source;
+        const initialPick = capture?.timeline?.capturePickAuthority?.();
+        if (withVisibility) {
+          expect(drawnSource?.revision).toBe(7);
+          expect(capture?.timeline?.canSubmit()).toBe(true);
+          expect(initialPick?.()).toBe(true);
+          act(() =>
+            capture?.onReviewFrame?.(
+              preview,
+              route,
+              () => true,
+              new Map([[shape.id, false]]),
+              drawnSource,
+            ),
+          );
+        } else {
+          act(() =>
+            actions.recordSceneReviewFrame(preview, true, route, () => true),
+          );
+        }
         const initialHit = actions.readCommentPreviewHit(preview, shape.id);
         if (superseded) {
           expect(initialHit).toBeDefined();
@@ -511,7 +554,18 @@ it.each([
           expect(actions.captureCommentSurface()()).toBe(false);
           expect(actions.getPendingReviewedPair(preview, selected)).toBeNull();
         }
-        if (ending === "held-restamp") {
+        if (withVisibility) {
+          const held = captureInputs.mock.lastCall?.[0];
+          expect(held?.readOnlyReview).toBe(true);
+          expect(held?.timeline?.source).toBe(drawnSource);
+          expect(held?.timeline?.canSubmit()).toBe(true);
+          expect(initialPick?.()).toBe(false);
+          expect(held?.timeline?.capturePickAuthority?.()()).toBe(false);
+          expect(held?.canCopyAdmittedComparison?.(preview)).toBe(false);
+          act(() => held?.onReducedFrame?.(preview));
+          expect(store.getState().heldCommentAfter).toBe(preview);
+        }
+        if (restamped) {
           act(() => putScene({ ...fresh, download_url: "/lease-fresher" }, 8));
           await waitFor(() =>
             expect(output.textContent).toBe("/lease-fresher"),
@@ -568,9 +622,7 @@ it.each([
           expect(output.dataset.route).toBe("2");
           act(() => putProject(id, appearance, 8));
           expect(store.getState().heldCommentAfter).toBe(preview);
-          expect(store.getState().heldCommentAfterCameraOnly).toBe(
-            ending !== "held-restamp",
-          );
+          expect(store.getState().heldCommentAfterCameraOnly).toBe(!restamped);
           await waitFor(() =>
             expect(output.dataset.clock).toBe(
               ending === "held-clock" ? "22" : "14",
@@ -760,7 +812,7 @@ it.each([
           expect(output.dataset.clock).toBe(
             nextClock ? String(nextClock) : undefined,
           );
-        } else if (ending === "held-restamp" || lateCamera) {
+        } else if (restamped || lateCamera) {
           await act(async () =>
             post.resolve(
               Response.json(
@@ -800,6 +852,14 @@ it.each([
             expect(store.getState().pendingScenePreview?.etag).toBe('"8"'),
           );
           expect(output.dataset.preview).toBe("#ff0000");
+          if (withVisibility) {
+            const settled = captureInputs.mock.lastCall?.[0];
+            expect(settled?.readOnlyReview).toBe(false);
+            expect(settled?.timeline?.source?.revision).toBe(8);
+            expect(settled?.timeline?.canSubmit()).toBe(true);
+            expect(settled?.timeline?.capturePickAuthority?.()()).toBe(true);
+            expect(initialPick?.()).toBe(false);
+          }
         } else {
           await act(async () =>
             post.resolve(
@@ -850,7 +910,7 @@ it.each([
         }
       });
       if (ending === "project") mounted.rerender(tree(otherId));
-      if (ending !== "held-restamp" && !lateCamera && !matrix)
+      if (!restamped && !lateCamera && !matrix)
         await waitFor(() => expect(output.dataset.preview).toBeUndefined());
       if (
         ending === "session" ||

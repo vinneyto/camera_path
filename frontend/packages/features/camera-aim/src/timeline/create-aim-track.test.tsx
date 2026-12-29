@@ -42,7 +42,6 @@ function createTrajectory(
 describe("createAimTrack", () => {
   it("shows the required follow-path keyframe at the start", () => {
     const track = createAimTrack({
-      onDeleteKeyframe: () => undefined,
       project,
       trajectory: createTrajectory([
         {
@@ -69,7 +68,6 @@ describe("createAimTrack", () => {
 
   it("shows the persisted start keyframe and its target", () => {
     const track = createAimTrack({
-      onDeleteKeyframe: () => undefined,
       project,
       trajectory: createTrajectory([
         {
