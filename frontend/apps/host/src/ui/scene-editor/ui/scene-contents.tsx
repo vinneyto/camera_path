@@ -723,6 +723,15 @@ export function SceneContents({
       >
         <TrajectoryPoseProvider trajectory={frameTrajectory ?? null}>
           <SceneFrameCapture
+            readCommentElapsed={() => {
+              const { playback } = store.getState();
+              return frameTrajectory?.timeline &&
+                !playback.playing &&
+                !heldDisplay &&
+                !heldBridge
+                ? playback.elapsed
+                : undefined;
+            }}
             canonicalVisibilityMayAffectCapture={
               canonicalVisibilityMayAffectCapture
             }

@@ -548,3 +548,24 @@ it("draws group drop at the playhead and retains only the admitted world transfo
   expect(world(mesh).x).toBe(2);
   expect(mesh.matrixWorldAutoUpdate).toBe(true);
 });
+
+it("keeps a paused contact writable through pointer changes but retires a replaced assembled basis", () => {
+  const { mesh, owner, submit } = fixture();
+  viewportTimelineContactBases.set(
+    mesh,
+    new Matrix4().makeTranslation(2, 0, 0),
+  );
+  mesh.userData.sceneSurfacePickable = true;
+  expect(submit(2)).toBe(true);
+  const hit = owner.captureHit(mesh)!;
+  expect(hit()).toBe(true);
+  mesh.userData.sceneSurfacePickable = false;
+  expect(hit()).toBe(false);
+  expect(hit.retainsContact()).toBe(true);
+  expect(hit.toAssembled?.([2, 0, 0])).toEqual([2, 0, 0]);
+  viewportTimelineContactBases.set(
+    mesh,
+    new Matrix4().makeTranslation(3, 0, 0),
+  );
+  expect(hit.retainsContact()).toBe(false);
+});

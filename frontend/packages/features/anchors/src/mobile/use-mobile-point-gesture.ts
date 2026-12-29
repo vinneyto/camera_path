@@ -97,7 +97,10 @@ export function useMobilePointGesture(
     const placement = hit.groupCommentPlacement;
     gesture.current?.hit(event.nativeEvent, {
       kind: "surface",
-      ...(placement && { placementCurrent: placement.isCurrent }),
+      ...(placement && {
+        placementCurrent: placement.isWritable ?? placement.isCurrent,
+      }),
+      ...(hit.placementFrame && { placementFrame: hit.placementFrame }),
       modelId: hit.sceneObjectId ?? null,
       hit: {
         position: placement?.assembledPosition ?? hit.position,

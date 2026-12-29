@@ -1,6 +1,7 @@
 "use client";
 
 import { encodeSceneAnnotation } from "@camera-path/scene-runtime/viewport/encode-scene-annotation";
+import type { CommentPlacementFrame } from "@camera-path/types/editor-state";
 import type { CapturedSceneFrame } from "@camera-path/scene-runtime/viewport/viewport-frame-capture";
 import { useViewportServices } from "@camera-path/scene-runtime/viewport/viewport-provider";
 import type {
@@ -133,11 +134,36 @@ export function useCommentAnnotation(selection: object, onEdit: () => void) {
     setError(undefined);
     closeMenu();
     try {
+      const placementFrame =
+        "placementFrame" in selection
+          ? (selection.placementFrame as CommentPlacementFrame | undefined)
+          : undefined;
+      const assertPlacementFrame = () => {
+        if (!placementFrame) return;
+        const current = frameCapture.readFrame();
+        if (
+          current?.elapsedSeconds !== placementFrame.elapsedSeconds ||
+          !placementFrame.sceneView ||
+          current.sceneView.view_matrix.some(
+            (value, index) =>
+              value !== placementFrame.sceneView?.view_matrix[index],
+          ) ||
+          current.sceneView.projection_matrix.some(
+            (value, index) =>
+              value !== placementFrame.sceneView?.projection_matrix[index],
+          )
+        )
+          throw new Error(
+            "Return to the original comment frame before taking a screenshot.",
+          );
+      };
+      assertPlacementFrame();
       const capture = await frameCapture.request(
         controller.signal,
         selection,
         beforeComparison,
       );
+      assertPlacementFrame();
       if (!controller.signal.aborted && allowed()) setFrame(capture);
     } catch (error) {
       if (!controller.signal.aborted) {

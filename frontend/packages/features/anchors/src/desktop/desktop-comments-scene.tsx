@@ -35,10 +35,11 @@ export function DesktopCommentsScene({
   const selection = useDesktopCommentSelection();
   const offsets = useGroupPresentationOffsets();
   const { selectDesktopComment, selectSceneTarget } = useEditorActions();
-  const show = !mobile && cameraMode === "orbit" && !playing;
+  const show = !mobile;
+  const placing = show && cameraMode === "orbit" && !playing;
   const query = useCommentPins(show);
   useDesktopCommentPlacement(
-    show &&
+    placing &&
       canEdit &&
       activeTool === "comment" &&
       selection?.kind !== "surface",
@@ -95,6 +96,7 @@ export function DesktopCommentsScene({
             dragPointer={
               // Conversion still uses canonical coordinates. A displaced pin
               // remains openable but isn't a drag handle until reassembled.
+              placing &&
               canEdit &&
               (pin.preview_proposal_id ||
                 !offsets?.get(pin.scene_object_id ?? "")?.lengthSq())

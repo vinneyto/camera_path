@@ -64,7 +64,10 @@ export function useDesktopCommentPlacement(
       }
       select({
         kind: "surface",
-        ...(placement && { placementCurrent: placement.isCurrent }),
+        ...(placement && {
+          placementCurrent: placement.isWritable ?? placement.isCurrent,
+        }),
+        ...(hit.placementFrame && { placementFrame: hit.placementFrame }),
         hit: {
           position: placement?.assembledPosition ?? hit.position,
           normal: normalAt(hit),

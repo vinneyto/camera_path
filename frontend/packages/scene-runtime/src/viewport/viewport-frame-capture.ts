@@ -32,6 +32,7 @@ export type ReadOrdinaryCommentScope = (
 export interface PresentedSceneFrame {
   sequence: number;
   sceneView: CommentSceneView;
+  elapsedSeconds?: number;
 }
 
 export type CommentFrameScope = Readonly<{
@@ -183,11 +184,15 @@ export class ViewportFrameCapture {
     };
   }
 
-  recordView(view: CommentSceneView | undefined) {
+  recordView(view: CommentSceneView | undefined, elapsedSeconds?: number) {
     if (!this.connection || this.failure !== undefined) return;
     this.admitted = undefined;
     this.renderedFrame = view
-      ? { sequence: ++this.sequence, sceneView: view }
+      ? {
+          sequence: ++this.sequence,
+          sceneView: view,
+          ...(elapsedSeconds !== undefined && { elapsedSeconds }),
+        }
       : undefined;
     if (this.renderedFrame) {
       const frame = this.renderedFrame;

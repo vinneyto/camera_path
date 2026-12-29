@@ -561,3 +561,23 @@ def test_removing_threads_does_not_allow_receipts_to_recreate_them(editor, remov
         assert project.get(PINS).json() == []
         assert project.get().headers["etag"] == current
         assert comment_counts(editor) == (0, 0, 2)
+
+
+def test_spatial_comments_keep_fractional_placement_seconds_on_public_reads(editor):
+    project = editor.project("Timed comments")
+    for text, time in (("At zero", 0), ("At twelve", 12.3), ("Legacy", None)):
+        body = note(text, position=[1, 2, 3])
+        if time is not None:
+            body["elapsed_seconds"] = time
+        result = project.mutate("POST", CREATE, 201, json=body).json()
+        pin = result["pin"]
+        thread = project.get(pin_thread(pin["id"])).json()
+        assert thread["pin"].get("elapsed_seconds") == time
+        assert ("elapsed_seconds" in thread["pin"]) == (time is not None)
+        assert thread["messages"][0]["text"] == text
+    project.mutate(
+        "POST",
+        CREATE,
+        422,
+        json={**note("Time must be positive", position=[1, 2, 3]), "elapsed_seconds": -1},
+    )

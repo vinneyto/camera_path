@@ -32,10 +32,11 @@ export function MobilePointsScene({
   const selection = useMobilePointSelection();
   const { selectMobilePoint } = useEditorActions();
   const { playing } = usePlaybackState();
-  const show = mobile && orbit && !playing;
+  const show = mobile;
+  const placing = show && orbit && !playing;
   const query = useCommentPins(show);
   useMobilePointGesture(
-    show && canEdit && activeTool === null,
+    placing && canEdit && activeTool === null,
     !selection,
     selectMobilePoint,
   );
@@ -77,7 +78,7 @@ export function MobilePointsScene({
               drag?.preview?.id === pin.id && drag.preview.icon === "anchor"
             }
             dragPointer={
-              canEdit
+              placing && canEdit
                 ? drag?.interaction(
                     pin.id,
                     query.data?.headers.get("ETag") ?? null,

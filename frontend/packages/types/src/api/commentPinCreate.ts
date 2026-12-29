@@ -7,6 +7,8 @@
  */
 
 export interface CommentPinCreate {
+  /** Elapsed project seconds at placement, when a timeline frame was picked. */
+  elapsed_seconds?: number | null;
   /**
      * @minItems 3
      * @maxItems 3
