@@ -22,6 +22,86 @@ it("preserves measured legacy duration, warp, and camera/channel interpolation a
   }
 });
 
+it("keeps a legacy yaw hold when the adjacent depth-of-field key fires first", () => {
+  const focusPosition = 0.7499999999999998;
+  const yawPosition = 0.7499999999999999;
+  const timeline = createProjectTimeline({
+    ...route,
+    duration_seconds: 6.25,
+    motion_profile: {
+      default_speed: 1,
+      keyframes: [
+        {
+          id: "slow",
+          path_position: 0,
+          speed: 1,
+          interpolation_to_next: "hold",
+        },
+        {
+          id: "fast",
+          path_position: 0.5,
+          speed: 4,
+          interpolation_to_next: "hold",
+        },
+      ],
+    },
+    camera_track: {
+      ...route.camera_track,
+      orientation_keyframes: [
+        {
+          id: "old-yaw",
+          path_position: 0.0126,
+          orientation: { yaw_deg: 10, pitch_deg: 0, roll_deg: 0 },
+          interpolation_to_next: "hold",
+        },
+        {
+          id: "new-yaw",
+          path_position: yawPosition,
+          orientation: { yaw_deg: 20, pitch_deg: 0, roll_deg: 0 },
+          interpolation_to_next: "hold",
+        },
+      ],
+      depth_of_field_keyframes: [
+        { ...route.camera_track.depth_of_field_keyframes[0], bokeh_scale: 2 },
+        {
+          ...route.camera_track.depth_of_field_keyframes[1],
+          path_position: focusPosition,
+          bokeh_scale: 8,
+        },
+      ],
+    },
+  });
+
+  // Four consecutive Float64 seconds. At the focus key the authored progress
+  // is still below the yaw key, but subtracting the left yaw key rounds both
+  // distances to the same value.
+  const focusSeconds = 5.625292831485241;
+  const yawSeconds = 5.6252928314852415;
+  expect(timeline.seekableSecondsAtLegacyProgress(focusPosition)).toBe(
+    focusSeconds,
+  );
+  expect(timeline.seekableSecondsAtLegacyProgress(yawPosition)).toBe(
+    yawSeconds,
+  );
+  expect(timeline.frameAt(focusSeconds).pathPosition).toBe(focusPosition);
+  expect(timeline.frameAt(yawSeconds).pathPosition).toBeGreaterThanOrEqual(
+    yawPosition,
+  );
+
+  const samples = [
+    { seconds: 5.62529283148524, bokeh: 2, yaw: 10 },
+    { seconds: focusSeconds, bokeh: 8, yaw: 10 },
+    { seconds: yawSeconds, bokeh: 8, yaw: 20 },
+    { seconds: 5.625292831485242, bokeh: 8, yaw: 20 },
+  ];
+  for (const { seconds, bokeh, yaw } of [...samples, ...samples.toReversed()]) {
+    const frame = timeline.at(seconds);
+    expect(frame.elapsed).toBe(seconds);
+    expect(frame.depthOfField?.bokeh_scale).toBe(bokeh);
+    expect(frame.orientation?.yaw_deg, `yaw at ${seconds}s`).toBe(yaw);
+  }
+});
+
 const overlay: NonNullable<CompiledTrajectory["timeline"]> = {
   duration_seconds: 10,
   camera_progress: {

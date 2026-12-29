@@ -44,11 +44,16 @@ export function evaluateCameraOrientation(
     const right = controls[index + 1];
     if (position > right.pathPosition) continue;
     const width = right.pathPosition - left.pathPosition;
-    const progress = width > 0 ? (position - left.pathPosition) / width : 1;
+    // The interpolation fraction can round to 1 before the authored key.
     const weight =
-      left.interpolation === "hold" && progress >= 1
-        ? 1
-        : interpolationWeight(progress, left.interpolation);
+      width > 0
+        ? left.interpolation === "hold"
+          ? Number(position === right.pathPosition)
+          : interpolationWeight(
+              (position - left.pathPosition) / width,
+              left.interpolation,
+            )
+        : 1;
     return {
       yaw_deg:
         left.orientation.yaw_deg +
