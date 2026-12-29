@@ -23,6 +23,30 @@ import { hasProjectCameraView } from "@camera-path/trajectory-math";
 import { trajectoryObjectId } from "@camera-path/types/trajectory-object-id";
 /** Stable, ordinary Zustand actions, owned by the same project lifetime as the store. */
 export function createEditorActions(store: EditorStoreApi) {
+  const commentSurfaceEpochs = new WeakMap<object, number>();
+  function captureCommentSurface(hit?: object) {
+    const { heldCommentAfter, commentSurfaceEpoch } = store.getState();
+    const epoch = (hit && commentSurfaceEpochs.get(hit)) ?? commentSurfaceEpoch;
+    return () => {
+      const current = store.getState();
+      return (
+        !heldCommentAfter &&
+        !current.heldCommentAfter &&
+        current.commentSurfaceEpoch === epoch
+      );
+    };
+  }
+  function admitCommentSurface(
+    hit: object,
+    restoreDraft: boolean,
+    epoch: number,
+  ) {
+    // Reopening local recovery content cannot give its old placement a new epoch.
+    if (restoreDraft) return commentSurfaceEpochs.has(hit);
+    if (!captureCommentSurface(hit)()) return false;
+    commentSurfaceEpochs.set(hit, epoch);
+    return true;
+  }
   function enteringTrajectorySelection(
     state: ReturnType<EditorStoreApi["getState"]>,
   ) {
@@ -471,7 +495,10 @@ export function createEditorActions(store: EditorStoreApi) {
       ),
     selectDesktopComment: (
       selection: DesktopCommentSelection,
-      { fromCoordinates = false }: { fromCoordinates?: boolean } = {},
+      {
+        fromCoordinates = false,
+        restoreDraft = false,
+      }: { fromCoordinates?: boolean; restoreDraft?: boolean } = {},
     ) => {
       if (selection.kind === "comment") {
         selectSceneTarget({ target: selection });
@@ -486,7 +513,12 @@ export function createEditorActions(store: EditorStoreApi) {
           state.playback.playing ||
           state.desktopCommentDraft ||
           (fromCoordinates &&
-            state.sceneInteraction.selectedTarget?.kind === "comment")
+            state.sceneInteraction.selectedTarget?.kind === "comment") ||
+          !admitCommentSurface(
+            selection.hit,
+            restoreDraft,
+            state.commentSurfaceEpoch,
+          )
         )
           return state;
         return {
@@ -606,18 +638,28 @@ export function createEditorActions(store: EditorStoreApi) {
       if (store.getState().sceneInteraction.selectedTarget === saved)
         return saved;
     },
-    selectMobilePoint: (selection: MobilePointSelection) =>
+    selectMobilePoint: (
+      selection: MobilePointSelection,
+      { restoreDraft = false }: { restoreDraft?: boolean } = {},
+    ) =>
       store.setState((state) => {
         if (
           state.tool.activeTool !== null ||
           state.camera.cameraMode !== "orbit" ||
           state.playback.playing ||
           (selection.kind === "surface" &&
-            (state.sceneReview || state.mobilePointSelection))
+            (state.sceneReview ||
+              state.mobilePointSelection ||
+              !admitCommentSurface(
+                selection.hit,
+                restoreDraft,
+                state.commentSurfaceEpoch,
+              )))
         )
           return state;
         return { mobilePointSelection: selection };
       }),
+    captureCommentSurface,
     closeMobilePoint: (selection: MobilePointSelection) =>
       store.setState((state) =>
         state.mobilePointSelection === selection

@@ -50,11 +50,11 @@ export type EditedGroupDraft = {
   screenshot?: CommentScreenshotDraft;
   projectLink?: CommentProjectLink;
 };
-type GroupDraftVersions = {
+type PlacementDraftVersions = {
   textVersion: symbol;
   projectLinkVersion: symbol;
 };
-export type SavedGroupContent = Partial<GroupDraftVersions> & {
+export type SavedPlacementContent = Partial<PlacementDraftVersions> & {
   body: Pick<
     Submission["body"],
     "annotation" | "file_attachments" | "linked_project_id"
@@ -66,22 +66,24 @@ type RecoveryCopy = {
   wasSaved?: boolean;
   attachments?: readonly CommentFileUpload[];
   editedDraft?: EditedGroupDraft;
+  ordinarySurface?: true;
 };
 type CommentDraft<T extends Target> = {
   selection: T;
   draftVersion: symbol;
 };
+type NativePlacementSession = { readonly id: string };
 export type CommentAttempt<T extends Target = Target> = CommentDraft<T> & {
   submission: Submission;
   pending: boolean;
   assertDispatch?: () => void;
-  groupContact?: {
-    ownsSelection: () => boolean;
-    isCurrent: () => boolean;
-  };
-  groupDraftVersions?: GroupDraftVersions;
-  savedGroupPinId?: string;
-  receiptCheck?: "checking" | "absent" | "stale" | "unavailable";
+  surfaceCurrent?: () => boolean;
+  ownsSurfaceComposer?: () => boolean;
+  nativeSession?: NativePlacementSession;
+  groupContact?: () => boolean;
+  placementDraftVersions?: PlacementDraftVersions;
+  savedPinId?: string;
+  receiptCheck?: "checking" | "confirmed" | "absent" | "stale" | "unavailable";
   retired?: boolean;
   unavailableLink?: true;
 };
@@ -95,7 +97,7 @@ export type CommentLinkEdit = {
   assertOpen: () => void;
 };
 
-type GroupReceiptBoundary = {
+type ReceiptBoundary = {
   sessionId: string | undefined;
   revision: number;
 };
@@ -116,9 +118,17 @@ export function useCommentSubmission<T extends Target>(
 ) {
   const projectId = useProjectId();
   const sessionCache = useEditorSessionCache();
-  const mutation = useSubmitCommentThreadMessage();
-  const { observeCommentSelection, isCommentPreviewHitCurrent } =
-    useEditorActions();
+  const {
+    observeCommentSelection,
+    isCommentPreviewHitCurrent,
+    beginCommentAfterRefresh,
+    captureCommentAfterRefresh,
+    captureCommentSurface,
+  } = useEditorActions();
+  const mutation = useSubmitCommentThreadMessage({
+    beginCommentAfterRefresh,
+    captureCommentAfterRefresh,
+  });
   const allowed = useSceneWriteGuard();
   const { frameCapture, commentComposer } = useViewportServices();
   // The overlay outlives the keyed composer. Keep just one unresolved write
@@ -132,6 +142,7 @@ export function useCommentSubmission<T extends Target>(
   const currentReview = useRef<CommentAttempt<T> | undefined>(undefined);
   const conflict = useRef<CommentAttempt<T> | undefined>(undefined);
   const composer = useRef<{
+    composerId: symbol;
     selection: T;
     isCurrent: (version: symbol) => boolean;
     textVersion: () => symbol;
@@ -139,7 +150,7 @@ export function useCommentSubmission<T extends Target>(
     complete: (
       version: symbol | undefined,
       deleted: boolean,
-      savedGroup?: SavedGroupContent,
+      savedPlacement?: SavedPlacementContent,
     ) => boolean;
     // undefined means an attachment is still being prepared; null is empty.
     snapshot: () => EditedGroupDraft | null | undefined;
@@ -154,10 +165,10 @@ export function useCommentSubmission<T extends Target>(
         selectionLifetime.current = { selection };
         const previous = current.current;
         if (
-          previous?.groupContact &&
+          previous &&
           !previous.pending &&
           !previous.retired &&
-          !previous.groupContact.ownsSelection() &&
+          previous.ownsSurfaceComposer?.() === false &&
           previous.receiptCheck !== "checking"
         ) {
           const retired = { ...previous, retired: true };
@@ -223,9 +234,17 @@ export function useCommentSubmission<T extends Target>(
   const activeScope = useRef<{
     scope: typeof scope;
     session: SessionResponse | undefined;
+    nativeSession?: NativePlacementSession;
   } | null>(null);
   useLayoutEffect(() => {
-    activeScope.current = { scope, session: sessionCache.read() };
+    const initial = sessionCache.read();
+    activeScope.current = {
+      scope,
+      session: initial,
+      nativeSession: initial?.session_id
+        ? { id: initial.session_id }
+        : undefined,
+    };
     function retire() {
       activeScope.current = null;
       current.current = undefined;
@@ -238,9 +257,27 @@ export function useCommentSubmission<T extends Target>(
       const session = sessionCache.read();
       if (previous.session === session) return;
       if (previous.session?.user_id === session?.user_id) {
-        // A metadata refresh doesn't discard this editor's draft, but an
-        // already queued reviewed write cannot adopt a new session stamp.
-        activeScope.current = { scope, session };
+        // Keep this editor's draft, not a retired wire session. Refreshing
+        // metadata for the exact same session does not retire its native Retry.
+        const nativeSession =
+          session?.session_id === previous.nativeSession?.id
+            ? previous.nativeSession
+            : session?.session_id
+              ? { id: session.session_id }
+              : undefined;
+        activeScope.current = { scope, session, nativeSession };
+        const attempt = current.current;
+        if (
+          attempt?.nativeSession &&
+          attempt.nativeSession !== nativeSession &&
+          !attempt.pending &&
+          !attempt.retired &&
+          attempt.receiptCheck !== "checking"
+        ) {
+          const retired = { ...attempt, retired: true };
+          current.current = retired;
+          setAttempt(retired);
+        }
         return;
       }
       // Revoke and drop private payloads synchronously, including transitions
@@ -272,36 +309,51 @@ export function useCommentSubmission<T extends Target>(
     );
   }
 
+  function ownsNativeSession(session: NativePlacementSession) {
+    return (
+      activeScope.current?.nativeSession === session &&
+      sessionCache.read()?.session_id === session.id
+    );
+  }
+
   function track(next: CommentAttempt<T> | undefined) {
     current.current = next;
     setAttempt(next);
   }
 
-  function groupReceiptBoundary(): GroupReceiptBoundary {
+  function canCheckOriginal(source: CommentAttempt<T>) {
+    return Boolean(
+      source.groupContact || (source.retired && source.ownsSurfaceComposer),
+    );
+  }
+
+  function receiptBoundary(): ReceiptBoundary {
     return {
       sessionId: activeScope.current?.session?.session_id,
       revision: getLatestObservedProjectRevision(projectId),
     };
   }
 
-  function finishGroupSave(
+  function finishPlacementSave(
     source: CommentAttempt<T>,
-    boundary: GroupReceiptBoundary,
+    boundary: ReceiptBoundary,
     pin: CommentPin,
     headers: Headers,
+    readOnly = false,
   ) {
     const revision = Number(/^"(\d+)"$/.exec(headers.get("ETag") ?? "")?.[1]);
     if (
       current.current !== source ||
       !ownsScope() ||
       !allowed() ||
-      !boundary.sessionId ||
+      (!readOnly &&
+        source.nativeSession &&
+        !ownsNativeSession(source.nativeSession)) ||
+      ((source.groupContact || readOnly) && !boundary.sessionId) ||
       sessionCache.read()?.session_id !== boundary.sessionId ||
-      !source.groupContact ||
       typeof pin?.id !== "string" ||
       !pin.id ||
-      (source.savedGroupPinId !== undefined &&
-        source.savedGroupPinId !== pin.id) ||
+      (source.savedPinId !== undefined && source.savedPinId !== pin.id) ||
       !Number.isSafeInteger(revision) ||
       revision <
         Math.max(boundary.revision, getLatestObservedProjectRevision(projectId))
@@ -309,18 +361,26 @@ export function useCommentSubmission<T extends Target>(
       return false;
 
     // Both POST and GET prove the pin at their own ETag, not at delivery.
+    if (readOnly && !source.groupContact) {
+      // A retired native contact cannot use a read to acquire a new composer.
+      track({ ...source, receiptCheck: "confirmed" });
+      return true;
+    }
     track(undefined);
     const active = composer.current;
     if (
-      source.groupContact.ownsSelection() &&
+      source.ownsSurfaceComposer?.() &&
       active?.selection === source.selection
     ) {
       onCreate(source.selection, pin, {
         annotated: Boolean(source.submission.body.annotation),
-        preserveDraft: active.complete(source.draftVersion, false, {
-          body: source.submission.body,
-          ...source.groupDraftVersions,
-        }),
+        preserveDraft: active.complete(
+          source.draftVersion,
+          false,
+          source.groupContact || source.placementDraftVersions
+            ? { body: source.submission.body, ...source.placementDraftVersions }
+            : undefined,
+        ),
         editorGeneration: scope.generation,
       });
     } else {
@@ -347,14 +407,20 @@ export function useCommentSubmission<T extends Target>(
   }
 
   async function send(
-    draft: CommentDraft<T> & Pick<CommentAttempt<T>, "groupDraftVersions">,
+    draft: CommentDraft<T> &
+      Pick<CommentAttempt<T>, "placementDraftVersions" | "surfaceCurrent">,
     submission: Submission,
     replay: boolean,
     reviewedScope?: NonNullable<typeof activeScope.current>,
     assertRepairOpen?: () => void,
+    displaySelection = draft.selection,
   ) {
     if (!allowed() || !ownsScope()) return "blocked";
     const { selection, draftVersion } = draft;
+    const currentSurface =
+      submission.kind === "create" && selection.kind === "surface"
+        ? (draft.surfaceCurrent ?? captureCommentSurface(selection.hit))
+        : undefined;
     const previous = current.current;
     const preview =
       selection.kind === "surface" ? selection.hit.preview : undefined;
@@ -362,6 +428,11 @@ export function useCommentSubmission<T extends Target>(
       if (replay && previous && !previous.retired)
         track({ ...previous, retired: true });
       return "preview-unavailable";
+    }
+    if (currentSurface && !currentSurface()) {
+      if (replay && previous && !previous.retired)
+        track({ ...previous, retired: true });
+      return "blocked";
     }
     const ordinary = !replay && !reviewedScope;
     const initiatingSelection = selectionLifetime.current;
@@ -375,12 +446,7 @@ export function useCommentSubmission<T extends Target>(
     }
     const groupContact = replay
       ? previous?.groupContact
-      : placement
-        ? {
-            ownsSelection,
-            isCurrent: () => ownsSelection() && placement(),
-          }
-        : undefined;
+      : placement || undefined;
     function ownsOrdinaryDraft() {
       const active = composer.current;
       return (
@@ -390,12 +456,54 @@ export function useCommentSubmission<T extends Target>(
       );
     }
     if (ordinary && !ownsOrdinaryDraft()) return "blocked";
-    if (replay && previous?.receiptCheck === "checking") return "blocked";
-    if (groupContact && (previous?.retired || !groupContact.isCurrent())) {
-      if (replay && previous) track({ ...previous, retired: true });
-      return "surface-changed";
+    const composerId = composer.current?.composerId;
+    const nativeSurface =
+      layout === "mobile" &&
+      selection.kind === "surface" &&
+      !selection.browserDraft;
+    const nativeSession = replay
+      ? previous?.nativeSession
+      : ordinary && nativeSurface
+        ? activeScope.current?.nativeSession
+        : undefined;
+    if (ordinary && nativeSurface && !nativeSession)
+      return "session-unverified";
+    if (nativeSession && !ownsNativeSession(nativeSession)) {
+      if (replay && previous && !previous.retired)
+        track({ ...previous, retired: true });
+      return "session-unverified";
     }
-    const retiredContact = new Error("Group comment contact retired");
+    if (!replay && nativeSession) {
+      // The exact cookie will be checked by the existing proxy preflight on
+      // the canonical route. Store the stamp with the original immutable POST.
+      submission = {
+        ...submission,
+        reviewedSessionId: nativeSession.id,
+        canonicalSessionBoundSend: true,
+      };
+    }
+    // The contact is independent of the draft's bytes, renderer hit, and
+    // reviewed session. A fresh explicit intent captures it; Retry never does.
+    const ownsSurfaceComposer = replay
+      ? previous?.ownsSurfaceComposer
+      : groupContact || nativeSurface
+        ? () =>
+            composerId !== undefined &&
+            ownsSelection() &&
+            composer.current?.composerId === composerId
+        : undefined;
+    if (replay && previous?.receiptCheck === "checking") return "blocked";
+    if (
+      ownsSurfaceComposer &&
+      (previous?.retired ||
+        ownsSurfaceComposer?.() === false ||
+        groupContact?.() === false)
+    ) {
+      if (replay && previous && !previous.retired)
+        track({ ...previous, retired: true });
+      return groupContact ? "surface-changed" : "blocked";
+    }
+    const retiredGroup = new Error("Group comment placement retired");
     let assertDispatch = replay ? previous?.assertDispatch : undefined;
     if (selection.kind === "surface" && (selection.browserDraft || preview)) {
       try {
@@ -430,25 +538,31 @@ export function useCommentSubmission<T extends Target>(
     }
     setDeletedPin(false);
     setConfirmedGroupSave(false);
-    // Only ordinary Send captures live composer versions. Retry and review
-    // submit from a separate snapshot and cannot claim later text or links.
+    // Only ordinary Send captures live composer versions. Exact Retry keeps
+    // that snapshot. An ungrouped repair has its own draft and cannot consume
+    // the independent ordinary composer's attachments.
     const active = composer.current;
-    const groupDraftVersions = !groupContact
+    const placementDraftVersions = !ownsSurfaceComposer
       ? undefined
-      : !ordinary
-        ? draft.groupDraftVersions
-        : active && {
+      : ordinary
+        ? active && {
             textVersion: active.textVersion(),
             projectLinkVersion: active.projectLinkVersion(),
-          };
+          }
+        : replay || groupContact
+          ? draft.placementDraftVersions
+          : undefined;
     const pending = {
       selection,
       submission,
       draftVersion,
       pending: true,
       assertDispatch,
+      surfaceCurrent: currentSurface,
+      ownsSurfaceComposer,
+      nativeSession,
       groupContact,
-      groupDraftVersions,
+      placementDraftVersions,
     };
     function completeDraft(deleted: boolean) {
       const active = composer.current;
@@ -464,13 +578,21 @@ export function useCommentSubmission<T extends Target>(
       if (!annotation && !file_attachments?.length && !linked_project_id)
         completeDraft(true);
     }
-    let groupBoundary: GroupReceiptBoundary | undefined;
+    let boundary: ReceiptBoundary | undefined;
+    const retiredSurface = new Error(
+      "This comment placement is no longer active.",
+    );
+    const retiredNativeSession = new Error("This editor session has ended.");
     track(pending);
     try {
       function beforeDispatch() {
-        if (groupContact && !groupContact.isCurrent()) throw retiredContact;
+        if (ownsSurfaceComposer?.() === false) throw retiredSurface;
+        if (groupContact?.() === false) throw retiredGroup;
         assertDispatch?.();
+        if (currentSurface?.() === false) throw retiredSurface;
         assertRepairOpen?.();
+        if (nativeSession && !ownsNativeSession(nativeSession))
+          throw retiredNativeSession;
         if (
           !ownsScope() ||
           (submission.reviewedSessionId !== undefined &&
@@ -487,9 +609,16 @@ export function useCommentSubmission<T extends Target>(
           // Keep any prior definite conflict until an explicit Send dispatches.
           conflict.current = undefined;
         }
-        if (groupContact) groupBoundary = groupReceiptBoundary();
+        if (ownsSurfaceComposer) boundary = receiptBoundary();
+        // Recovery can still submit its exact saved request under its own
+        // guards; it cannot carry the display across a composer rebind.
+        if (
+          initiatingSelection?.selection !== displaySelection ||
+          selectionLifetime.current !== initiatingSelection
+        )
+          return false as const;
       }
-      if (groupContact) {
+      if (ownsSurfaceComposer) {
         const { data, headers, pinMissing } = await mutation.submitWithReceipt(
           submission,
           beforeDispatch,
@@ -497,8 +626,8 @@ export function useCommentSubmission<T extends Target>(
         if (current.current !== pending || !ownsScope()) return "blocked";
         if (
           !pinMissing &&
-          groupBoundary &&
-          finishGroupSave(pending, groupBoundary, data.pin, headers)
+          boundary &&
+          finishPlacementSave(pending, boundary, data.pin, headers)
         )
           return "saved";
 
@@ -508,7 +637,7 @@ export function useCommentSubmission<T extends Target>(
           ...pending,
           pending: false,
           retired: true,
-          savedGroupPinId: data.pin.id,
+          savedPinId: data.pin.id,
           receiptCheck: "stale",
         });
         return "unconfirmed";
@@ -534,7 +663,9 @@ export function useCommentSubmission<T extends Target>(
       if (current.current !== pending || !ownsScope()) return "blocked";
       if (error instanceof CommentDispatchBlockedError) {
         track(replay && previous ? { ...previous, retired: true } : previous);
-        if (error.cause === retiredContact) return "surface-changed";
+        if (error.cause === retiredSurface) return "blocked";
+        if (error.cause === retiredGroup) return "surface-changed";
+        if (error.cause === retiredNativeSession) return "session-unverified";
         if (preview && !isCommentPreviewHitCurrent(preview))
           return "preview-unavailable";
         throw error;
@@ -554,8 +685,10 @@ export function useCommentSubmission<T extends Target>(
         error.payload?.detail === "Comment pin not found"
       ) {
         track(undefined);
-        completeDeletedDraft();
-        setDeletedPin(true);
+        if (ownsSurfaceComposer?.() !== false) {
+          completeDeletedDraft();
+          setDeletedPin(true);
+        }
         return "deleted";
       }
       // Rejection of a retry does not prove that the original attempt failed.
@@ -569,6 +702,15 @@ export function useCommentSubmission<T extends Target>(
       const revisionConflict =
         error instanceof ApiError &&
         error.payload?.code === "revision_conflict";
+      const sessionUnverified =
+        error instanceof ApiError &&
+        error.payload?.code === REVIEWED_COMMENT_SESSION_UNVERIFIED;
+      if (replay && nativeSession && sessionUnverified) {
+        // Refusing this retry says nothing about the original POST. Keep the
+        // draft and its exact key, but only permit a current-session receipt read.
+        track({ ...pending, pending: false, retired: true });
+        return "session-unverified";
+      }
       // The server checks receipts before validating the target. An exact
       // replay can return an accepted message without its now-unreadable link.
       const linkUnavailable =
@@ -595,24 +737,22 @@ export function useCommentSubmission<T extends Target>(
             selection,
             submission,
             draftVersion,
-            groupDraftVersions,
+            placementDraftVersions,
             pending: false,
+            surfaceCurrent: currentSurface,
             unavailableLink: true,
           });
           return "project-unavailable";
         }
-        if (
-          error instanceof ApiError &&
-          error.payload?.code === REVIEWED_COMMENT_SESSION_UNVERIFIED
-        )
-          return "session-unverified";
+        if (sessionUnverified) return "session-unverified";
         if (revisionConflict) {
           const stale = {
             selection,
             submission,
             draftVersion,
-            groupDraftVersions,
+            placementDraftVersions,
             pending: false,
+            surfaceCurrent: currentSurface,
           };
           if (replay) trackReview(stale);
           else conflict.current = stale;
@@ -638,8 +778,13 @@ export function useCommentSubmission<T extends Target>(
       return {
         ...previous,
         pending: false,
-        ...(previous.groupContact &&
-          !previous.groupContact.isCurrent() && { retired: true }),
+        ...((previous.groupContact?.() === false ||
+          previous.ownsSurfaceComposer?.() === false ||
+          previous.surfaceCurrent?.() === false ||
+          (previous.nativeSession &&
+            !ownsNativeSession(previous.nativeSession))) && {
+          retired: true,
+        }),
       };
     } catch {
       return { ...previous, pending: false, retired: true };
@@ -756,18 +901,20 @@ export function useCommentSubmission<T extends Target>(
     }
   }
 
-  async function checkGroupReceipt() {
+  async function checkOriginalReceipt() {
     const previous = current.current;
     if (
       !allowed() ||
       !ownsScope() ||
-      !previous?.groupContact ||
+      !previous ||
+      !canCheckOriginal(previous) ||
       previous !== attempt ||
       previous.pending ||
-      previous.receiptCheck === "checking"
+      previous.receiptCheck === "checking" ||
+      previous.receiptCheck === "confirmed"
     )
       return;
-    const boundary = groupReceiptBoundary();
+    const boundary = receiptBoundary();
     const { sessionId } = boundary;
     if (!sessionId) {
       track({ ...previous, receiptCheck: "unavailable" });
@@ -800,7 +947,10 @@ export function useCommentSubmission<T extends Target>(
       track(unresolved(previous));
       return;
     }
-    if (found && finishGroupSave(checking, boundary, found.data, found.headers))
+    if (
+      found &&
+      finishPlacementSave(checking, boundary, found.data, found.headers, true)
+    )
       return;
     // A redacted 404 has no ETag, so don't report it as current across a change.
     const stale =
@@ -817,7 +967,11 @@ export function useCommentSubmission<T extends Target>(
     if (
       !ownsScope() ||
       !allowed() ||
-      !(attempt?.assertDispatch || attempt?.groupContact) ||
+      !(
+        attempt?.assertDispatch ||
+        attempt?.groupContact ||
+        (attempt?.surfaceCurrent && attempt.retired)
+      ) ||
       attempt.pending ||
       current.current !== attempt
     )
@@ -829,10 +983,10 @@ export function useCommentSubmission<T extends Target>(
       annotation,
     } = attempt.submission.body;
     const active = composer.current;
-    const ownsGroupComposer = Boolean(attempt.groupContact?.ownsSelection());
+    const ownsComposer = attempt.ownsSurfaceComposer?.();
     let editedDraft: EditedGroupDraft | null = null;
     if (
-      ownsGroupComposer &&
+      ownsComposer &&
       active?.selection === attempt.selection &&
       !active.isCurrent(attempt.draftVersion)
     ) {
@@ -846,8 +1000,11 @@ export function useCommentSubmission<T extends Target>(
       {
         id,
         text,
-        wasSaved: attempt.savedGroupPinId !== undefined,
-        ...(attempt.groupContact && {
+        wasSaved:
+          attempt.savedPinId !== undefined ||
+          attempt.receiptCheck === "confirmed",
+        ...((attempt.ownsSurfaceComposer ||
+          (attempt.surfaceCurrent && attempt.retired)) && {
           attachments: [
             ...(file_attachments ?? []),
             ...(annotation
@@ -862,16 +1019,24 @@ export function useCommentSubmission<T extends Target>(
         }),
       },
       ...(editedDraft
-        ? [{ id: `${id}:edits`, text: editedDraft.text, editedDraft }]
+        ? [
+            {
+              id: `${id}:edits`,
+              text: editedDraft.text,
+              editedDraft,
+              ...(!attempt.groupContact && { ordinarySurface: true as const }),
+            },
+          ]
         : []),
     ]);
     track(undefined);
-    if (!attempt.groupContact || ownsGroupComposer) onRetire(attempt.selection);
+    if (ownsComposer !== false) onRetire(attempt.selection);
   }
 
   function restoreEditedDraft(id: string, selection: T) {
     const active = composer.current;
-    const draft = recoveryCopies.find((copy) => copy.id === id)?.editedDraft;
+    const copy = recoveryCopies.find((copy) => copy.id === id);
+    const draft = copy?.editedDraft;
     if (
       !draft ||
       !ownsScope() ||
@@ -880,7 +1045,12 @@ export function useCommentSubmission<T extends Target>(
       currentReview.current ||
       selection.kind !== "surface" ||
       selection.browserDraft ||
-      !selection.placementCurrent?.() ||
+      !(copy.ordinarySurface
+        ? layout === "mobile" &&
+          !selection.placementCurrent &&
+          !selection.hit.preview &&
+          captureCommentSurface(selection.hit)()
+        : selection.placementCurrent?.()) ||
       retiredDrafts.current.has(selection) ||
       selectionLifetime.current?.selection !== selection ||
       active?.selection !== selection ||
@@ -979,6 +1149,7 @@ export function useCommentSubmission<T extends Target>(
             if (currentReview.current !== review)
               throw new Error("This recovered draft is no longer active.");
           }),
+        selection,
       );
     } catch (error) {
       if (error instanceof CommentDispatchBlockedError) return "blocked";
@@ -1006,6 +1177,7 @@ export function useCommentSubmission<T extends Target>(
     recoveryCopies,
     restoreEditedDraft,
     retireAttempt,
+    canCheckOriginal: !!attempt && canCheckOriginal(attempt),
     dismissRecoveryCopy: (id: string) => {
       if (ownsScope() && recoveryCopies.some((copy) => copy.id === id))
         setRecoveryCopies((copies) => copies.filter((copy) => copy.id !== id));
@@ -1026,14 +1198,18 @@ export function useCommentSubmission<T extends Target>(
     sendReviewedComment,
     submit,
     retry,
-    checkGroupReceipt,
+    checkOriginalReceipt,
     registerComposer: (
       selection: T,
       isCurrent: NonNullable<typeof composer.current>["isCurrent"],
       complete: NonNullable<typeof composer.current>["complete"],
       editable: Pick<
         NonNullable<typeof composer.current>,
-        "snapshot" | "restore" | "textVersion" | "projectLinkVersion"
+        | "composerId"
+        | "snapshot"
+        | "restore"
+        | "textVersion"
+        | "projectLinkVersion"
       >,
     ) => {
       const mounted = { selection, isCurrent, complete, ...editable };
@@ -1050,7 +1226,9 @@ export function useCommentSubmission<T extends Target>(
     locksAttachments: (selection: T) =>
       attempt !== undefined &&
       targets(attempt, selection) &&
-      (!attempt.groupContact || attempt.pending),
+      (attempt.groupContact
+        ? attempt.pending
+        : !attempt.ownsSurfaceComposer?.()),
     blocks: (
       selection: T,
       text: string,

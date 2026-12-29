@@ -17,13 +17,19 @@ import {
 } from "@camera-path/api/client/orval-fetch";
 import { projectKeys } from "@camera-path/api/project/project-keys";
 import { sameSceneApplyHandoffBase } from "@camera-path/actions/same-scene-apply-handoff-base";
+import { samePendingSceneBase } from "@camera-path/actions/same-pending-scene-base";
 import { readSceneApplyAssetLeases } from "@camera-path/api/resources/read-scene-apply-asset-leases";
 import { useProjectId } from "@camera-path/store";
+import type {
+  SceneApplyHandoff,
+  SceneReviewBase,
+} from "@camera-path/store/editor-store";
 import type { Anchor } from "@camera-path/types/project";
 import { useThree } from "@react-three/fiber";
 import { useQueryClient } from "@tanstack/react-query";
 import { useLayoutEffect } from "react";
 import { readViewportProject } from "./read-viewport-project";
+import { readCanonicalViewportFrame } from "./read-canonical-viewport-frame";
 
 export function useSceneReviewLifetime(
   canEdit: boolean,
@@ -87,6 +93,51 @@ export function useSceneReviewLifetime(
               anchors?.status === 200 ? (anchors.data as Anchor[]) : undefined,
           }
         : null;
+    }
+    function readCommentAfterBase(
+      previous: SceneReviewBase,
+      revision: number,
+      drawn: SceneApplyHandoff["heldTrajectory"],
+    ) {
+      // Only a dispatched comment can use these split snapshots, and only for
+      // drawing. readBase still requires both live ETags to agree for actions.
+      const scene = client.getQueryState<listSceneObjectsResponse>(key);
+      const project = readViewportProject(client, projectId);
+      const next = `"${revision + 1}"`;
+      const sceneEtag = scene?.data?.headers.get("ETag");
+      const projectEtag = project?.headers.get("ETag");
+      if (
+        scene?.status !== "success" ||
+        scene.data?.status !== 200 ||
+        !project ||
+        (sceneEtag !== previous.etag && sceneEtag !== next) ||
+        (projectEtag !== previous.etag && projectEtag !== next) ||
+        scene.data.data.some((object) => object.project_id !== projectId)
+      )
+        return;
+      const current = readCanonicalViewportFrame(client, projectId);
+      if (current.revision > revision + 1) return;
+      // A late or temporarily unavailable compiled query isn't evidence of
+      // a change. The display keeps its drawn camera until a coherent read.
+      const camera =
+        current.scene && current.project ? current.trajectory : undefined;
+      const base = {
+        etag: previous.etag,
+        objects: scene.data.data,
+        appearance: project.data.viewport_appearance,
+      };
+      if (samePendingSceneBase(previous, base))
+        return {
+          base,
+          camera,
+          cameraChanged: Boolean(
+            camera &&
+            drawn &&
+            camera !== drawn &&
+            JSON.stringify({ ...drawn, revision: 0 }) !==
+              JSON.stringify({ ...camera, revision: 0 }),
+          ),
+        };
     }
     let lease: ReturnType<typeof actions.connectSceneReview> | undefined;
     let stopDiscovery: (() => void) | undefined;
@@ -169,6 +220,7 @@ export function useSceneReviewLifetime(
             ownsPin,
             canEdit ? refreshAssets : undefined,
             viewer,
+            canEdit ? readCommentAfterBase : undefined,
           );
           stopDiscovery = connectPendingScenePreview(
             projectId,

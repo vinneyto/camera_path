@@ -15,6 +15,7 @@ import type {
   SceneReviewBase,
 } from "@camera-path/store/editor-store";
 import type {
+  CommentThreadCreate,
   PendingCommentSceneDiffs,
   PublicPendingScenePreviews,
   PublicScenePreviewAsset,
@@ -29,6 +30,8 @@ import { indexCommentSceneProposals } from "./index-comment-scene-proposals";
 import { foldCommentSceneDiff } from "./fold-comment-scene-diff";
 import { foldViewportAppearance } from "./fold-viewport-appearance";
 import { samePendingSceneBase } from "./same-pending-scene-base";
+import { sameCommentAfterDiscovery } from "./same-comment-after-discovery";
+import { pendingSceneAssetIdentity } from "./pending-scene-asset-identity";
 import { sameSceneApplyHandoffBase } from "./same-scene-apply-handoff-base";
 import { PublicPreviewFiles } from "./public-preview-files";
 import type {
@@ -49,7 +52,35 @@ type PlacementDraft = Extract<
 type CommentFrame = {
   readonly presentation: ScenePresentation;
   readonly rendererCurrent?: () => boolean;
+  trajectory: SceneApplyHandoff["heldTrajectory"];
   suspendedHit?: CommentPreviewHit;
+};
+type CommentAfterHold = {
+  access: ScenePreviewAccess;
+  base: SceneReviewBase;
+  discovery: Discovery;
+  pinIds: readonly string[];
+  files: string;
+  assets: ReadonlyMap<string, ScenePreviewAsset>;
+  trajectory: SceneApplyHandoff["heldTrajectory"];
+  presentation: ScenePresentation;
+  rendererCurrent: () => boolean;
+  revision: number;
+  proposalId?: string;
+  confirmedPin?: string;
+  latestDiscovery?: { data: Discovery; producer: AbortSignal };
+  successor?: {
+    discovery: Discovery;
+    publish: () => boolean;
+    discard: () => void;
+  };
+  timeout: ReturnType<typeof setTimeout>;
+  deadlineElapsed?: true;
+};
+export type CommentAfterBase = {
+  base: SceneReviewBase;
+  camera?: NonNullable<SceneApplyHandoff["heldTrajectory"]>;
+  cameraChanged?: boolean;
 };
 type PreviewBasis = {
   base: SceneReviewBase;
@@ -68,6 +99,18 @@ export function createPendingScenePreviewActions(
     rediscover: boolean,
   ) => Promise<void> = async () => {
     throw new Error("Scene refresh is unavailable.");
+  },
+  readCommentAfterBase: (
+    previous: SceneReviewBase,
+    revision: number,
+    trajectory: SceneApplyHandoff["heldTrajectory"],
+  ) => CommentAfterBase | undefined = (previous, revision) => {
+    const now = readBase();
+    return now &&
+      (now.etag === previous.etag || now.etag === `"${revision + 1}"`) &&
+      samePendingSceneBase(previous, { ...now, etag: previous.etag })
+      ? { base: now }
+      : undefined;
   },
 ) {
   let snapshot:
@@ -98,6 +141,7 @@ export function createPendingScenePreviewActions(
       }
     | undefined;
   let commentFrame: CommentFrame | undefined;
+  let commentAfter: CommentAfterHold | undefined;
   const commentHits = new WeakMap<CommentPreviewHit, CommentFrame>();
   let beforePlacement: PlacementDraft | undefined;
   let handoff:
@@ -119,6 +163,69 @@ export function createPendingScenePreviewActions(
     ScenePresentation,
     Map<string, PublicScenePreviewAsset>
   >();
+
+  function retireCommentAfter() {
+    clearTimeout(commentAfter?.timeout);
+    commentAfter?.successor?.discard();
+    commentAfter = undefined;
+  }
+
+  function dropCommentAfter() {
+    retireCommentAfter();
+    if (store.getState().heldCommentAfter)
+      store.setState({
+        heldCommentAfter: null,
+        heldCommentAfterTrajectory: null,
+        heldCommentAfterCameraOnly: false,
+      });
+  }
+
+  function readHeldCommentAfterBase(state: EditorState) {
+    const hold = commentAfter;
+    return hold &&
+      hold.access === editor(hold.access.projectId) &&
+      hold.rendererCurrent() &&
+      hold.pinIds.every(isPinCurrent) &&
+      !state.sceneReview &&
+      !state.sceneApplyHandoff &&
+      state.camera.cameraMode === "orbit" &&
+      !state.playback.playing &&
+      (state.tool.activeTool === null || state.tool.activeTool === "comment")
+      ? readCommentAfterBase(hold.base, hold.revision, hold.trajectory)
+      : undefined;
+  }
+
+  function settleCommentAfter(state = store.getState()) {
+    const hold = commentAfter;
+    if (!hold) return false;
+    const held = readHeldCommentAfterBase(state);
+    if (!held) {
+      dropCommentAfter();
+      return false;
+    }
+    const { camera, cameraChanged } = held;
+    const successor = hold.successor;
+    if (
+      hold.confirmedPin &&
+      successor &&
+      camera?.revision === successor.discovery.scene_revision &&
+      successor.publish()
+    )
+      return true;
+    // A changed paired camera retires the old graph immediately, not the
+    // verified candidate or the fence waiting for the real POST receipt.
+    if (
+      state.heldCommentAfter === hold.presentation &&
+      camera &&
+      (cameraChanged || state.heldCommentAfterCameraOnly) &&
+      state.heldCommentAfterTrajectory !== camera
+    )
+      store.setState({
+        heldCommentAfterCameraOnly: true,
+        heldCommentAfterTrajectory: camera,
+      });
+    return false;
+  }
 
   function sameTrajectory(
     previous: ScenePresentation["trajectory"],
@@ -279,11 +386,24 @@ export function createPendingScenePreviewActions(
   function clearPendingScenePreview({
     resetPresence = false,
     refresh,
+    revalidate = false,
   }: {
     resetPresence?: boolean;
     refresh?: { discovery: Discovery; access: ScenePreviewAccess };
+    revalidate?: boolean;
   } = {}) {
     const state = store.getState();
+    const held =
+      !resetPresence &&
+      (refresh || revalidate) &&
+      !commentAfter?.deadlineElapsed &&
+      readHeldCommentAfterBase(state);
+    const visual = held ? (commentAfter?.presentation ?? null) : null;
+    const cameraOnly = Boolean(
+      held && (held.cameraChanged || state.heldCommentAfterCameraOnly),
+    );
+    if (!visual) retireCommentAfter();
+    else commentAfter?.successor?.discard();
     if (resetPresence) beforePreference = undefined;
     const retained = refresh && retainRoute(state, refresh);
     if (!retained) refreshingRoute = undefined;
@@ -298,6 +418,7 @@ export function createPendingScenePreviewActions(
       state;
     if (
       pendingScenePreview ||
+      state.heldCommentAfter !== visual ||
       sceneApplyHandoff?.successor ||
       (resetPresence && pendingSceneProposalPins.size)
     )
@@ -305,6 +426,17 @@ export function createPendingScenePreviewActions(
         ...(!retained && transitionTrajectory(undefined)),
         ...(resetPresence && { pendingSceneProposalPins: new Set<string>() }),
         pendingScenePreview: retained ?? null,
+        heldCommentAfter: visual,
+        heldCommentAfterCameraOnly: cameraOnly,
+        heldCommentAfterTrajectory: visual
+          ? cameraOnly
+            ? (held && held.camera) || state.heldCommentAfterTrajectory
+            : (commentAfter?.trajectory ?? null)
+          : null,
+        ...(visual &&
+          !state.heldCommentAfter && {
+            commentSurfaceEpoch: state.commentSurfaceEpoch + 1,
+          }),
         sceneApplyHandoff: sceneApplyHandoff
           ? withSuccessor(sceneApplyHandoff, undefined)
           : null,
@@ -544,8 +676,12 @@ export function createPendingScenePreviewActions(
     });
   }
 
-  function publish(before: SavedReviewSelection | null) {
+  function publish(
+    before: SavedReviewSelection | null,
+    pairedCommentCamera?: CommentAfterBase["camera"],
+  ) {
     if (!snapshot) return;
+    retireCommentAfter();
     commentFrame = undefined;
     beforePlacement = undefined;
     const { access, base, discovery, assets, combined, index } = snapshot;
@@ -632,9 +768,13 @@ export function createPendingScenePreviewActions(
     store.setState({
       ...transitionTrajectory(presentation.trajectory, trajectoryOwner?.key),
       ...(staleRejection && { sceneReviewNotice: null }),
+      heldCommentAfter: null,
+      heldCommentAfterTrajectory: null,
+      heldCommentAfterCameraOnly: false,
       pendingScenePreview: {
         etag: base.etag,
         presentation,
+        pairedCommentCamera,
         status,
         trajectoryOwner,
         pipelines: counterfactual?.beforePipelines ?? combined.afterPipelines,
@@ -714,9 +854,11 @@ export function createPendingScenePreviewActions(
     assets: ReadonlyMap<string, ScenePreviewAsset>,
     access: ScenePreviewAccess,
     failedAssets?: readonly SceneObject[],
-  ) {
+    producer?: AbortSignal,
+  ): boolean {
     const canonical = readBase();
     if (
+      producer?.aborted ||
       !access.isCurrent() ||
       !samePendingSceneBase(base, canonical) ||
       !Number.isSafeInteger(discovery.scene_revision) ||
@@ -724,6 +866,54 @@ export function createPendingScenePreviewActions(
       base.etag !== `"${discovery.scene_revision}"`
     )
       return false;
+    const hold = commentAfter;
+    const heldBase =
+      hold?.access === access && readHeldCommentAfterBase(store.getState());
+    let pairedCommentCamera: CommentAfterBase["camera"];
+    if (
+      hold &&
+      heldBase &&
+      store.getState().heldCommentAfter === hold.presentation &&
+      discovery.scene_revision === hold.revision + 1
+    ) {
+      // Only a discovery request may supply the successor to a held frame.
+      if (!producer) return false;
+      const { camera } = heldBase;
+      if (!hold.confirmedPin || camera?.revision !== discovery.scene_revision) {
+        // Discovery owns no camera authority. Keep its verified inputs private
+        // until the compiled query can be paired with this exact saved base.
+        // The producer may be replaced at the very same scene revision. Its
+        // signal outlives completion of the GETs, until the next generation.
+        hold.successor?.discard();
+        const onProducerAbort = () => {
+          if (commentAfter !== hold || hold.successor !== successor) return;
+          successor.discard();
+          // A replacement may hang at the same revision. If this candidate
+          // was the only reason to wait past the deadline, fall back now.
+          if (hold.deadlineElapsed) dropCommentAfter();
+        };
+        const successor = {
+          discovery,
+          publish: () =>
+            providePendingScenePreview(
+              base,
+              discovery,
+              assets,
+              access,
+              failedAssets,
+              producer,
+            ),
+          discard() {
+            producer.removeEventListener("abort", onProducerAbort);
+            if (hold.successor === successor) hold.successor = undefined;
+          },
+        };
+        hold.successor = successor;
+        producer.addEventListener("abort", onProducerAbort, { once: true });
+        return true;
+      }
+      pairedCommentCamera = camera;
+    }
     const index = indexCommentSceneProposals(
       access.projectId,
       discovery.proposals,
@@ -805,12 +995,136 @@ export function createPendingScenePreviewActions(
       blockedPublic,
     };
     refreshingRoute = undefined;
-    publish(before);
+    publish(before, pairedCommentCamera);
     return true;
   }
 
   return {
     clearPendingScenePreview,
+    captureCommentAfterRefresh() {
+      // TanStack may queue the mutation. Do not select whatever After happens
+      // to be painted when that older submission finally reaches transport.
+      const basis = current();
+      const frame = currentCommentFrame();
+      if (!basis || !frame?.rendererCurrent?.()) return;
+      return () => current() === basis && currentCommentFrame() === frame;
+    },
+    beginCommentAfterRefresh(
+      projectId: string,
+      revision: number,
+      {
+        preview_hit,
+        pinId,
+      }: Pick<CommentThreadCreate, "preview_hit"> & { pinId?: string },
+    ) {
+      // Invoked at actual create/reply dispatch. Retain the graph only if this
+      // renderer has already shown the exact composed After; never a draft
+      // side, an unpainted graph, or a proposed camera/marker/pipeline frame.
+      const basis = current();
+      const frame = currentCommentFrame();
+      const preview = store.getState().pendingScenePreview;
+      if (
+        commentAfter ||
+        !basis ||
+        basis.access !== editor(projectId) ||
+        (pinId !== undefined && !isPinCurrent(pinId)) ||
+        basis.base.etag !== `"${revision}"` ||
+        !frame?.rendererCurrent?.() ||
+        frame.suspendedHit ||
+        preview?.presentation !== frame.presentation ||
+        preview.before ||
+        preview.presentation.objects === basis.base.objects ||
+        preview.presentation.trajectory ||
+        preview.presentation.draftAnchors?.length ||
+        preview.pipelines?.size ||
+        (preview_hit &&
+          !basis.index.entries.some(
+            ({ proposal, pinIds }) =>
+              proposal.proposal_id === preview_hit.proposal_id &&
+              proposal.revision === preview_hit.revision &&
+              pinIds.some(isPinCurrent),
+          ))
+      )
+        return;
+      const hold: CommentAfterHold = {
+        access: basis.access,
+        base: basis.base,
+        discovery: basis.discovery,
+        pinIds: [
+          ...basis.index.byPin.keys(),
+          ...(pinId === undefined ? [] : [pinId]),
+        ],
+        files: pendingSceneAssetIdentity(basis.discovery, basis.assets),
+        assets: basis.assets,
+        trajectory: frame.trajectory,
+        presentation: frame.presentation,
+        rendererCurrent: frame.rendererCurrent,
+        revision,
+        proposalId: preview_hit?.proposal_id,
+        timeout: setTimeout(() => {
+          if (commentAfter !== hold) return;
+          // Keep the original deadline even while the exact current candidate
+          // waits for its receipt and paired camera. Supersession cannot
+          // borrow that exception or renew the hold.
+          hold.deadlineElapsed = true;
+          if (!hold.successor) dropCommentAfter();
+        }, 15_000),
+      };
+      commentAfter = hold;
+      return (receipt?: { revision: number; pinId: string }) => {
+        if (commentAfter !== hold) return;
+        if (
+          !receipt ||
+          receipt.revision !== revision + 1 ||
+          (pinId !== undefined && receipt.pinId !== pinId)
+        )
+          return dropCommentAfter();
+        hold.confirmedPin = receipt.pinId;
+        const latest = hold.latestDiscovery;
+        if (
+          latest &&
+          !latest.producer.aborted &&
+          !sameCommentAfterDiscovery(
+            hold.access.projectId,
+            hold.discovery,
+            latest.data,
+            hold.proposalId,
+            receipt.pinId,
+          )
+        )
+          return dropCommentAfter();
+        settleCommentAfter();
+      };
+    },
+    checkCommentAfterDiscovery(
+      discovery: Discovery,
+      access: ScenePreviewAccess,
+      producer: AbortSignal,
+      assets?: ReadonlyMap<string, ScenePreviewAsset>,
+    ) {
+      const hold = commentAfter;
+      if (!hold || hold.access !== access || producer.aborted) return;
+      if (
+        !readHeldCommentAfterBase(store.getState()) ||
+        !sameCommentAfterDiscovery(
+          hold.access.projectId,
+          hold.discovery,
+          discovery,
+          hold.proposalId,
+          hold.confirmedPin,
+        ) ||
+        // Compare file metadata in the admitted proposal order; discovery
+        // may reorder entries, but just proved the same file references.
+        (assets &&
+          pendingSceneAssetIdentity(hold.discovery, assets) !== hold.files)
+      )
+        return dropCommentAfter();
+      if (
+        hold.latestDiscovery?.producer !== producer ||
+        discovery.scene_revision >= hold.latestDiscovery.data.scene_revision
+      )
+        hold.latestDiscovery = { data: discovery, producer };
+    },
     confirmPublicSceneAssets(
       files: readonly PublicScenePreviewAsset[],
       access: ScenePreviewAccess,
@@ -946,7 +1260,36 @@ export function createPendingScenePreviewActions(
     readPendingSceneRenderObjects(
       presentation: ScenePresentation,
       canonical?: SceneReviewBase,
+      sampledSavedObjects?: SceneReviewBase["objects"],
     ) {
+      const state = store.getState();
+      const hold = commentAfter;
+      if (
+        state.heldCommentAfter === presentation &&
+        !state.heldCommentAfterCameraOnly &&
+        hold?.presentation === presentation &&
+        hold.access.isCurrent()
+      ) {
+        const held = readCommentAfterBase(
+          hold.base,
+          hold.revision,
+          hold.trajectory,
+        );
+        if (held && !held.cameraChanged) {
+          const { base } = held;
+          // Subscribe the display to URL renewal without trusting a sample
+          // from a render that predates the scoped query state.
+          const objects =
+            sampledSavedObjects === base.objects
+              ? sampledSavedObjects
+              : base.objects;
+          return withCurrentLeases(
+            presentation,
+            { ...base, objects },
+            hold.assets,
+          );
+        }
+      }
       const draft = snapshot;
       if (
         !draft ||
@@ -1001,6 +1344,7 @@ export function createPendingScenePreviewActions(
     },
     checkPendingScenePreview(state = store.getState(), previous?: EditorState) {
       currentCommentFrame();
+      if (settleCommentAfter(state)) return;
       if (beforePreference && !isSelected(state, beforePreference.selection))
         beforePreference = undefined;
       const preview = state.pendingScenePreview;
@@ -1042,7 +1386,7 @@ export function createPendingScenePreviewActions(
           state.sceneReview ||
           state.tool.activeTool !== null
         )
-          clearPendingScenePreview();
+          clearPendingScenePreview({ revalidate: true });
       } else if (
         preview.before &&
         !isSelected(state, preview.before) &&
@@ -1109,10 +1453,10 @@ export function createPendingScenePreviewActions(
         if (!assetsReady) {
           if (!sameRenderer || !previous.suspendedHit) commentFrame = undefined;
         } else if (!sameRenderer || previous.suspendedHit) {
-          commentFrame = { presentation, rendererCurrent };
+          commentFrame = { presentation, rendererCurrent, trajectory };
           if (sameRenderer && previous.suspendedHit)
             commentHits.set(previous.suspendedHit, commentFrame);
-        }
+        } else previous.trajectory = trajectory;
       }
       if (
         !current() ||
@@ -1157,6 +1501,12 @@ export function createPendingScenePreviewActions(
       presentation: ScenePresentation,
       stage?: "initial-asset-load",
     ) {
+      if (
+        commentAfter?.presentation === presentation &&
+        !stage &&
+        !store.getState().heldCommentAfterCameraOnly
+      )
+        dropCommentAfter();
       if (
         commentFrame?.presentation === presentation &&
         !(stage === "initial-asset-load" && commentFrame.suspendedHit)

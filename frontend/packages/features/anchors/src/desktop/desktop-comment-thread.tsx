@@ -137,9 +137,9 @@ export function DesktopCommentThread({
     return submission.registerComposer(
       selection,
       draft.isCurrent,
-      (version, _deleted, savedGroup) => {
-        if (savedGroup && !draft.isCurrent(version))
-          return groupDraft.retainEditsAfterSave(savedGroup);
+      (version, _deleted, savedPlacement) => {
+        if (savedPlacement && !draft.isCurrent(version))
+          return groupDraft.retainEditsAfterSave(savedPlacement);
         if (!draft.isCurrent(version))
           return hasDraft || draft.hasUnrenderedEdits();
         draft.change();

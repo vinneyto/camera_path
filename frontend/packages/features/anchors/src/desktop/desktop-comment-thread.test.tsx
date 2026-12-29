@@ -1808,12 +1808,13 @@ function mockScreenshot() {
 }
 
 it.each([
-  { mobile: false, screenshot: true },
-  { mobile: true, screenshot: true },
-  { mobile: false, screenshot: false },
+  { mobile: false, screenshot: true, heldFence: false },
+  { mobile: true, screenshot: true, heldFence: false },
+  { mobile: false, screenshot: false, heldFence: false },
+  { mobile: false, screenshot: false, heldFence: true },
 ])(
-  "reopens an initial draft for explicit recovery ($mobile, screenshot=$screenshot)",
-  async ({ mobile, screenshot }) => {
+  "reopens an initial draft for explicit recovery ($mobile, screenshot=$screenshot, held=$heldFence)",
+  async ({ mobile, screenshot, heldFence }) => {
     identity.mobile = mobile;
     const test = setup({
       capture: screenshot,
@@ -1863,6 +1864,34 @@ it.each([
       fireEvent.click(close());
       expect(screen.queryByRole("textbox")).toBeNull();
       test.replyFromAnotherEditor(pinB.id, "A normal intervening edit");
+      if (mobile) {
+        // Closing the native contact retires its placement even without a
+        // held After. The original annotation/files are data, not a hit.
+        expect(
+          screen.queryByRole("button", { name: "Retry original comment" }),
+        ).toBeNull();
+        fireEvent.click(
+          screen.getByRole("button", { name: "Check original save" }),
+        );
+        await screen.findByText(/No saved comment was found/);
+        expect(test.receiptReads).toEqual([
+          `${pinsUrl}/thread-receipts/${test.writes[0].body.client_message_id}`,
+        ]);
+        fireEvent.click(
+          screen.getByRole("button", { name: "Continue with a new comment" }),
+        );
+        expect(await screen.findByText(text)).toBeTruthy();
+        for (const filename of [
+          "reference.png",
+          "plan.pdf",
+          "comment-screenshot.png",
+        ])
+          expect(
+            screen.getByRole("link", { name: `Download original ${filename}` }),
+          ).toBeTruthy();
+        expect(test.writes).toHaveLength(1);
+        return;
+      }
       fireEvent.click(
         screen.getByRole("button", { name: "Retry original comment" }),
       );
@@ -1887,6 +1916,13 @@ it.each([
       ).toBeNull();
       fireEvent.click(close());
       expect(reopen.isConnected).toBe(false);
+      if (heldFence)
+        act(() =>
+          test.store.setState((state) => ({
+            heldCommentAfter: { objects: [] },
+            commentSurfaceEpoch: state.commentSurfaceEpoch + 1,
+          })),
+        );
       fireEvent.click(
         screen.getByRole("button", { name: "Reopen original draft" }),
       );
@@ -1907,6 +1943,16 @@ it.each([
             .getAttribute("src"),
         ).toBe("data:image/png;base64,AAAA");
       expect(test.writes).toHaveLength(2);
+      if (heldFence) {
+        fireEvent.click(confirm);
+        act(() => test.store.setState({ heldCommentAfter: null }));
+        fireEvent.click(confirm);
+        await within(review()).findByText(text);
+        expect(test.writes).toHaveLength(2);
+        expect(test.threads.get("new-pin")).toBeUndefined();
+        expect(input().value).toBe("");
+        return;
+      }
       fireEvent.click(confirm);
       await waitFor(() =>
         expect(test.threads.get("new-pin")?.pin.text).toBe(text),

@@ -2,6 +2,7 @@ import type {
   EditorState,
   EditorStoreApi,
   SavedReviewSelection,
+  SceneApplyHandoff,
   SceneReviewAfter,
   SceneReviewBase,
   SceneReviewIntent,
@@ -18,7 +19,10 @@ import {
   type ReviewedScenePair,
   type SceneApplyAccess,
 } from "./create-comment-scene-apply";
-import { createPendingScenePreviewActions } from "./create-pending-scene-preview-actions";
+import {
+  createPendingScenePreviewActions,
+  type CommentAfterBase,
+} from "./create-pending-scene-preview-actions";
 import { commentSceneProposalKey } from "./comment-scene-proposal-key";
 
 export function createSceneReviewActions(store: EditorStoreApi) {
@@ -26,6 +30,11 @@ export function createSceneReviewActions(store: EditorStoreApi) {
     | {
         projectId: string;
         readBase: () => SceneReviewBase | null;
+        readCommentAfterBase?: (
+          previous: SceneReviewBase,
+          revision: number,
+          trajectory: SceneApplyHandoff["heldTrajectory"],
+        ) => CommentAfterBase | undefined;
         isCurrent: (pinId: string) => boolean;
         readOnly: boolean;
         refreshAssets?: (
@@ -79,6 +88,8 @@ export function createSceneReviewActions(store: EditorStoreApi) {
         throw new Error("Scene refresh is unavailable.");
       return scope.refreshAssets(signal, ownsCandidate, rediscover);
     },
+    (previous, revision, trajectory) =>
+      scope?.readCommentAfterBase?.(previous, revision, trajectory),
   );
 
   function failSceneReview(intent: SceneReviewIntent, text: string) {
@@ -209,6 +220,7 @@ export function createSceneReviewActions(store: EditorStoreApi) {
       isCurrent: (pinId: string) => boolean = () => true,
       refreshAssets?: NonNullable<typeof scope>["refreshAssets"],
       readOnly = false,
+      readCommentAfterBase?: NonNullable<typeof scope>["readCommentAfterBase"],
     ) {
       scope?.disconnect();
       const unsubscribe = store.subscribe((state, previous) => {
@@ -224,6 +236,7 @@ export function createSceneReviewActions(store: EditorStoreApi) {
         isCurrent,
         readOnly,
         refreshAssets,
+        readCommentAfterBase,
         disconnect() {
           if (scope !== lease) return;
           scope = undefined;

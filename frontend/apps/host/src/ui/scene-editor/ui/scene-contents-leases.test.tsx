@@ -2,14 +2,24 @@
 import {
   EditorActionsProvider,
   createEditorActions,
+  useEditorActions,
 } from "@camera-path/actions";
 import {
   getGetProjectQueryKey,
+  getGetCompiledTrajectoryQueryKey,
+  getListCommentPinsQueryKey,
   getListSceneObjectsQueryKey,
   type getProjectResponseSuccess,
+  type getCompiledTrajectoryResponseSuccess,
   type listSceneObjectsResponseSuccess,
 } from "@camera-path/api/client/generated/client";
 import { AuthProvider } from "@camera-path/api/identity/auth-provider";
+import {
+  getProjectRevision,
+  forgetProjectRevision,
+  rememberProjectRevision,
+} from "@camera-path/api/client/orval-fetch";
+import { useSubmitCommentThreadMessage } from "@camera-path/actions/mutations/comment-pins/use-submit-comment-thread-message";
 import { editorSessionQueryKey } from "@camera-path/api/identity/editor-session-query-key";
 import { useSceneServices } from "@camera-path/scene-runtime/viewport/scene-services-provider";
 import { ViewportProvider } from "@camera-path/scene-runtime/viewport/viewport-provider";
@@ -27,6 +37,11 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { SceneContents } from "./scene-contents";
+import { readOrdinaryCommentScope } from "./read-ordinary-comment-scope";
+import { FrameTrajectoryContext } from "@camera-path/api/resources/use-displayed-trajectory";
+import { useContext } from "react";
+import { useSceneModelSources } from "@camera-path/scene-runtime/surface/ui/scene-surface-provider";
+import { sceneModelSourceKey } from "@camera-path/types/scene-model-source-key";
 
 // Only the graphics boundary is stubbed. SceneContents, canonical resource
 // observers, discovery, authority, presentation and render-list actions are real.
@@ -45,17 +60,24 @@ vi.mock("@react-three/fiber", async (load) => {
     useFrame: () => {},
   };
 });
-vi.mock("@camera-path/scene-runtime/surface", () => ({
-  useGaussianRenderingBackend: () => null,
-  SceneSurfaceProvider: ({ children }: React.PropsWithChildren) => children,
-}));
+vi.mock("@camera-path/scene-runtime/surface", async (load) => {
+  const backend = { container: null, dispose: () => {} };
+  return {
+    ...(await load<typeof import("@camera-path/scene-runtime/surface")>()),
+    useGaussianRenderingBackend: () => backend,
+  };
+});
 vi.mock("@camera-path/scene-runtime/viewport/scene-frame-capture", () => ({
   SceneFrameCapture: () => null,
 }));
 vi.mock("./scene-hover-effect", () => ({ SceneHoverEffect: () => null }));
 vi.mock("./scene-select-effect", () => ({ SceneSelectEffect: () => null }));
 
-const session = { user_id: "editor", username: "editor" };
+const session = {
+  user_id: "editor",
+  username: "editor",
+  session_id: "lease-session",
+};
 const id = "lease-project";
 const otherId = "other-project";
 const shape: SceneObject = {
@@ -96,6 +118,11 @@ const discovery: PendingCommentSceneDiffs = {
       receipt: null,
       operations: [
         { op: "set_viewport_background", changes: { light: "#ff0000" } },
+        {
+          op: "update_model",
+          object_id: shape.id,
+          changes: { name: "After model", position: [1, 0, 0] },
+        },
       ],
     },
   ],
@@ -103,20 +130,53 @@ const discovery: PendingCommentSceneDiffs = {
 
 function RenderProbe() {
   const { renderObjects, reviewAfter } = useSceneServices();
+  const { trajectory, readOnly } = useContext(FrameTrajectoryContext)!;
+  const source = useSceneModelSources();
   const object = renderObjects?.find(({ id }) => id === shape.id);
   return (
     <output
       data-file={object?.library_asset_file_id}
       data-preview={reviewAfter?.appearance?.background?.light}
+      data-clock={trajectory?.timeline?.duration_seconds}
+      data-camera-revision={trajectory?.revision}
+      data-route={trajectory?.position_segments[0]?.p0[2]}
+      data-read-only={readOnly}
+      data-source={source?.id}
+      data-source-key={object && sceneModelSourceKey(object)}
     >
       {object?.download_url}
     </output>
   );
 }
 
+function ReplyProbe() {
+  const actions = useEditorActions();
+  const mutation = useSubmitCommentThreadMessage(actions);
+  return (
+    <button
+      onClick={() =>
+        void mutation
+          .submit({
+            kind: "append",
+            pinId: "pin",
+            body: {
+              text: "Exact pending reply",
+              client_message_id: "fa70a33b-8b5a-42e5-bc95-84b1427fb626",
+            },
+          })
+          .catch(() => undefined)
+      }
+    >
+      Reply
+    </button>
+  );
+}
+
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
+  forgetProjectRevision(id);
 });
 
 it.each([
@@ -124,6 +184,30 @@ it.each([
   ["custom", "revision", { background: { light: "#d8c8b7" } }],
   ["custom", "file", { vignette: { enabled: true } }],
   ["custom", "session", { background: { dark: "#39302b" } }],
+  ["custom", "held-session", { background: { dark: "#39302b" } }],
+  ["custom", "held-clock", { background: { dark: "#39302b" } }],
+  ["custom", "held-route", { background: { dark: "#39302b" } }],
+  ["custom", "held-restamp", { background: { dark: "#39302b" } }],
+  ["custom", "held-camera-missing", { background: { dark: "#39302b" } }],
+  ["custom", "held-camera-foreign", { background: { dark: "#39302b" } }],
+  ["custom", "held-camera-old", { background: { dark: "#39302b" } }],
+  ["custom", "held-camera-change", { background: { dark: "#39302b" } }],
+  ["custom", "held-matrix-loading", { background: { dark: "#39302b" } }],
+  ["custom", "held-matrix-empty", { background: { dark: "#39302b" } }],
+  ["custom", "held-matrix-before-change", { background: { dark: "#39302b" } }],
+  ["custom", "held-matrix-before-same", { background: { dark: "#39302b" } }],
+  ["custom", "held-matrix-camera-first", { background: { dark: "#39302b" } }],
+  ["custom", "held-matrix-superseded", { background: { dark: "#39302b" } }],
+  ["custom", "held-matrix-superseded-before-deadline-fresh", undefined],
+  ["custom", "held-matrix-superseded-before-deadline-hung", undefined],
+  ["custom", "held-matrix-superseded-after-deadline-fresh", undefined],
+  ["custom", "held-matrix-superseded-after-deadline-hung", undefined],
+  [
+    "custom",
+    "held-matrix-superseded-change",
+    { background: { dark: "#39302b" } },
+  ],
+  ["custom", "held-file", { background: { dark: "#39302b" } }],
   ["custom", "project", { background: { light: "#d8c8b7" } }],
 ] as const)(
   "renews the %s scene lease without republishing, then fences a changed %s owner",
@@ -134,7 +218,22 @@ it.each([
     const client = new QueryClient({
       defaultOptions: { queries: { retry: false, staleTime: Infinity } },
     });
-    const features = [{ project: { scene: [RenderProbe] } }];
+    const features = [{ project: { scene: [RenderProbe, ReplyProbe] } }];
+    const post = Promise.withResolvers<Response>();
+    const refreshedDiscovery = Promise.withResolvers<Response>();
+    const replacementDiscovery = Promise.withResolvers<Response>();
+    const superseded = ending.startsWith("held-matrix-superseded");
+    const deadlineCase = ending.includes("deadline");
+    const afterDeadline = ending.includes("after-deadline");
+    const replacementChanged = ending === "held-matrix-superseded-change";
+    const producers: (AbortSignal | null | undefined)[] = [];
+    let posted = false;
+    let holdDiscovery = false;
+    let blockLaterDiscovery = false;
+    let discoveryReads = 0;
+    const lateCamera = ending.startsWith("held-camera-");
+    const matrix = ending.startsWith("held-matrix-");
+    const provide = vi.spyOn(actions, "providePendingScenePreview");
     // Sample the renderer's query-driven update before the review actions have
     // sampled that same read via their imperative canonical check or discovery.
     let holdReviewSync = false;
@@ -150,12 +249,31 @@ it.each([
     });
     vi.stubGlobal(
       "fetch",
-      vi.fn((path: string) => {
+      vi.fn((path: string, init?: RequestInit) => {
+        if (
+          path === `/api/v1/projects/${id}/comment-pins/pin/thread` &&
+          init?.method === "POST"
+        ) {
+          expect(new Headers(init.headers).get("If-Match")).toBe('"7"');
+          posted = true;
+          holdDiscovery = true;
+          return post.promise;
+        }
         if (
           !holdReviewSync &&
           path === `/api/v1/projects/${id}/comment-scene-diffs`
-        )
-          return Promise.resolve(Response.json(discovery));
+        ) {
+          discoveryReads++;
+          producers.push(init?.signal);
+          if (blockLaterDiscovery && superseded)
+            return replacementDiscovery.promise.then((response) =>
+              response.clone(),
+            );
+          if (blockLaterDiscovery) return new Promise(() => {});
+          return holdDiscovery
+            ? refreshedDiscovery.promise.then((response) => response.clone())
+            : Promise.resolve(Response.json(discovery));
+        }
         return new Promise(() => {});
       }),
     );
@@ -172,15 +290,16 @@ it.each([
     function putProject(
       project: string,
       value: ViewportAppearance | undefined,
+      revision = 7,
     ) {
       client.setQueryData<getProjectResponseSuccess>(
         getGetProjectQueryKey(project),
         {
           status: 200,
-          headers: new Headers({ ETag: '"7"' }),
+          headers: new Headers({ ETag: `"${revision}"` }),
           data: {
             id: project,
-            revision: 7,
+            revision,
             name: "Project",
             anchor_count: 0,
             segment_count: 0,
@@ -188,6 +307,47 @@ it.each([
           },
         },
       );
+    }
+    function putRoute(revision: number, clock = 14, z = 2, projectId = id) {
+      const trajectory: getCompiledTrajectoryResponseSuccess["data"] = {
+        project_id: projectId,
+        revision,
+        duration_seconds: clock ? 4 : 0,
+        timeline: clock ? { duration_seconds: clock } : undefined,
+        total_length: clock ? 3 : 0,
+        warnings: [],
+        arc_length_table: [],
+        position_segments: clock
+          ? [
+              {
+                source_segment_id: "segment",
+                p0: [0, 0, z],
+                p1: [1, 0, z],
+                p2: [2, 0, z],
+                p3: [3, 0, z],
+                length: 3,
+              },
+            ]
+          : [],
+        camera_track: {
+          default_aim: { kind: "follow_path" },
+          default_orientation: {},
+          world_up: [0, 1, 0],
+          keyframes: [],
+          orientation_keyframes: [],
+          depth_of_field_keyframes: [],
+        },
+        motion_profile: { default_speed: 1, keyframes: [] },
+      };
+      client.setQueryData<getCompiledTrajectoryResponseSuccess>(
+        getGetCompiledTrajectoryQueryKey(id),
+        {
+          status: 200,
+          headers: new Headers({ ETag: `"${revision}"` }),
+          data: trajectory,
+        },
+      );
+      return trajectory;
     }
     function tree(project: string) {
       return (
@@ -211,12 +371,25 @@ it.each([
       );
     }
     client.setQueryData(editorSessionQueryKey, session);
+    rememberProjectRevision(id, 7);
+    client.setQueryData(getListCommentPinsQueryKey(id), {
+      status: 200,
+      data: [{ id: "pin" }],
+      headers: new Headers({ ETag: '"7"' }),
+    });
     putProject(id, appearance);
     putScene(shape);
+    const route =
+      ending.startsWith("held-") && ending !== "held-matrix-loading"
+        ? putRoute(7, ending === "held-matrix-empty" ? 0 : 14)
+        : null;
     const mounted = render(tree(id));
     try {
       const output = screen.getByRole("status");
       await waitFor(() => expect(output.dataset.preview).toBe("#ff0000"));
+      const source = output.dataset.source;
+      const sourceKey = output.dataset.sourceKey;
+      expect(source).toBeDefined();
       expect(output.textContent).toBe("/lease-old");
       const preview = store.getState().pendingScenePreview!.presentation;
       const editor = actions.getSceneReviewEditor(id)!;
@@ -233,6 +406,363 @@ it.each([
       expect(output.dataset.file).toBe("file");
 
       holdReviewSync = false;
+      if (ending.startsWith("held-")) {
+        const preHoldEpoch = store.getState().commentSurfaceEpoch;
+        const selected = { kind: "comment", id: "pin" } as const;
+        if (superseded) act(() => actions.selectMobilePoint(selected));
+        act(() =>
+          actions.recordSceneReviewFrame(preview, true, route, () => true),
+        );
+        const initialHit = actions.readCommentPreviewHit(preview, shape.id);
+        if (superseded) {
+          expect(initialHit).toBeDefined();
+          expect(
+            actions.getPendingReviewedPair(preview, selected),
+          ).not.toBeNull();
+        }
+        const schedule = globalThis.setTimeout;
+        let expireHold: (() => void) | undefined;
+        if (deadlineCase) {
+          vi.spyOn(globalThis, "setTimeout").mockImplementation(
+            (callback, delay, ...args) => {
+              if (delay === 15_000) {
+                expect(expireHold).toBeUndefined();
+                expireHold = () => callback(...args);
+                return schedule(() => {}, delay);
+              }
+              return schedule(callback, delay, ...args);
+            },
+          );
+        }
+        act(() => screen.getByRole("button", { name: "Reply" }).click());
+        await waitFor(() => expect(posted).toBe(true));
+        act(() => putScene(fresh, 8)); // only the scene list has caught up
+        expect(store.getState().pendingScenePreview).toBeNull();
+        expect(store.getState().heldCommentAfter).toBe(preview);
+        expect(store.getState().commentSurfaceEpoch).toBe(preHoldEpoch + 1);
+        expect(output.dataset.preview).toBe("#ff0000");
+        expect(output.textContent).toBe("/lease-fresh");
+        expect(output.dataset.source).toBe(source);
+        expect(output.dataset.sourceKey).toBe(sourceKey);
+        expect(screen.getByRole("status")).toBe(output);
+        if (ending === "held-restamp") {
+          act(() => putScene({ ...fresh, download_url: "/lease-fresher" }, 8));
+          await waitFor(() =>
+            expect(output.textContent).toBe("/lease-fresher"),
+          );
+          expect(store.getState().heldCommentAfter).toBe(preview);
+          expect(output.dataset.source).toBe(source);
+          expect(output.dataset.sourceKey).toBe(sourceKey);
+          act(() => putScene(fresh, 8));
+        }
+        if (ending === "held-session") {
+          act(() => client.setQueryData(editorSessionQueryKey, null));
+        } else if (ending === "held-file") {
+          act(() =>
+            putScene(
+              {
+                ...fresh,
+                library_asset_file_id: "replacement",
+                download_url: "/lease-replacement",
+              },
+              8,
+            ),
+          );
+          expect(store.getState().heldCommentAfter).toBeNull();
+          expect(
+            actions.readPendingSceneRenderObjects(preview)[0]?.download_url,
+          ).toBe("/lease-old");
+        } else if (matrix) {
+          act(() => putProject(id, appearance, 8));
+          expect(store.getState().heldCommentAfter).toBe(preview);
+        } else if (lateCamera) {
+          act(() => {
+            if (ending === "held-camera-missing")
+              client.removeQueries({
+                queryKey: getGetCompiledTrajectoryQueryKey(id),
+              });
+            if (ending === "held-camera-foreign") putRoute(8, 92, 40, otherId);
+            if (ending === "held-camera-old") putRoute(7, 92, 40);
+            putProject(id, appearance, 8);
+          });
+          expect(store.getState().heldCommentAfter).toBe(preview);
+        } else {
+          act(() =>
+            putRoute(
+              8,
+              ending === "held-clock" ? 22 : 14,
+              ending === "held-route" ? 5 : 2,
+            ),
+          );
+          // A compiled read on its own cannot drive the held graph.
+          expect(store.getState().heldCommentAfter).toBe(preview);
+          await waitFor(() => expect(output.dataset.clock).toBe("14"), {
+            timeout: 500,
+          });
+          expect(output.dataset.route).toBe("2");
+          act(() => putProject(id, appearance, 8));
+          expect(store.getState().heldCommentAfter).toBe(preview);
+          expect(store.getState().heldCommentAfterCameraOnly).toBe(
+            ending !== "held-restamp",
+          );
+          await waitFor(() =>
+            expect(output.dataset.clock).toBe(
+              ending === "held-clock" ? "22" : "14",
+            ),
+          );
+          expect(output.dataset.route).toBe(
+            ending === "held-route" ? "5" : "2",
+          );
+        }
+        if (matrix) {
+          const loading = ending === "held-matrix-loading";
+          const empty = ending === "held-matrix-empty";
+          const cameraFirst = ending === "held-matrix-camera-first";
+          const changed = cameraFirst || ending === "held-matrix-before-change";
+          const nextClock = changed ? 22 : empty || loading ? 0 : 14;
+          function successorCamera() {
+            putRoute(8, nextClock, changed ? 5 : 2);
+          }
+          async function acknowledgeReply() {
+            await act(async () =>
+              post.resolve(
+                Response.json(
+                  { pin: { id: "pin" }, message: { id: "reply" } },
+                  { status: 201, headers: { ETag: '"8"' } },
+                ),
+              ),
+            );
+          }
+          if (loading) {
+            act(() => putRoute(8, 92, 40, otherId));
+            await acknowledgeReply();
+          }
+          if (cameraFirst) act(successorCamera);
+          if (ending === "held-matrix-before-change") {
+            // Mark the pin query invalidated before A settles so the POST's
+            // normal invalidation won't start B in this same-request control.
+            await act(async () =>
+              client.invalidateQueries({
+                queryKey: getListCommentPinsQueryKey(id),
+                exact: true,
+                refetchType: "none",
+              }),
+            );
+          }
+          provide.mockClear();
+          await act(async () =>
+            refreshedDiscovery.resolve(
+              Response.json({ ...discovery, scene_revision: 8 }),
+            ),
+          );
+          await waitFor(() => expect(provide).toHaveBeenCalled());
+          expect(store.getState().pendingScenePreview).toBeNull();
+          expect(actions.captureCommentSurface()()).toBe(false);
+          expect(output.dataset.readOnly).toBe("true");
+          if (!cameraFirst) {
+            expect(output.dataset.preview).toBe("#ff0000");
+            expect(output.dataset.cameraRevision).toBe(
+              loading ? undefined : "7",
+            );
+          }
+          blockLaterDiscovery = true;
+          if (superseded) {
+            const reads = discoveryReads;
+            const producerA = producers.at(-1);
+            expect(producerA?.aborted).toBe(false);
+            const frozenSurface = actions.captureCommentSurface();
+            if (afterDeadline) {
+              expect(expireHold).toBeTypeOf("function");
+              act(expireHold!);
+              // Only this still-current staged candidate can wait past the
+              // deadline, and it has no authority before camera and receipt.
+              expect(store.getState().heldCommentAfter).toBe(preview);
+              expect(store.getState().pendingScenePreview).toBeNull();
+            }
+            const pinsKey = getListCommentPinsQueryKey(id);
+            await act(async () =>
+              client.invalidateQueries({ queryKey: pinsKey, exact: true }),
+            );
+            expect(discoveryReads).toBe(reads + 1);
+            const producerB = producers.at(-1);
+            expect(producerB).not.toBe(producerA);
+            expect(producerB?.aborted).toBe(false);
+            act(successorCamera);
+            await acknowledgeReply();
+            expect(getProjectRevision(id)).toBe(8);
+            // B is already at the transport, but hasn't returned. A must
+            // not regain authority just because both replies would use ETag 8.
+            expect(store.getState().pendingScenePreview).toBeNull();
+            expect(producerA?.aborted).toBe(true);
+            expect(frozenSurface()).toBe(false);
+            expect(
+              actions.readCommentPreviewHit(preview, shape.id),
+            ).toBeUndefined();
+            expect(actions.isCommentPreviewHitCurrent(initialHit!)).toBe(false);
+            if (!afterDeadline)
+              expect(readOrdinaryCommentScope(store, selected)).toBeUndefined();
+            expect(
+              actions.getPendingReviewedPair(preview, selected),
+            ).toBeNull();
+            expect(actions.captureCommentAfterRefresh()).toBeUndefined();
+            if (deadlineCase) {
+              if (!afterDeadline) {
+                expect(output.dataset.readOnly).toBe("true");
+                expect(expireHold).toBeTypeOf("function");
+                act(expireHold!);
+              }
+              expect(store.getState().heldCommentAfter).toBeNull();
+              expect(store.getState().heldCommentAfterTrajectory).toBeNull();
+              expect(store.getState().pendingScenePreview).toBeNull();
+              expect(output.dataset.readOnly).toBe("false");
+              expect(actions.captureCommentSurface()()).toBe(true);
+              expect(producerB?.aborted).toBe(false);
+              expect(store.getState().commentSurfaceEpoch).toBe(
+                preHoldEpoch + 1,
+              );
+            } else expect(output.dataset.readOnly).toBe("true");
+            expect(discoveryReads).toBe(reads + 1);
+            if (ending.endsWith("hung")) return; // B never returns.
+            await act(async () =>
+              replacementDiscovery.resolve(
+                Response.json({
+                  ...discovery,
+                  scene_revision: 8,
+                  proposals: !replacementChanged
+                    ? discovery.proposals
+                    : discovery.proposals.map((proposal) => ({
+                        ...proposal,
+                        revision: 2,
+                        operations: [
+                          ...proposal.operations,
+                          {
+                            op: "set_viewport_background",
+                            changes: { light: "#00ff00" },
+                          },
+                        ],
+                      })),
+                }),
+              ),
+            );
+            await waitFor(() =>
+              expect(store.getState().pendingScenePreview?.etag).toBe('"8"'),
+            );
+            expect(output.dataset.preview).toBe(
+              replacementChanged ? "#00ff00" : "#ff0000",
+            );
+            expect(output.dataset.cameraRevision).toBe("8");
+            expect(discoveryReads).toBe(reads + 2);
+            expect(producers.at(-1)).toBe(producerB);
+            const next = store.getState().pendingScenePreview!.presentation;
+            expect(next).not.toBe(preview);
+            expect(
+              actions.getPendingReviewedPair(next, selected)?.revision,
+            ).toBe(replacementChanged ? 2 : 1);
+            return;
+          }
+          const reads = discoveryReads;
+          if (!cameraFirst) act(successorCamera);
+          if (!loading) {
+            expect(store.getState().pendingScenePreview).toBeNull();
+            expect(actions.captureCommentSurface()()).toBe(false);
+            await waitFor(() =>
+              expect(output.dataset.preview).toBe(
+                changed ? undefined : "#ff0000",
+              ),
+            );
+            expect(output.dataset.clock).toBe(
+              nextClock ? String(nextClock) : undefined,
+            );
+            expect(discoveryReads).toBe(reads);
+            if (ending === "held-matrix-before-change") {
+              act(() => putRoute(8, 92, 40, otherId));
+              expect(output.dataset.clock).toBe("22");
+            }
+            await acknowledgeReply();
+            if (ending === "held-matrix-before-change") {
+              expect(store.getState().pendingScenePreview).toBeNull();
+              expect(actions.captureCommentSurface()()).toBe(false);
+              act(successorCamera);
+              expect(discoveryReads).toBe(reads);
+            }
+          }
+          await waitFor(() =>
+            expect(store.getState().pendingScenePreview?.etag).toBe('"8"'),
+          );
+          await waitFor(() => expect(output.dataset.preview).toBe("#ff0000"));
+          expect(output.dataset.cameraRevision).toBe("8");
+          expect(output.dataset.clock).toBe(
+            nextClock ? String(nextClock) : undefined,
+          );
+        } else if (ending === "held-restamp" || lateCamera) {
+          await act(async () =>
+            post.resolve(
+              Response.json(
+                { pin: { id: "pin" }, message: { id: "reply" } },
+                { status: 201, headers: { ETag: '"8"' } },
+              ),
+            ),
+          );
+          expect(getProjectRevision(id)).toBe(8);
+          expect(store.getState().heldCommentAfter).toBe(preview);
+          provide.mockClear();
+          await act(async () =>
+            refreshedDiscovery.resolve(
+              Response.json({ ...discovery, scene_revision: 8 }),
+            ),
+          );
+          if (lateCamera) {
+            await waitFor(() => expect(provide).toHaveBeenCalled());
+            expect(store.getState().heldCommentAfter).toBe(preview);
+            expect(store.getState().pendingScenePreview).toBeNull();
+            expect(actions.captureCommentSurface()()).toBe(false);
+            expect(output.dataset.readOnly).toBe("true");
+            expect(output.dataset.clock).toBe("14");
+            expect(output.dataset.route).toBe("2");
+            expect(output.dataset.source).toBe(source);
+            expect(output.dataset.sourceKey).toBe(sourceKey);
+            const reads = discoveryReads;
+            const changed = ending === "held-camera-change";
+            act(() => putRoute(8, changed ? 22 : 14, changed ? 5 : 2));
+            await waitFor(() =>
+              expect(output.dataset.route).toBe(changed ? "5" : "2"),
+            );
+            expect(output.dataset.clock).toBe(changed ? "22" : "14");
+            expect(discoveryReads).toBe(reads);
+          }
+          await waitFor(() =>
+            expect(store.getState().pendingScenePreview?.etag).toBe('"8"'),
+          );
+          expect(output.dataset.preview).toBe("#ff0000");
+        } else {
+          await act(async () =>
+            post.resolve(
+              Response.json(
+                {
+                  detail: "Scene revision conflict",
+                  code: "revision_conflict",
+                },
+                { status: 409 },
+              ),
+            ),
+          );
+          expect(getProjectRevision(id)).toBe(7);
+        }
+        await waitFor(() =>
+          expect(store.getState().heldCommentAfter).toBeNull(),
+        );
+        await waitFor(() =>
+          expect(output.textContent).toBe(
+            ending === "held-file" ? "/lease-replacement" : "/lease-fresh",
+          ),
+        );
+        if (ending !== "held-session")
+          expect(output.dataset.source).toBe(source);
+        if (ending === "held-file")
+          expect(output.dataset.sourceKey).not.toBe(sourceKey);
+        else expect(output.dataset.sourceKey).toBe(sourceKey);
+        expect(store.getState().commentSurfaceEpoch).toBe(preHoldEpoch + 1);
+      }
       act(() => {
         if (ending === "revision")
           putScene({ ...fresh, download_url: "/other-revision" }, 8);
@@ -254,8 +784,13 @@ it.each([
         }
       });
       if (ending === "project") mounted.rerender(tree(otherId));
-      await waitFor(() => expect(output.dataset.preview).toBeUndefined());
-      if (ending === "session" || ending === "project")
+      if (ending !== "held-restamp" && !lateCamera && !matrix)
+        await waitFor(() => expect(output.dataset.preview).toBeUndefined());
+      if (
+        ending === "session" ||
+        ending === "held-session" ||
+        ending === "project"
+      )
         expect(editor.signal.aborted).toBe(true);
       if (ending === "revision" || ending === "file" || ending === "project")
         expect(output.textContent).toBe(`/other-${ending}`);

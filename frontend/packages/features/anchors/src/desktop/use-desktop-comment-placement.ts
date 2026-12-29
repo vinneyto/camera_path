@@ -6,6 +6,7 @@ import type { DesktopCommentSelection } from "@camera-path/types/editor-state";
 import { usePointerTap } from "@camera-path/ui-kit/lib/use-pointer-tap";
 import { useOnSceneWriteRetirement } from "@camera-path/actions/use-on-scene-write-retirement";
 import { useSceneWriteGuard } from "@camera-path/actions/use-scene-write-guard";
+import { useEditorActions } from "@camera-path/actions";
 import { addAfterEffect, useThree, type RootState } from "@react-three/fiber";
 import {
   useEffect,
@@ -26,6 +27,8 @@ export function useDesktopCommentPlacement(
 ) {
   const canvas = useThree((state) => state.gl.domElement);
   const allowed = useSceneWriteGuard();
+  const { captureCommentSurface } = useEditorActions();
+  const ownsHit = useRef<() => boolean>(undefined);
   const camera = useThree((state) => state.camera);
   const size = useThree((state) => state.size);
   const movePointer = useThree((state) => state.events.handlers?.onPointerMove);
@@ -48,6 +51,7 @@ export function useDesktopCommentPlacement(
   }
   const tap = usePointerTap<SceneSurfaceHit>({
     onTap: (hit) => {
+      if (!ownsHit.current?.()) return;
       const placement = hit.groupCommentPlacement;
       const down = downHit.current;
       if (placement || down?.groupCommentPlacement) {
@@ -74,6 +78,7 @@ export function useDesktopCommentPlacement(
   function clear() {
     tap.cancel();
     downHit.current = null;
+    ownsHit.current = undefined;
     setPreview(null);
   }
   useOnSceneWriteRetirement(clear);
@@ -257,6 +262,9 @@ export function useDesktopCommentPlacement(
   useSceneEvent("surfacePointerDown", ({ hit, event: { nativeEvent } }) => {
     clear();
     if (!accepts(nativeEvent) || nativeEvent.button !== 0) return;
+    const current = captureCommentSurface();
+    if (!current()) return;
+    ownsHit.current = current;
     downHit.current = hit;
     tap.handlePointerDown(hit, nativeEvent);
   });
