@@ -97,7 +97,9 @@ export function discoveryGates(initialRevision, count) {
 // Runs as a Playwright init script. No product state writes, request headers,
 // extra GETs, captures or renderer invalidations. Keep the actual fetch/json
 // promises; observe the body the app read, not Playwright route completion.
-export function installAfterSettlement(discovery) {
+export function installAfterSettlement(config) {
+  const { discovery, annotated } =
+    typeof config === "string" ? { discovery: config } : config;
   const nativeFetch = window.fetch;
   const nativeJson = Response.prototype.json;
   const generations = new WeakMap();
@@ -224,18 +226,37 @@ export function installAfterSettlement(discovery) {
   const acknowledgements = new WeakMap();
   let presentationId = 0;
   let rendererId = 0;
+  const sceneRoots = new WeakMap();
+  if (annotated && !window.__REACT_DEVTOOLS_GLOBAL_HOOK__) {
+    // R3F is a separate reconciler. Observe its committed root via the same
+    // callback available in production; do not schedule work or publish ports.
+    let renderer = 0;
+    window.__REACT_DEVTOOLS_GLOBAL_HOOK__ = {
+      supportsFiber: true,
+      inject: () => ++renderer,
+      onCommitFiberRoot(_id, root) {
+        const canvas = root.containerInfo?.getState?.().gl?.domElement;
+        if (canvas instanceof HTMLCanvasElement) sceneRoots.set(canvas, root);
+      },
+    };
+  }
+  function idOf(stamp) {
+    if (!stamp) return null;
+    if (!ids.has(stamp)) ids.set(stamp, ++presentationId);
+    return ids.get(stamp);
+  }
   // The DOM exposes the selected side, but not its ETag or acknowledged
   // presentation. Read the mounted providers via this canvas' React ancestry
   // (shape, not minified names); fail closed if the owners are absent. Do not
   // publish handles or touch store mutators, renderer callbacks or guards.
-  function read(canvas, live = false) {
+  function readOwners(canvas, withActions = false) {
     const key = Object.keys(canvas).find((key) =>
       key.startsWith("__reactFiber$"),
     );
-    let state, viewport;
+    let state, viewport, actions;
     for (
       let fiber = canvas[key];
-      fiber && !(state && viewport);
+      fiber && !(state && viewport && (!withActions || actions));
       fiber = fiber.return
     ) {
       const value = fiber.memoizedProps?.value;
@@ -245,7 +266,13 @@ export function installAfterSettlement(discovery) {
       }
       if (!viewport && value?.frameCapture?.readFrame && value.orbitCamera)
         viewport = value;
+      if (withActions && value?.captureCommentSurface) actions ??= value;
     }
+    return { state, viewport, actions };
+  }
+
+  function read(canvas, live = false, includeView = false) {
+    const { state, viewport } = readOwners(canvas);
     if (!state || !viewport) return null;
     const capture = viewport.frameCapture;
     const { connection, rendererGeneration } = capture;
@@ -265,7 +292,6 @@ export function installAfterSettlement(discovery) {
       });
     const preview = state.pendingScenePreview;
     const stamp = preview?.presentation;
-    if (stamp && !ids.has(stamp)) ids.set(stamp, ++presentationId);
     const revision = Number(/^"(\d+)"$/.exec(preview?.etag)?.[1]);
     const pair = currentProducer?.confirmation;
     const confirmation =
@@ -283,10 +309,12 @@ export function installAfterSettlement(discovery) {
         button.textContent.trim() === "After" &&
         button.checkVisibility({ visibilityProperty: true }),
     );
+    const presented = capture.readFrame();
     return {
-      sequence: capture.readFrame()?.sequence ?? null,
+      sequence: presented?.sequence ?? null,
+      ...(includeView && { view: presented?.sceneView }),
       renderer: renderers.get(capture).id,
-      presentation: stamp ? ids.get(stamp) : null,
+      presentation: idOf(stamp),
       revision,
       cameraRevision: preview?.pairedCommentCamera?.revision,
       ordinaryAfter:
@@ -302,6 +330,98 @@ export function installAfterSettlement(discovery) {
       surfaces: [...(stamp?.commentSurfaces ?? [])],
       confirmation,
       pose: live ? viewport.orbitCamera.current?.get() : undefined,
+    };
+  }
+
+  function readAnnotationDraw(canvas) {
+    const root = sceneRoots.get(canvas)?.current;
+    let capture, services, models;
+    // Match committed prop shapes, not compiler/minifier component names.
+    for (let fiber = root; fiber;) {
+      const props = fiber.memoizedProps;
+      if (
+        typeof props?.readOrdinaryCommentScope === "function" &&
+        typeof props.readOnlyReview === "boolean"
+      )
+        capture = props;
+      if (
+        typeof props?.value?.reportPresentationBounds === "function" &&
+        "reviewAfter" in props.value
+      )
+        services = props.value;
+      if (
+        typeof props?.canonicalGeometry === "function" &&
+        typeof props.interactionDisabled === "boolean" &&
+        "previewCommentSurfaces" in props
+      )
+        models = props;
+      if (capture && services && models) break;
+      if (fiber.child) fiber = fiber.child;
+      else {
+        while (fiber !== root && !fiber.sibling) fiber = fiber.return;
+        fiber = fiber === root ? null : fiber.sibling;
+      }
+    }
+    if (!capture || !services || !models) return null;
+    return {
+      presentation: idOf(capture.after),
+      aligned:
+        services.reviewAfter === capture.after &&
+        models.boundsSource === capture.after,
+      readOnly: capture.readOnlyReview,
+      captureOnly: capture.captureOnly,
+      interactive: services.interactive,
+      canEdit: services.canEdit,
+      pickDisabled: models.interactionDisabled,
+    };
+  }
+
+  function readAnnotationControls(canvas) {
+    const { state, viewport, actions } = readOwners(canvas, true);
+    const connection = viewport?.frameCapture.connection;
+    if (
+      !state ||
+      !actions ||
+      !connection?.readOrdinaryCommentScope ||
+      !connection.readCommentScope ||
+      connection.readError?.()
+    )
+      return null;
+    const target = state.sceneInteraction.selectedTarget;
+    const selection =
+      state.desktopCommentDraft ?? (target?.kind === "comment" ? target : null);
+    if (!selection) return null;
+    const ordinary = connection.readOrdinaryCommentScope(selection);
+    const comparison = connection.readCommentScope(selection);
+    const screenshot = document.querySelector(
+      'button[aria-label="Screenshot"]',
+    );
+    const applyButtons = [...document.querySelectorAll("button")].filter(
+      (button) => button.textContent.trim() === "Apply changes",
+    );
+    return {
+      selection: selection.kind === "comment" ? selection.id : selection.kind,
+      previewHit: selection.kind === "surface" && !!selection.hit.preview,
+      heldPresentation: idOf(state.heldCommentAfter),
+      cameraOnly: state.heldCommentAfterCameraOnly,
+      pending: idOf(state.pendingScenePreview?.presentation),
+      placement: actions.captureCommentSurface()(),
+      ordinaryPhoto:
+        ordinary === false ? "comparison" : ordinary?.() ? "ready" : "refused",
+      comparisonPhoto: !comparison
+        ? "refused"
+        : comparison.isCurrent()
+          ? "ready"
+          : "retired",
+      screenshot: !screenshot
+        ? "absent"
+        : screenshot.disabled
+          ? "disabled"
+          : "enabled",
+      apply: applyButtons.map((button) => ({
+        enabled: button.matches(":enabled"),
+        visible: button.checkVisibility({ visibilityProperty: true }),
+      })),
     };
   }
 
@@ -479,6 +599,7 @@ export function installAfterSettlement(discovery) {
     qualifies,
     current,
     inspectCurrent,
+    ...(annotated && { readAnnotationDraw, readAnnotationControls }),
     discoveryLog: () =>
       attempts.map(({ signal, id, generation, status, revision, at }) => ({
         id,

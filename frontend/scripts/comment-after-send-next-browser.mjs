@@ -1,18 +1,38 @@
 import assert from "node:assert/strict";
-import { access, rename, writeFile } from "node:fs/promises";
+import {
+  access,
+  link,
+  readFile,
+  rename,
+  unlink,
+  writeFile,
+} from "node:fs/promises";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { chromium } from "playwright";
+import {
+  annotationGlbTransfers,
+  annotationPayload,
+  assertAnnotationGlbBoundary,
+  compareAnnotationPixels,
+  drawAnnotation,
+  heldAnnotationProblem,
+  observeAnnotationInput,
+  recordAnnotationHold,
+  reopenAnnotation,
+} from "./comment-after-send-annotation.mjs";
 import {
   discoveryGates,
   installAfterSendActivation,
   installAfterSettlement,
 } from "./comment-after-send-witness.mjs";
 
-// Synthetic text-only fixture. The natural revision refresh and real 201 are
+// Synthetic text/annotation fixture. The natural revision refresh and real 201 are
 // held independently; neither the reads nor the accepted writes are fabricated.
 const cfg = JSON.parse(process.env.CP_AFTER_CONFIG);
 const { origin, project, source, output, texts } = cfg;
+const annotated = cfg.annotated === true;
+if (annotated) assert.equal(texts.length, 1);
 assert.equal(origin, `http://127.0.0.1:${new URL(origin).port}`);
 const api = `/api/v1/projects/${project}`;
 const create = `${api}/comment-pins/thread`;
@@ -38,13 +58,34 @@ const inFlight = new Set();
 const lifetime = new AbortController();
 let active;
 let pin;
+let message;
+let capture;
 let page;
 let closing = false;
+let failure;
+let recordReloadCounters;
+let annotated201Route;
 
-async function report(name, data) {
+async function report(name, data, { once = false } = {}) {
   const path = join(output, name);
-  await writeFile(`${path}.tmp`, JSON.stringify(data, null, 2));
-  await rename(`${path}.tmp`, path);
+  const tmp = `${path}.tmp`;
+  await writeFile(tmp, JSON.stringify(data, null, 2), {
+    flag: once ? "wx" : "w",
+  });
+  if (!once) return rename(tmp, path);
+  try {
+    await link(tmp, path);
+  } finally {
+    await unlink(tmp);
+  }
+}
+
+function captureDocumentTrace() {
+  return page.evaluate(() => ({
+    discovery: window.afterSettlement?.discoveryLog(),
+    activations: window.afterSendWitness?.activations,
+    formSubmits: window.afterSendWitness?.formSubmits,
+  }));
 }
 
 async function waitForReader(i) {
@@ -62,6 +103,42 @@ async function waitForReader(i) {
   throw new Error(
     `Independent HTTP/SQLite verification did not release 201 for Send ${i + 1}`,
   );
+}
+
+async function waitForAnnotationReader(identity, deadline) {
+  const file = join(output, `reader-${identity.index}.json`);
+  let invalid;
+  while (performance.now() < deadline && !lifetime.signal.aborted) {
+    try {
+      const result = JSON.parse(await readFile(file, "utf8"));
+      if (
+        performance.now() < deadline &&
+        result &&
+        Object.entries(identity).every(
+          ([key, value]) => result[key] === value,
+        ) &&
+        ((result.verification === "verified" &&
+          result.release === "approved" &&
+          result.failure === null) ||
+          (["verified", "error", "timeout"].includes(result.verification) &&
+            result.release === "refused" &&
+            typeof result.failure === "string"))
+      ) {
+        return result;
+      }
+      invalid = "invalid terminal readback identity or outcome";
+    } catch (error) {
+      if (error instanceof SyntaxError) invalid = "malformed terminal readback";
+      else if (error.code !== "ENOENT")
+        invalid = "terminal readback unavailable";
+    }
+    await delay(35, undefined, { signal: lifetime.signal });
+  }
+  const error = new Error(
+    `Independent HTTP/SQLite verification did not acknowledge Send ${identity.index + 1}${invalid ? ` (${invalid})` : ""}`,
+  );
+  error.name = "TimeoutError";
+  throw error;
 }
 
 async function within(promise, message, ms) {
@@ -83,7 +160,7 @@ async function within(promise, message, ms) {
 // changes the readback guard, or redraws the scene. The tagged GLB is the only
 // parse counted, so Before/After controls can warm it without conflating parses
 // with actual network transfers.
-function observeFrames(selector) {
+function observeFrames({ selector, annotated }) {
   const raf = window.requestAnimationFrame.bind(window);
   const dirty = new Set();
   const framebuffer = Symbol("draw framebuffer");
@@ -138,6 +215,14 @@ function observeFrames(selector) {
       return visible;
     }
     return {
+      ...(annotated && {
+        annotationOccludesScene:
+          Boolean(
+            canvas
+              .closest("[data-project-scene]")
+              ?.querySelector("[data-scene-annotation]"),
+          ) && getComputedStyle(canvas).visibility === "hidden",
+      }),
       green,
       exposedGreen: exposed(green),
       exposedBlue: exposed(blue),
@@ -158,6 +243,17 @@ function observeFrames(selector) {
     },
   };
   window.afterSendWitness = witness;
+  if (annotated) {
+    window.addEventListener("pagehide", (event) => {
+      void window
+        .reportAfterSendPageExit({
+          document: performance.timeOrigin,
+          parses,
+          persisted: event.persisted,
+        })
+        .catch(() => {});
+    });
+  }
   window.addEventListener(
     "pointerup",
     (event) => {
@@ -219,6 +315,12 @@ function observeFrames(selector) {
           witness.phase?.startsWith("before-send")) &&
         document.querySelector(selector);
       const before = canvas && window.afterSettlement.read(canvas);
+      const heldCanvas =
+        annotated &&
+        witness.phase?.startsWith("held-") &&
+        document.querySelector(selector);
+      const drawBefore =
+        heldCanvas && window.afterSettlement.readAnnotationDraw(heldCanvas);
       try {
         return callback(now);
       } finally {
@@ -241,6 +343,10 @@ function observeFrames(selector) {
             phase: witness.phase,
             green: green.length,
             ...paint,
+            ...(heldCanvas === gl.canvas && {
+              drawBefore,
+              drawAfter: window.afterSettlement.readAnnotationDraw(gl.canvas),
+            }),
           };
           latest.set(gl.canvas, { ...frame, points: green });
           if (witness.phase) frames.push(frame);
@@ -282,9 +388,17 @@ try {
       httpOnly: true,
     },
   ]);
-  await context.addInitScript(observeFrames, canvasSelector);
-  await context.addInitScript(installAfterSettlement, discovery);
+  await context.addInitScript(observeFrames, {
+    selector: canvasSelector,
+    annotated,
+  });
+  await context.addInitScript(
+    installAfterSettlement,
+    annotated ? { discovery, annotated } : discovery,
+  );
   await context.addInitScript(installAfterSendActivation, canvasSelector);
+  if (annotated)
+    await context.addInitScript(observeAnnotationInput, canvasSelector);
   page = await context.newPage();
   page.setDefaultTimeout(13_000);
   page.on("pageerror", (error) => faults.push(error.message));
@@ -308,8 +422,39 @@ try {
     gates.cancel(request);
   });
   const cdp = await context.newCDPSession(page);
+  const documentTransfers = [];
+  let awaitingPageExit, latestMainNavigation;
+  if (annotated) {
+    await page.exposeBinding(
+      "reportAfterSendPageExit",
+      ({ frame }, snapshot) => {
+        if (
+          frame === page.mainFrame() &&
+          awaitingPageExit?.document === snapshot.document
+        ) {
+          awaitingPageExit.final = snapshot;
+          awaitingPageExit.resolve(snapshot);
+        }
+      },
+    );
+    cdp.on("Network.requestWillBeSent", ({ request, loaderId, frameId }) => {
+      const url = new URL(request.url);
+      if (
+        request.method === "GET" &&
+        url.origin === origin &&
+        url.pathname === cfg.binary
+      )
+        documentTransfers.push({ loaderId, frameId });
+    });
+    cdp.on("Page.frameNavigated", ({ frame }) => {
+      if (!frame.parentId) latestMainNavigation = frame;
+    });
+    await cdp.send("Page.enable");
+  }
   await cdp.send("Network.enable");
   await cdp.send("Network.setCacheDisabled", { cacheDisabled: true });
+  const mainDocument = async () =>
+    (await cdp.send("Page.getFrameTree")).frameTree.frame;
 
   const button = (name) => page.getByRole("button", { name, exact: true });
   const field = page.getByRole("textbox", {
@@ -317,7 +462,12 @@ try {
     exact: true,
   });
   const canvas = page.locator(canvasSelector).first();
-  const unreadable = (f) => !(f.exposedGreen >= 18 && f.exposedBlue >= 18);
+  // While the native editor intentionally hides the GPU canvas, do not call
+  // it exposed. Still require both models on every raw completed draw.
+  const unreadable = (f) =>
+    annotated && f.annotationOccludesScene
+      ? !(f.green >= 18 && f.blue >= 18)
+      : !(f.exposedGreen >= 18 && f.exposedBlue >= 18);
   const phase = (name) =>
     page.evaluate((name) => {
       window.afterSendWitness.phase = name;
@@ -335,6 +485,98 @@ try {
       ([before, n]) => window.afterSendWitness.count >= before + n,
       [before, n],
     );
+  }
+  async function heldAnnotationFrame(name, expected) {
+    const boundary = await within(
+      page.evaluate(
+        ([selector, phase]) => {
+          const w = window.afterSendWitness;
+          w.heldCanvas = document.querySelector(selector);
+          w.phase = phase;
+          return {
+            phase,
+            at: performance.now(),
+            number: w.count,
+            canvas: !!w.heldCanvas,
+          };
+        },
+        [canvasSelector, name],
+      ),
+      `Could not establish ${name} frame boundary`,
+      1500,
+    );
+    assert.ok(boundary.canvas, `No mounted canvas entering ${name}`);
+    const deadline = performance.now() + 5500;
+    let sample, problem;
+    while (performance.now() < deadline) {
+      sample = await within(
+        page.evaluate((selector) => {
+          const el = document.querySelector(selector);
+          const w = window.afterSendWitness;
+          const observer = window.afterSettlement;
+          const live = el && observer.read(el, true);
+          const latest = el && w.latest.get(el);
+          const frame = latest ? { ...latest, points: undefined } : null;
+          return {
+            frame,
+            previousFrame: w.frames.at(-2),
+            count: w.count,
+            parses: w.parses,
+            pose: live?.pose,
+            live,
+            sameCanvas: !!el && el === w.heldCanvas,
+            draw: el && observer.readAnnotationDraw(el),
+            controls: el && observer.readAnnotationControls(el),
+          };
+        }, canvasSelector),
+        `Timed out reading ${name} frame`,
+        Math.max(1, deadline - performance.now()),
+      );
+      problem = heldAnnotationProblem(sample, boundary, expected);
+      if (!problem) return { ...sample, boundary };
+      if (!sample.sameCanvas) break;
+      await delay(35);
+    }
+    checks.failedHeldSample = { boundary, sample, problem };
+    assert.fail(`${name}: ${problem ?? "no completed held frame observed"}`);
+  }
+  async function ordinaryAnnotationControls(selection) {
+    const handle = await page.waitForFunction(
+      ([selector, selection]) => {
+        const el = document.querySelector(selector);
+        const observer = window.afterSettlement;
+        const controls = el && observer.readAnnotationControls(el);
+        const draw = controls && observer.readAnnotationDraw(el);
+        const live = draw && observer.read(el, true);
+        return (
+          live?.ordinaryAfter &&
+          live.rendered &&
+          !live.held &&
+          draw.presentation === live.presentation &&
+          draw.aligned &&
+          draw.readOnly === false &&
+          draw.captureOnly === false &&
+          draw.interactive === true &&
+          draw.canEdit === true &&
+          draw.pickDisabled === false &&
+          controls.selection === selection &&
+          controls.placement === true &&
+          controls.ordinaryPhoto === "comparison" &&
+          controls.comparisonPhoto === "ready" &&
+          controls.screenshot === "enabled" &&
+          controls.apply.length === 1 &&
+          controls.apply[0].enabled &&
+          controls.apply[0].visible && { draw, controls }
+        );
+      },
+      [canvasSelector, selection],
+      { timeout: 8500 },
+    );
+    try {
+      return await handle.jsonValue();
+    } finally {
+      await handle.dispose();
+    }
   }
   async function colors(after, since = 0) {
     const handle = await page.waitForFunction(
@@ -446,6 +688,13 @@ try {
     const request = route.request();
     const path = new URL(request.url()).pathname;
     const method = request.method();
+    let terminalAttempted = false;
+    function terminal(action, ...args) {
+      assert.ok(!terminalAttempted, "Route terminal action already attempted");
+      // Playwright may reject after it has already consumed the route.
+      terminalAttempted = true;
+      return route[action](...args);
+    }
     async function handle() {
       if (method !== "GET") {
         const send = active;
@@ -456,6 +705,9 @@ try {
         );
         send.permit = false;
         const body = request.postDataJSON();
+        if (annotated) {
+          await report("intent.json", { path, key: body.client_message_id });
+        }
         const headers = await request.allHeaders();
         assert.equal(headers.origin, origin);
         assert.equal(headers["if-match"], `"${send.revision - 1}"`);
@@ -467,7 +719,7 @@ try {
         assert.equal(body.text, texts[send.i]);
         for (const key of [
           "scene_object_id",
-          "annotation",
+          ...(!annotated ? ["annotation"] : []),
           "attachments",
           "file_attachments",
           "linked_project_id",
@@ -487,7 +739,12 @@ try {
         });
         assert.deepEqual(
           clicks,
-          Array.from({ length: send.i + 1 }, () => ["Send comment", true]),
+          annotated
+            ? [
+                ["Screenshot", true],
+                ["Send comment", true],
+              ]
+            : Array.from({ length: send.i + 1 }, () => ["Send comment", true]),
         );
         assert.ok(
           activation?.trusted &&
@@ -505,19 +762,128 @@ try {
           assert.deepEqual(sendDecision.pose, baseline.pose);
           send.sendDecision = sendDecision;
         }
+        if (annotated) {
+          checks.submitted = annotationPayload(body, capture);
+          await report("forwarding.json", {
+            path,
+            key: body.client_message_id,
+          });
+        }
         forwarded.push([method, path]);
-        const response = await route.fetch({ maxRetries: 0, maxRedirects: 0 });
-        if (response.status() !== 201) {
-          assert.fail(
-            `Disposable POST ${response.status()}: ${await response.text()}`,
+        const response = await route.fetch({
+          maxRetries: 0,
+          maxRedirects: 0,
+          ...(annotated ? { timeout: 10_000 } : {}),
+        });
+        const status = response.status();
+        if (status !== 201) {
+          if (annotated)
+            await report("proxy-post.json", {
+              status,
+              etag: response.headers().etag ?? null,
+            });
+          assert.fail(`Disposable POST ${status}: ${await response.text()}`);
+        }
+        if (annotated) {
+          annotated201Route = job;
+          const actual = response.headers();
+          const receiptBody = await response.text();
+          let receipt, invalidReceipt;
+          try {
+            receipt = JSON.parse(receiptBody);
+          } catch (error) {
+            invalidReceipt = error;
+          }
+          const etag = actual.etag ?? null;
+          const committed = {
+            path,
+            body,
+            status,
+            etag,
+            cacheControl: actual["cache-control"] ?? null,
+            headers: response.headersArray(),
+            receiptBody,
+            receipt,
+            ifMatch: headers["if-match"],
+          };
+          // A real proxy 201 is definitive even with a bad header or missing
+          // canvas. Publish the exact receipt before either can block release.
+          const identity = {
+            index: send.i,
+            path,
+            key: body.client_message_id,
+            ifMatch: committed.ifMatch,
+          };
+          let deadline, holdError;
+          try {
+            send.before201Release = await recordAnnotationHold(
+              report,
+              committed,
+              async () => {
+                // The independent reader can start as soon as the journal is
+                // linked. Its terminal acknowledgement is not release approval.
+                deadline = performance.now() + 16_000;
+                await report("proxy-post.json", { status, etag });
+                assert.equal(
+                  etag,
+                  `"${send.revision}"`,
+                  "Annotated proxy 201 ETag",
+                );
+                assert.equal(
+                  committed.cacheControl,
+                  "no-store",
+                  "Annotated proxy 201 Cache-Control",
+                );
+                if (invalidReceipt) throw invalidReceipt;
+                pin = receipt.pin.id;
+                message = receipt.message.id;
+                return heldAnnotationFrame(`held-201-${send.i}`, {
+                  ...send.heldExpected,
+                  selection: "surface",
+                });
+              },
+            );
+          } catch (error) {
+            if (deadline === undefined) throw error; // No durable commit journal.
+            holdError = error;
+            try {
+              await report("receipt-hold-error.json", {
+                ...identity,
+                failure: error.message,
+              });
+            } catch (reportError) {
+              checks.holdReportFailure = reportError.message;
+            }
+          }
+          let reader;
+          try {
+            reader = await waitForAnnotationReader(identity, deadline);
+          } catch (error) {
+            try {
+              await report(`reader-wait-${send.i}.json`, {
+                ...identity,
+                verification:
+                  error.name === "TimeoutError" ? "timeout" : "error",
+                failure: error.message,
+              });
+            } catch (reportError) {
+              checks.readerWaitReportFailure = reportError.message;
+            }
+            throw holdError ?? error;
+          }
+          if (holdError) throw holdError;
+          assert.equal(reader.release, "approved", reader.failure);
+          await within(
+            phase(`release-201-${send.i}`),
+            "Could not release annotated 201",
+            2500,
           );
+          return terminal("fulfill", { response });
         }
         const receipt = await response.json();
         if (send.i === 0) pin = receipt.pin.id;
         else assert.equal(receipt.pin.id, pin);
         await phase(`held-201-${send.i}`);
-        // Preserve the authoritative commit even if a renderer error has
-        // already removed the canvas. The frame gates below still fail.
         const heldFrame = await page.evaluate((selector) => {
           const element = document.querySelector(selector);
           const sample = window.afterSendWitness.latest.get(element);
@@ -533,13 +899,13 @@ try {
         await completed();
         send.before201Release = await frameStats();
         await phase(`release-201-${send.i}`);
-        return route.fulfill({ response });
+        return terminal("fulfill", { response });
       }
       assert.ok(
         !path.startsWith(`${api}/comment-pins/thread-receipts/`),
         "Ordinary Send did not need receipt recovery",
       );
-      if (path !== discovery) return route.continue();
+      if (path !== discovery) return terminal("continue");
       const entry = gates.enroll(request);
       const response = await route.fetch({
         maxRetries: 0,
@@ -547,18 +913,29 @@ try {
         timeout: 10_000,
       });
       if (!(await gates.admit(entry, response)) || entry.failed || closing) {
-        await route.abort().catch(() => {});
-        return;
+        return terminal("abort");
       }
-      return route.fulfill({ response });
+      return terminal("fulfill", { response });
     }
     const job = handle()
       .catch(async (error) => {
-        if (!closing && request.failure()?.errorText !== "net::ERR_ABORTED") {
+        if (
+          !closing &&
+          (method !== "GET" ||
+            request.failure()?.errorText !== "net::ERR_ABORTED")
+        ) {
           faults.push(error.message);
           if (method !== "GET") active?.routeFault.resolve(error);
         }
-        await route.abort().catch(() => {});
+        if (!terminalAttempted) {
+          // A preterminal error owns the one cleanup action. Cleanup must not
+          // replace the captured failure, even if the route has since gone away.
+          try {
+            await terminal("abort");
+          } catch {
+            // A closed/aborted route no longer needs cleanup.
+          }
+        }
       })
       .finally(() => inFlight.delete(job));
     inFlight.add(job);
@@ -603,6 +980,8 @@ try {
   const before = await colors(false, after);
   await button("After").click();
   await colors(true, before);
+  if (annotated)
+    checks.ordinaryBefore = await ordinaryAnnotationControls(source);
   await button("Close comment").click();
   await colors(true);
   const point = await canvas.evaluate((el) => {
@@ -654,6 +1033,7 @@ try {
     0,
   );
   await completed();
+  const initialDocument = annotated && (await mainDocument());
   const baseline = (checks.baseline = {
     ...(await frameStats()),
     binaryGets: binaryRequests.length,
@@ -663,6 +1043,17 @@ try {
       binaryResponses.includes(200) &&
       !unreadable(baseline.frame),
   );
+  if (annotated) {
+    assert.ok(initialDocument.id && initialDocument.loaderId);
+    assert.equal(
+      documentTransfers.filter(
+        ({ frameId, loaderId }) =>
+          frameId === initialDocument.id &&
+          loaderId === initialDocument.loaderId,
+      ).length,
+      baseline.binaryGets,
+    );
+  }
 
   let previous;
   for (const [i, text] of texts.entries()) {
@@ -676,6 +1067,17 @@ try {
     }
     await field.fill(text);
     assert.equal(await field.inputValue(), text);
+    if (annotated) {
+      capture = await drawAnnotation(page, checks.framing.buffer, output);
+      const {
+        clean: { size },
+        events,
+        box,
+      } = capture;
+      checks.capture = { size, events, box };
+      assert.equal(await field.inputValue(), text);
+      assert.deepEqual(writes, [], "Screenshot and drawing must not write");
+    }
     const revision = initialRevision + i + 1;
     const gate = gates.arm(revision);
     const send = (active = {
@@ -696,18 +1098,31 @@ try {
       beforeSend.frame.observation?.presentation,
       "No mounted After presentation witness",
     );
+    if (annotated)
+      send.heldExpected = {
+        owner: baseline.frame.owner,
+        renderer: beforeSend.frame.observation.renderer,
+        presentation: beforeSend.frame.observation.presentation,
+      };
     const received = page.waitForResponse(
       (response) =>
         response.url() === `${origin}${path}` &&
         response.request().method() === "POST",
-      { timeout: 24_000 },
+      // The annotated receipt's own bounded readback wait must settle first.
+      { timeout: annotated ? 45_000 : 24_000 },
     );
     await Promise.race([
       Promise.all([
         clickSend(send, previous),
         received.then(async (response) => {
           assert.equal(response.status(), 201);
-          assert.equal((await response.json()).pin.id, pin);
+          const receivedReceipt = await response.json();
+          assert.equal(receivedReceipt.pin.id, pin);
+          if (annotated) {
+            assert.equal(receivedReceipt.message.id, message);
+            assert.equal(receivedReceipt.message.text, text);
+            await report("browser-201.json", { pin, message });
+          }
         }),
       ]),
       send.routeFault.promise.then((error) => {
@@ -728,13 +1143,43 @@ try {
         { ...cfg.discovery.proposals[0], pin_id: peers[0], pin_ids: peers },
       ],
     });
-    await phase(`held-discovery-${i}`);
-    await completed();
-    const beforeDiscoveryRelease = await frameStats();
+    let beforeDiscoveryRelease;
+    if (annotated) {
+      assert.ok(
+        gate.pending.size && !gate.opened,
+        "No live matching discovery body held",
+      );
+      beforeDiscoveryRelease = await heldAnnotationFrame(
+        `held-discovery-${i}`,
+        {
+          ...send.heldExpected,
+          selection: pin,
+        },
+      );
+      assert.ok(
+        gate.pending.size && !gate.opened,
+        "Discovery was not still held at the witness",
+      );
+      await report("discovery-held.json", beforeDiscoveryRelease);
+    } else {
+      await phase(`held-discovery-${i}`);
+      await completed();
+      beforeDiscoveryRelease = await frameStats();
+    }
     await phase(`release-discovery-${i}`);
+    if (annotated)
+      assert.ok(
+        gate.pending.size,
+        "Matching discovery was canceled before release",
+      );
     gate.release();
     await page.getByText(text, { exact: true }).waitFor();
     await page.waitForURL(`${origin}/projects/${project}/comment/${pin}`);
+    if (annotated) {
+      await page
+        .getByLabel("Annotation canvas", { exact: true })
+        .waitFor({ state: "detached" });
+    }
     await page.waitForFunction(
       () =>
         document.querySelector('button[aria-label="Send comment"]')?.disabled,
@@ -843,42 +1288,234 @@ try {
   ]);
   assert.deepEqual(forwarded, writes);
   assert.deepEqual(faults, []);
-  console.log(
-    `After continuity: ${sends.length} real 201s, ${checks.frames.length} completed frames, no dropout/extra GLB parse/GET`,
-  );
+  if (annotated) {
+    // Archive and validate uninterrupted After first; a reload cannot cure
+    // an earlier renderer or discovery failure.
+    assert.equal(
+      await page.evaluate(() => window.afterSendWitness.formSubmits),
+      1,
+    );
+    checks.ordinaryAfter = await ordinaryAnnotationControls(pin);
+    await report("ordinary-after.json", {
+      ...checks.end,
+      controls: checks.ordinaryAfter,
+    });
+    const sent = JSON.parse(
+      await readFile(join(output, "commit-0.json"), "utf8"),
+    );
+    const {
+      png_base64: saved,
+      strokes: [stroke],
+    } = sent.body.annotation;
+    checks.raster = await page.evaluate(compareAnnotationPixels, {
+      clean: capture.clean.png.split(",")[1],
+      saved,
+      stroke,
+    });
+    assert.deepEqual(checks.raster.size, capture.clean.size);
+    assert.ok(Math.min(...checks.raster.green, ...checks.raster.blue) > 1000);
+    assert.ok(checks.raster.changed >= 40 && checks.raster.colored >= 10);
+    let preReload;
+    checks.reload = await reopenAnnotation(
+      page,
+      {
+        origin,
+        project,
+        pin,
+        message,
+        text: texts[0],
+        size: capture.clean.size,
+        sha256: checks.submitted.sha256,
+      },
+      async () => {
+        // The helper already clicked Close and observed the project route.
+        // Include a completed old-document draw after Close; do not force one.
+        await completed(2);
+        const { id, loaderId } = await mainDocument();
+        assert.equal(id, initialDocument.id);
+        assert.equal(
+          loaderId,
+          initialDocument.loaderId,
+          "Close replaced the document",
+        );
+        const sampled = await page.evaluate(() => ({
+          document: performance.timeOrigin,
+          parses: window.afterSendWitness.parses,
+        }));
+        preReload = checks.preReload = { ...sampled, id, loaderId };
+        awaitingPageExit = {
+          document: preReload.document,
+          ...Promise.withResolvers(),
+        };
+        checks.outgoing = await captureDocumentTrace();
+        await report("outgoing-document.json", checks, { once: true });
+        assert.equal(
+          preReload.parses,
+          baseline.parses,
+          "Unchanged After GLB parsed again before reload (including Close)",
+        );
+        assert.equal(
+          binaryRequests.length,
+          baseline.binaryGets,
+          "Unchanged After GLB fetched again before reload (including Close)",
+        );
+      },
+      async ({ started, error: reloadError }) => {
+        // Seal the outgoing loader and pagehide proof before touching the
+        // saved pin. The new document's own counters are not old evidence.
+        const oldDocument = {
+          id: initialDocument.id,
+          loaderId: initialDocument.loaderId,
+        };
+        const oldGets = () =>
+          documentTransfers.filter(
+            ({ frameId, loaderId }) =>
+              frameId === oldDocument.id && loaderId === oldDocument.loaderId,
+          ).length;
+        const boundary = (checks.glbBoundary = {
+          transition: started ? "no-proven-replacement" : "not-started",
+          reloadError: reloadError?.message ?? null,
+          preReload: preReload ?? null,
+          oldDocument,
+          newDocument: null,
+          beforeReload: oldGets(),
+          final: awaitingPageExit?.final ?? null,
+          failure: null,
+        });
+        let boundaryError;
+        try {
+          if (started) {
+            const replaced = (frame) =>
+              frame?.id === oldDocument.id &&
+              frame.loaderId &&
+              frame.loaderId !== oldDocument.loaderId;
+            let frame;
+            try {
+              frame = await within(
+                mainDocument(),
+                "Could not read the CDP reload loader",
+                2500,
+              );
+            } catch (error) {
+              if (!replaced(latestMainNavigation)) throw error;
+            }
+            if (!replaced(frame)) frame = latestMainNavigation;
+            if (replaced(frame)) {
+              const newDocument = { id: frame.id, loaderId: frame.loaderId };
+              boundary.newDocument = newDocument;
+              boundary.transition = reloadError
+                ? "crossed-but-wait-failed"
+                : "crossed";
+              const final = await within(
+                awaitingPageExit.promise,
+                "No final GLB parse count from the pre-reload document",
+                2500,
+              );
+              boundary.final = final;
+              const readReloadCounters = async () => {
+                const parses = await within(
+                  page.evaluate(() => window.afterSendWitness.parses),
+                  "Could not read the incoming document's GLB parses",
+                  2500,
+                );
+                const transfers = annotationGlbTransfers(
+                  documentTransfers,
+                  oldDocument,
+                  newDocument,
+                );
+                return {
+                  beforeReload: transfers.beforeReload,
+                  reload: { parses, binaryGets: transfers.reloadGets },
+                };
+              };
+              Object.assign(boundary, await readReloadCounters());
+              recordReloadCounters = async () => {
+                const counters = await readReloadCounters();
+                await report("reload-counters.json", counters.reload);
+                if (!boundary.failure)
+                  assertAnnotationGlbBoundary(
+                    baseline,
+                    preReload,
+                    final,
+                    counters,
+                  );
+              };
+              assertAnnotationGlbBoundary(baseline, preReload, final, boundary);
+            } else if (!reloadError) {
+              assert.fail("Reload did not replace the exact main document");
+            }
+          }
+        } catch (error) {
+          boundaryError = error;
+          boundary.failure = error.message;
+        }
+        boundary.beforeReload = oldGets();
+        boundary.final ??= awaitingPageExit?.final ?? null;
+        try {
+          await report("glb-boundary.json", boundary, { once: true });
+        } catch (error) {
+          checks.boundaryReportFailure = error.message;
+          if (!boundaryError) throw error;
+        }
+        if (boundaryError) throw boundaryError;
+      },
+    );
+    assert.deepEqual(writes, [["POST", create]]);
+    assert.deepEqual(faults, []);
+    await report("reload.json", checks.reload);
+  }
 } catch (error) {
+  failure = error;
   checks.failure = error.message;
-  if (page) {
+  if (annotated201Route) {
+    // A concurrent browser failure must not close a journaled 201's route
+    // while the independent reader still owns its bounded acknowledgement.
+    await within(
+      annotated201Route,
+      "Outstanding annotated 201 during failure",
+      20_000,
+    ).catch((error) => {
+      checks.pending201Failure = error.message;
+    });
+  }
+  if (page && !checks.outgoing) {
     checks.frames ??= await page
       .evaluate(() => window.afterSendWitness?.frames)
       .catch(() => undefined);
+  }
+  if (page) {
     await page
       .screenshot({ path: join(output, "failure.png"), timeout: 2500 })
       .catch(() => {});
   }
-  throw error;
 } finally {
   closing = true;
   lifetime.abort();
   gates.close();
-  if (page) {
-    const trace = await page
-      .evaluate(() => ({
-        discovery: window.afterSettlement?.discoveryLog(),
-        activations: window.afterSendWitness?.activations,
-        formSubmits: window.afterSendWitness?.formSubmits,
-      }))
-      .catch(() => undefined);
-    Object.assign(checks, trace);
+  if (page && !checks.outgoing)
+    Object.assign(checks, await captureDocumentTrace().catch(() => undefined));
+  async function finish(name, action) {
+    try {
+      await action();
+    } catch (error) {
+      checks[name] = error.message;
+      failure ??= error;
+    }
   }
-  try {
-    await browser.close();
-    await within(
+  await finish("reloadCounterFailure", () => recordReloadCounters?.());
+  await finish("browserCloseFailure", () => browser.close());
+  await finish("routeDrainFailure", () =>
+    within(
       Promise.allSettled(inFlight),
       "Outstanding browser routes at teardown",
       2500,
-    );
-  } finally {
-    await report("continuity.json", checks);
-  }
+    ),
+  );
+  await finish("continuityReportFailure", () =>
+    report("continuity.json", checks),
+  );
+  if (failure) throw failure;
 }
+console.log(
+  `After continuity: ${sends.length} real 201s, ${checks.frames.length} completed frames, no dropout/extra GLB parse/GET`,
+);
