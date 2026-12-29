@@ -1,14 +1,11 @@
-import {
-  getGetProjectQueryKey,
-  type getProjectResponse,
-} from "@camera-path/api/client/generated/client";
-import type { QueryClient } from "@tanstack/react-query";
+import type { getProjectResponse } from "@camera-path/api/client/generated/client";
+import type { QueryState } from "@tanstack/react-query";
 
 /** A successful project metadata snapshot, not retained data from a failed read. */
-export function readViewportProject(client: QueryClient, projectId: string) {
-  const query = client.getQueryState<getProjectResponse>(
-    getGetProjectQueryKey(projectId),
-  );
+export function readViewportProject(
+  query: QueryState<getProjectResponse> | undefined,
+  projectId: string,
+) {
   const response = query?.data;
   if (
     query?.status === "success" &&
