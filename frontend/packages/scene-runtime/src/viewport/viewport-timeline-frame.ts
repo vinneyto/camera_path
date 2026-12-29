@@ -30,7 +30,11 @@ const evaluators = {
   visible: evaluateTimelineVisibility,
   opacityFactor: (source: ViewportTimelineSource, seconds: number) =>
     source.fadeTracks?.flatMap((track) => {
-      const sample = sampleMeshGroupFadeIn(track, seconds);
+      const sample = sampleMeshGroupFadeIn(
+        track,
+        seconds,
+        source.durationSeconds,
+      );
       return sample ? [sample] : [];
     }),
 };
@@ -38,6 +42,7 @@ const evaluators = {
 export type ViewportTimelineSource = TimelinePresentationSource &
   Readonly<{
     fadeTracks?: readonly FadeInTrack[];
+    durationSeconds?: number;
     objects: readonly Readonly<
       Pick<SceneObject, "id" | "parent_id" | "visible" | "group"> & {
         mesh?: boolean;
@@ -53,7 +58,7 @@ const NATIVE_PREPARE_TIMEOUT_MS = 4000;
 /** A successful canvas submission is the only publisher of this viewport's effect sample. */
 export class ViewportTimelineFrame {
   private runtime = createTimelineFrameRuntime(evaluators);
-  private readonly meshFade = new ViewportMeshFade();
+  private readonly meshFade: ViewportMeshFade;
   private native?: NativeVisibilityGate;
   private engaged = false;
   private hitSource?: ViewportTimelineSource;
@@ -75,7 +80,9 @@ export class ViewportTimelineFrame {
   constructor(
     private readonly scene: Scene,
     private readonly backend: GaussianRenderingBackend,
-  ) {}
+  ) {
+    this.meshFade = new ViewportMeshFade(backend);
+  }
 
   readPresented = () => this.runtime.readPresented();
   needsAuthoredRestoration = () => this.engaged;
@@ -254,7 +261,7 @@ export class ViewportTimelineFrame {
         this.backend.invalidate();
       const drawWithDependents = () =>
         withViewportTimelineVisibilityDependents(this.scene, visibility, () =>
-          this.meshFade.draw(this.scene, opacity, draw),
+          this.meshFade.draw(this.scene, camera, opacity, draw),
         );
       if (this.native) this.native.draw(drawWithDependents);
       else drawWithDependents();

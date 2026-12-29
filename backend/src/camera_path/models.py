@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from math import isfinite
+from math import isfinite, ulp
+from sys import float_info
 from typing import Annotated, Literal, Self
 from uuid import UUID, uuid4
 
@@ -299,6 +300,14 @@ class IntervalObjectEffectTrack(ObjectEffectTrack):
     start_seconds: FiniteFloat = Field(ge=0, strict=True)
     duration_seconds: FiniteFloat = Field(gt=0, strict=True)
 
+    def fits(self, duration: float) -> bool:
+        end = self.start_seconds + self.duration_seconds
+        return (
+            isfinite(end)
+            and self.start_seconds < min(end, duration)
+            and end - duration <= max(ulp(0.0), duration * float_info.epsilon)
+        )
+
 
 class FadeInTrack(IntervalObjectEffectTrack):
     """Fade from transparent to each mesh material's authored opacity."""
@@ -354,15 +363,15 @@ class ProjectTimeline(BaseModel):
             if len({track.target.id for track in tracks}) != len(tracks):
                 raise ValueError(f"{field} requires unique targets")
             for track in tracks:
-                if (
-                    track.start_seconds + track.duration_seconds > self.duration_seconds
-                    or track.start_seconds + track.duration_seconds <= track.start_seconds
-                ):
+                if not track.fits(self.duration_seconds):
                     raise ValueError(f"{field} requires an interval within the project duration")
         return self
 
 
 class StoredProjectTimeline(ProjectTimeline):
+    # Retain unknown future track fields on reads. Guard writes using model_extra.
+    model_config = ConfigDict(extra="allow")
+
     # Kept in the overlay, not on the saved scene or on the public wire. A
     # proposal can later reuse a placement ID without reusing its timeline binding.
     retired_visibility_target_ids: list[str] = Field(

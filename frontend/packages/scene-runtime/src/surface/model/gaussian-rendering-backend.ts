@@ -1,5 +1,12 @@
 import type { GaussianCloudLoadProgress } from "@camera-path/scene-runtime/surface/model/gaussian-cloud-load-progress";
-import type { Camera, Intersection, Object3D, Ray, Scene } from "three";
+import type {
+  Camera,
+  Intersection,
+  Material,
+  Object3D,
+  Ray,
+  Scene,
+} from "three";
 
 import type {
   GaussianCloudSource,
@@ -70,6 +77,11 @@ export interface NativeVisibilityGate {
 }
 
 export interface GaussianRenderingBackend {
+  createViewportFadeMaterial?(
+    material: Material,
+  ): import("./viewport-fade-material").ViewportFadeMaterial | undefined;
+  /** These opaque lists also feed the renderer's transmission prepass. */
+  readonly fadeInOpaqueTransmissionPass?: boolean;
   /** Extend viewport admission for backends that present asynchronously staged membership. */
   beginViewportVisibility?(): NativeVisibilityGate;
   /** Fully render a static viewer frame, including asynchronous GPU sorting. */

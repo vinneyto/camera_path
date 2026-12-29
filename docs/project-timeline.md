@@ -308,6 +308,8 @@ on the depth-enabled WebGPU viewport.
 
 Send `fade_in_tracks` to the same revision-checked timeline PATCH endpoint
 after verifying that the capability response includes `fade_in_tracks: true`.
+CLI agents can read it with `camera-path-agent getProjectTimelineCapability`.
+The project panel plays and seeks these tracks. Authoring goes through the API.
 
 ```json
 {
@@ -333,4 +335,7 @@ Use `enabled: false` to keep a track without evaluating it. To retain an
 unavailable track, include it unchanged from the compiled response's
 `stale_fade_in_tracks`. Removing a track requires the destructive Agent-key
 grant or an editor session. Apply the rollout fence above to APIs with this
-effect field.
+effect field. Upgrade every API worker before enabling effect authoring. The
+visibility-only predecessor can drop unknown fields on a valid overlay write.
+This release preserves newer fields on read and refuses to edit those overlays
+or retire their scene targets.

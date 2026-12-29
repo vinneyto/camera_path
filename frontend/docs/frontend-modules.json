@@ -654,13 +654,7 @@
             },
             {
               "file": "packages/actions/src/mutations/projects/use-patch-project-timeline.ts",
-              "line": 81,
-              "column": 9,
-              "expression": "assertCurrent"
-            },
-            {
-              "file": "packages/actions/src/mutations/projects/use-patch-project-timeline.ts",
-              "line": 88,
+              "line": 79,
               "column": 7,
               "expression": "assertCurrent"
             }
@@ -972,13 +966,13 @@
             },
             {
               "file": "packages/actions/src/mutations/projects/use-patch-project-timeline.ts",
-              "line": 104,
+              "line": 95,
               "column": 11,
               "expression": "attempt.isCurrent"
             },
             {
               "file": "packages/actions/src/mutations/projects/use-patch-project-timeline.ts",
-              "line": 115,
+              "line": 106,
               "column": 15,
               "expression": "attempt.isCurrent"
             }
@@ -996,13 +990,13 @@
           "usages": [
             {
               "file": "packages/actions/src/mutations/projects/use-patch-project-timeline.ts",
-              "line": 112,
+              "line": 103,
               "column": 23,
               "expression": "capture"
             },
             {
               "file": "packages/actions/src/mutations/projects/use-patch-project-timeline.ts",
-              "line": 119,
+              "line": 110,
               "column": 64,
               "expression": "capture"
             }
@@ -6438,7 +6432,7 @@
             },
             {
               "file": "packages/actions/src/mutations/projects/use-patch-project-timeline.ts",
-              "line": 95,
+              "line": 86,
               "column": 15,
               "expression": "retired"
             }
@@ -14628,8 +14622,6 @@
         "packages/features/playback/src/index.ts",
         "packages/features/playback/src/model/use-trajectory-playback.ts",
         "packages/features/playback/src/ui/controls.tsx",
-        "packages/features/playback/src/ui/object-effect-controls.tsx",
-        "packages/features/playback/src/ui/object-effect-editor.tsx",
         "packages/features/playback/src/ui/playback-controls.tsx",
         "packages/features/playback/src/ui/playback-loop.tsx",
         "packages/features/playback/src/ui/playback-timeline-tracks.tsx",
@@ -14652,12 +14644,6 @@
               "name": "PlaybackControls",
               "file": "packages/features/playback/src/ui/controls.tsx",
               "line": 10,
-              "column": 1
-            },
-            {
-              "name": "ObjectEffectControls",
-              "file": "packages/features/playback/src/ui/object-effect-controls.tsx",
-              "line": 6,
               "column": 1
             }
           ]
@@ -14749,24 +14735,6 @@
           ]
         },
         {
-          "name": "usePatchProjectTimeline.mutate",
-          "kind": "action",
-          "package": "@camera-path/actions",
-          "definition": {
-            "file": "packages/actions/src/mutations/projects/use-patch-project-timeline.ts",
-            "line": 111,
-            "column": 5
-          },
-          "usages": [
-            {
-              "file": "packages/features/playback/src/ui/object-effect-editor.tsx",
-              "line": 50,
-              "column": 5,
-              "expression": "save.mutate"
-            }
-          ]
-        },
-        {
           "name": "useDisplayedTimeline",
           "kind": "hook",
           "package": "@camera-path/actions",
@@ -14815,24 +14783,6 @@
           ]
         },
         {
-          "name": "usePatchProjectTimeline",
-          "kind": "hook",
-          "package": "@camera-path/actions",
-          "definition": {
-            "file": "packages/actions/src/mutations/projects/use-patch-project-timeline.ts",
-            "line": 19,
-            "column": 1
-          },
-          "usages": [
-            {
-              "file": "packages/features/playback/src/ui/object-effect-editor.tsx",
-              "line": 19,
-              "column": 16,
-              "expression": "usePatchProjectTimeline"
-            }
-          ]
-        },
-        {
           "name": "useSceneWriteGuard",
           "kind": "hook",
           "package": "@camera-path/actions",
@@ -14852,60 +14802,6 @@
         }
       ],
       "selectors": [
-        {
-          "name": "useAuth",
-          "kind": "api-hook",
-          "package": "@camera-path/api",
-          "definition": {
-            "file": "packages/api/src/identity/auth-provider.tsx",
-            "line": 250,
-            "column": 1
-          },
-          "usages": [
-            {
-              "file": "packages/features/playback/src/ui/object-effect-editor.tsx",
-              "line": 14,
-              "column": 23,
-              "expression": "useAuth()"
-            }
-          ]
-        },
-        {
-          "name": "useCompiledTrajectoryQuery",
-          "kind": "api-hook",
-          "package": "@camera-path/api",
-          "definition": {
-            "file": "packages/api/src/project/use-compiled-trajectory-query.ts",
-            "line": 5,
-            "column": 1
-          },
-          "usages": [
-            {
-              "file": "packages/features/playback/src/ui/object-effect-editor.tsx",
-              "line": 17,
-              "column": 32,
-              "expression": "useCompiledTrajectoryQuery(projectId)"
-            }
-          ]
-        },
-        {
-          "name": "useSceneModels",
-          "kind": "api-hook",
-          "package": "@camera-path/api",
-          "definition": {
-            "file": "packages/api/src/resources/use-scene-models.ts",
-            "line": 4,
-            "column": 1
-          },
-          "usages": [
-            {
-              "file": "packages/features/playback/src/ui/object-effect-editor.tsx",
-              "line": 18,
-              "column": 27,
-              "expression": "useSceneModels()"
-            }
-          ]
-        },
         {
           "name": "usePlaybackState",
           "kind": "store-hook",
@@ -14928,44 +14824,6 @@
               "line": 17,
               "column": 32,
               "expression": "usePlaybackState()"
-            }
-          ]
-        },
-        {
-          "name": "useProjectId",
-          "kind": "store-hook",
-          "package": "@camera-path/store",
-          "definition": {
-            "file": "packages/store/src/resource-scope-provider.tsx",
-            "line": 25,
-            "column": 1
-          },
-          "statePaths": [],
-          "usages": [
-            {
-              "file": "packages/features/playback/src/ui/object-effect-editor.tsx",
-              "line": 15,
-              "column": 21,
-              "expression": "useProjectId()"
-            }
-          ]
-        },
-        {
-          "name": "useSceneReviewActive",
-          "kind": "store-hook",
-          "package": "@camera-path/store",
-          "definition": {
-            "file": "packages/store/src/use-scene-review-active.ts",
-            "line": 7,
-            "column": 1
-          },
-          "statePaths": [],
-          "usages": [
-            {
-              "file": "packages/features/playback/src/ui/object-effect-editor.tsx",
-              "line": 16,
-              "column": 18,
-              "expression": "useSceneReviewActive()"
             }
           ]
         }
@@ -19573,6 +19431,7 @@
         "packages/scene-runtime/src/surface/adapters/3dgs-tile-webgpu/create-lidar-range-node.ts",
         "packages/scene-runtime/src/surface/adapters/3dgs-tile-webgpu/create-tile-depth-merge-material.ts",
         "packages/scene-runtime/src/surface/adapters/3dgs-tile-webgpu/create-tile-raster-depth-nodes.ts",
+        "packages/scene-runtime/src/surface/adapters/3dgs-tile-webgpu/create-tile-viewport-fade-material.ts",
         "packages/scene-runtime/src/surface/adapters/3dgs-tile-webgpu/create-webgpu-depth-material.ts",
         "packages/scene-runtime/src/surface/adapters/3dgs-tile-webgpu/download-gaussian-cloud.ts",
         "packages/scene-runtime/src/surface/adapters/3dgs-tile-webgpu/get-gaussian-resolution-scale.ts",
@@ -19593,6 +19452,7 @@
         "packages/scene-runtime/src/surface/adapters/spark/create-spark-depth-filter.ts",
         "packages/scene-runtime/src/surface/adapters/spark/create-spark-group-focus-modifier.ts",
         "packages/scene-runtime/src/surface/adapters/spark/create-spark-lidar-hit-material.ts",
+        "packages/scene-runtime/src/surface/adapters/spark/create-spark-viewport-fade-material.ts",
         "packages/scene-runtime/src/surface/adapters/spark/create-spark-viewport-visibility.ts",
         "packages/scene-runtime/src/surface/adapters/spark/create-webgl-depth-material.ts",
         "packages/scene-runtime/src/surface/adapters/spark/lidar-glsl.ts",
@@ -19625,6 +19485,7 @@
         "packages/scene-runtime/src/surface/model/gaussian-rendering-backend.ts",
         "packages/scene-runtime/src/surface/model/scene-model-source-cache.ts",
         "packages/scene-runtime/src/surface/model/scene-surface-types.ts",
+        "packages/scene-runtime/src/surface/model/viewport-fade-material.ts",
         "packages/scene-runtime/src/surface/select-gaussian-interaction-gain.ts",
         "packages/scene-runtime/src/surface/ui/gaussian-highlight-volume.tsx",
         "packages/scene-runtime/src/surface/ui/scene-surface-provider.tsx",
@@ -20166,7 +20027,8 @@
         "packages/trajectory-math/src/lib/sample-trajectory.ts",
         "packages/trajectory-math/src/lib/sample-visibility-track.ts",
         "packages/trajectory-math/src/lib/speed-controls.ts",
-        "packages/trajectory-math/src/lib/time-at-path-position.ts"
+        "packages/trajectory-math/src/lib/time-at-path-position.ts",
+        "packages/trajectory-math/src/lib/timeline-interval-end.ts"
       ],
       "slots": {},
       "actions": [],
