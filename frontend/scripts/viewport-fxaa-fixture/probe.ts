@@ -36,7 +36,7 @@ geometry.setAttribute(
 );
 const triangle = new Mesh(geometry, new MeshBasicMaterial({ color: 0xffffff }));
 let sceneDraws = 0;
-triangle.onBeforeRender = () => sceneDraws++;
+scene.onBeforeRender = () => sceneDraws++;
 scene.add(triangle);
 
 const webgl =
@@ -49,7 +49,7 @@ const pipeline =
 const copy = document.createElement("canvas");
 const context = copy.getContext("2d")!;
 
-function measure(enabled: boolean, dpr: number, width: number) {
+async function measure(enabled: boolean, dpr: number, width: number) {
   renderer.setPixelRatio(dpr);
   renderer.setSize(width, 132);
   if (pipeline && webgpu) {
@@ -72,11 +72,20 @@ function measure(enabled: boolean, dpr: number, width: number) {
   };
   copy.width = renderer.domElement.width;
   copy.height = renderer.domElement.height;
-  for (let i = 0; i < 3; i++) draw(true);
+  const tick = () => new Promise(requestAnimationFrame);
+  for (let i = 0; i < 3; i++) {
+    await tick();
+    draw(true);
+  }
   sceneDraws = 0;
-  const start = performance.now();
-  for (let i = 0; i < 20; i++) draw(true);
-  const averageMs = (performance.now() - start) / 20;
+  let totalMs = 0;
+  for (let i = 0; i < 20; i++) {
+    await tick();
+    const start = performance.now();
+    draw(true);
+    totalMs += performance.now() - start;
+  }
+  const averageMs = totalMs / 20;
   const pixels = context.getImageData(0, 0, copy.width, copy.height).data;
   let edges = 0;
   let halos = 0;

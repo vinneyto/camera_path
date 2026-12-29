@@ -46,6 +46,7 @@ try {
         [dpr, width],
       );
       console.log({ renderer, dpr, width, off, on });
+      assert.equal(off.sceneDraws, 20);
       assert.equal(on.sceneDraws, off.sceneDraws);
       assert.deepEqual(on.size, off.size);
       assert.deepEqual([on.interior, on.exterior], [255, 0]);
