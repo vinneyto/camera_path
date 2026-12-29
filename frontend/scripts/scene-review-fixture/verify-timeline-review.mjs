@@ -402,6 +402,7 @@ export async function verifyTimelineReview({ browser, origin, token, config }) {
     await button(`Open comment: ${title}`).click({ timeout: 45000 });
     await pressed("After").waitFor();
     await selectRoute();
+    await button("Expand timeline").click();
     await page.getByText("Read-only comparison", { exact: true }).waitFor();
     await checkLanes("after");
     assert.equal(
@@ -504,6 +505,7 @@ export async function verifyTimelineReview({ browser, origin, token, config }) {
         await frameOrbit();
         await savedAnchor.waitFor();
         await selectRoute();
+        await button("Expand timeline").click();
         await checkLanes("after");
         assert.equal(
           await page.getByText("Read-only comparison", { exact: true }).count(),

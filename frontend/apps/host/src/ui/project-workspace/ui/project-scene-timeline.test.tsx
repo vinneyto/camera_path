@@ -1,5 +1,12 @@
 // @vitest-environment happy-dom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import {
   createEditorActions,
@@ -8,25 +15,24 @@ import {
 import { slots as playback } from "@camera-path/feature-playback";
 import { Slot, SlotProvider } from "@camera-path/slots";
 import { createEditorStore, EditorStoreProvider } from "@camera-path/store";
-import { ProjectScene } from "./project-scene";
 import type {
   CompiledProjectTimeline,
   LidarTimeline,
 } from "@camera-path/types/api";
 import type { CompiledTrajectory } from "@camera-path/types/trajectory";
+import { trajectoryObjectId } from "@camera-path/types/trajectory-object-id";
+import { ProjectScene } from "./project-scene";
+import { ProjectWorkspace } from "./project-workspace";
 
 const display = vi.hoisted(() => ({
-  ready: false,
+  trajectory: undefined as CompiledTrajectory | undefined,
   etag: '"1"',
   saved: null as LidarTimeline["lidar_keyframe"],
   preview: undefined as LidarTimeline | undefined,
-  timeline: undefined as CompiledProjectTimeline | undefined,
 }));
 vi.mock("@camera-path/api/resources/use-displayed-trajectory", () => ({
   useDisplayedTrajectory: () => ({
-    trajectory: display.ready
-      ? { ...emptyTrajectory, timeline: display.timeline }
-      : undefined,
+    trajectory: display.trajectory,
     lidarTimeline: display.preview,
     readOnly: !!display.preview,
     error: null,
@@ -42,17 +48,29 @@ vi.mock("@camera-path/api/resources/use-lidar-timeline-resource", () => ({
     error: null,
   }),
 }));
-vi.mock("@camera-path/store/use-scene-review", () => ({
-  useSceneReview: () => undefined,
+vi.mock("@camera-path/api/project", () => ({
+  useCompiledTrajectoryQuery: () => ({}),
+  useProjectQuery: () => ({ data: { id: "p", name: "Fixture", revision: 1 } }),
 }));
+vi.mock("@camera-path/api/project/use-project-updates", () => ({
+  useProjectUpdates: () => {},
+}));
+vi.mock("@camera-path/api/resources/use-comment-updates", () => ({
+  useCommentUpdates: () => {},
+}));
+vi.mock("@camera-path/store", async (original) => ({
+  ...(await original<typeof import("@camera-path/store")>()),
+  useUserSettings: () => ({ ready: true, webGpuTileRenderer: false }),
+}));
+vi.mock("./project-comment-route", () => ({ ProjectCommentRoute: () => null }));
+vi.mock("./project-header", () => ({ ProjectHeader: () => null }));
 vi.mock("./scene-viewport-container", () => ({
-  SceneViewportContainer: () => <div data-testid="viewport" />,
-}));
-vi.mock("./trajectory-panel-slot", () => ({
-  TrajectoryPanelSlot: () => (
-    <div data-testid="timeline-panel">
-      <Slot name="timeline.controls" />
-    </div>
+  SceneViewportContainer: ({
+    bottomOverlayHeight,
+  }: {
+    bottomOverlayHeight: number;
+  }) => (
+    <div data-testid="viewport" data-viewport-inset={bottomOverlayHeight} />
   ),
 }));
 
@@ -77,38 +95,22 @@ const emptyTrajectory: CompiledTrajectory = {
 
 afterEach(() => {
   cleanup();
-  display.ready = false;
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  display.trajectory = undefined;
   display.etag = '"1"';
   display.saved = null;
   display.preview = undefined;
-  display.timeline = undefined;
 });
 
-it("does not mount or measure a timeline before any tracks are available", () => {
-  const measure = vi.fn();
-  render(
-    <SlotProvider features={[]}>
-      <ProjectScene
-        rendererBackend="webgl"
-        bottomOverlayHeight={0}
-        bottomOverlayRef={measure}
-      />
-    </SlotProvider>,
-  );
-  expect(screen.getByTestId("viewport")).toBeTruthy();
-  expect(screen.queryByTestId("timeline-panel")).toBeNull();
-  expect(measure).not.toHaveBeenCalled();
-});
-
-it("keeps Pause available to cancel admitted playback while static presence is unresolved", () => {
-  display.ready = true;
-  display.etag = '"0"';
-  display.saved = { id: "old-lidar" };
+function mount(
+  setup?: (actions: ReturnType<typeof createEditorActions>) => void,
+) {
   const store = createEditorStore();
   const actions = createEditorActions(store);
-  actions.setPlaybackFrame({ elapsed: 3, pathPosition: 0 });
-  actions.setPlaying(true);
-  render(
+  const measure = vi.fn<(element: HTMLDivElement | null) => void>();
+  setup?.(actions);
+  const scene = () => (
     <EditorStoreProvider store={store}>
       <EditorActionsProvider actions={actions}>
         <SlotProvider features={[playback]}>
@@ -116,14 +118,42 @@ it("keeps Pause available to cancel admitted playback while static presence is u
           <ProjectScene
             rendererBackend="webgl"
             bottomOverlayHeight={0}
-            bottomOverlayRef={null}
+            bottomOverlayRef={measure}
           />
         </SlotProvider>
       </EditorActionsProvider>
-    </EditorStoreProvider>,
+    </EditorStoreProvider>
   );
-  const pause = screen.getByRole("button", { name: /^Pause$/ });
-  expect(screen.queryByTestId("timeline-panel")).toBeNull();
+  const { rerender } = render(scene());
+  return { store, actions, measure, refresh: () => rerender(scene()) };
+}
+
+const panel = () =>
+  document.querySelector<HTMLElement>("[data-project-timeline]");
+const button = (name: string) =>
+  screen.getByRole("button", { name, exact: true });
+const click = (name: string) => fireEvent.click(button(name));
+
+it("does not mount or measure a timeline before any tracks are available", () => {
+  const { measure } = mount();
+  expect(screen.getByTestId("viewport")).toBeTruthy();
+  expect(panel()).toBeNull();
+  expect(measure).not.toHaveBeenCalled();
+});
+
+it("keeps only Pause available to cancel admitted playback while static presence is unresolved", () => {
+  display.trajectory = emptyTrajectory;
+  display.etag = '"0"';
+  display.saved = { id: "old-lidar" };
+  const { measure, store } = mount((actions) => {
+    actions.setPlaybackFrame({ elapsed: 3, pathPosition: 0 });
+    actions.setPlaying(true);
+  });
+  const pause = button("Pause");
+  expect(panel()).toBeNull();
+  expect(measure).not.toHaveBeenCalled();
+  expect(screen.getAllByRole("button")).toEqual([pause]);
+  expect(screen.queryByRole("slider")).toBeNull();
   expect(store.getState().playback).toEqual({
     elapsed: 3,
     pathPosition: 0,
@@ -135,35 +165,40 @@ it("keeps Pause available to cancel admitted playback while static presence is u
     pathPosition: 0,
     playing: false,
   });
-  expect(screen.queryByRole("button", { name: /^(Play|Pause)$/ })).toBeNull();
+  expect(screen.queryByRole("button")).toBeNull();
 });
 
 it("uses explicit proposal absence rather than the saved last track until the presentation changes", () => {
-  display.ready = true;
+  display.trajectory = emptyTrajectory;
   display.saved = { id: "saved-lidar" };
-  const ref = vi.fn<(element: HTMLDivElement | null) => void>();
-  const scene = () => (
-    <SlotProvider features={[]}>
-      <ProjectScene
-        rendererBackend="webgl"
-        bottomOverlayHeight={0}
-        bottomOverlayRef={ref}
-      />
-    </SlotProvider>
-  );
-  const { rerender } = render(scene());
-  expect(screen.getByTestId("timeline-panel")).toBeTruthy();
+  const { measure, refresh } = mount();
+  expect(panel()).not.toBeNull();
   display.preview = { lidar_keyframe: null };
-  rerender(scene());
-  expect(screen.queryByTestId("timeline-panel")).toBeNull();
-  expect(ref.mock.lastCall?.[0]).toBeNull();
+  refresh();
+  expect(panel()).toBeNull();
+  expect(measure.mock.lastCall?.[0]).toBeNull();
   display.preview = undefined;
-  rerender(scene());
-  expect(screen.getByTestId("timeline-panel")).toBeTruthy();
+  refresh();
+  expect(panel()).not.toBeNull();
 });
 
-it("keeps visibility-only playback seekable without restoring authoring", () => {
-  display.ready = true;
+it("keeps a visibility-only timeline compact until expanded, with one continuous clock", () => {
+  let now = 1000;
+  let requestId = 0;
+  const queued = new Map<number, FrameRequestCallback>();
+  vi.spyOn(performance, "now").mockImplementation(() => now);
+  vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
+    queued.set(++requestId, callback);
+    return requestId;
+  });
+  vi.stubGlobal("cancelAnimationFrame", (id: number) => queued.delete(id));
+  const advance = (milliseconds: number) => {
+    now += milliseconds;
+    expect(queued.size).toBe(1);
+    const callbacks = [...queued.values()];
+    queued.clear();
+    act(() => callbacks.forEach((callback) => callback(now)));
+  };
   const visibilityOnly: CompiledProjectTimeline = {
     duration_seconds: 10,
     camera_progress: null,
@@ -178,60 +213,219 @@ it("keeps visibility-only playback seekable without restoring authoring", () => 
       },
     ],
   };
-  const ref = vi.fn<(element: HTMLDivElement | null) => void>();
-  const store = createEditorStore();
-  const actions = createEditorActions(store);
-  const scene = () => (
-    <EditorStoreProvider store={store}>
-      <EditorActionsProvider actions={actions}>
-        <SlotProvider features={[playback]}>
-          <Slot name="project.root" />
-          <ProjectScene
-            rendererBackend="webgl"
-            bottomOverlayHeight={0}
-            bottomOverlayRef={ref}
-          />
-        </SlotProvider>
-      </EditorActionsProvider>
-    </EditorStoreProvider>
-  );
-  const { rerender } = render(scene());
-  expect(screen.queryByTestId("timeline-panel")).toBeNull();
-  expect(ref).not.toHaveBeenCalled();
+  display.trajectory = emptyTrajectory;
+  const { measure, refresh, store } = mount((actions) => {
+    actions.selectObject({ id: "assembly" });
+  });
+  expect(panel()).toBeNull();
+  expect(measure).not.toHaveBeenCalled();
 
-  display.timeline = visibilityOnly;
-  rerender(scene());
-  expect(ref.mock.lastCall?.[0]?.hasAttribute("data-project-timeline")).toBe(
-    true,
-  );
+  display.trajectory = { ...emptyTrajectory, timeline: visibilityOnly };
+  refresh();
+  const timeline = panel()!;
+  expect(measure.mock.lastCall?.[0]).toBe(timeline);
+  const rows = () =>
+    within(timeline).queryByRole("region", {
+      name: "Visibility · group assembly track",
+    });
   expect(
-    screen.getByRole("region", { name: /visibility.*assembly track/i }),
-  ).toBeTruthy();
+    rows(),
+    "track rows must not mount in the default compact panel",
+  ).toBeNull();
+  expect(within(timeline).getAllByRole("button")).toEqual([
+    button("Play"),
+    button("Expand timeline"),
+  ]);
+  const toggle = button("Expand timeline");
+  expect(toggle.getAttribute("aria-expanded")).toBe("false");
+  expect(screen.getByText("0.0 / 10.0 s")).toBeTruthy();
+  const scrubber = screen.getByRole<HTMLInputElement>("slider", {
+    name: "Playback position",
+  });
+  fireEvent.change(scrubber, { target: { value: "3.25" } });
+  expect(store.getState().playback.elapsed).toBe(3.25);
+
+  click("Expand timeline");
+  expect(button("Collapse timeline")).toBe(toggle);
+  expect(toggle.getAttribute("aria-expanded")).toBe("true");
+  expect(rows()).not.toBeNull();
+  expect(store.getState().playback.elapsed).toBe(3.25);
   expect(
     screen.queryByRole("button", { name: /add|remove|save|settings/i }),
   ).toBeNull();
   expect(screen.queryByRole("spinbutton")).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "6 s · Show" }));
+  click("6 s · Show");
   expect(store.getState().playback.elapsed).toBe(6);
-  fireEvent.click(screen.getByRole("button", { name: "2 s · Hide" }));
+  click("2 s · Hide");
   expect(store.getState().playback.elapsed).toBe(2);
-  fireEvent.click(screen.getByRole("button", { name: "Restart" }));
+  click("Restart");
   expect(store.getState().playback.elapsed).toBe(0);
-  fireEvent.click(screen.getByRole("button", { name: "Play" }));
-  expect(store.getState().playback.playing).toBe(true);
+  click("Play");
+  expect(store.getState().sceneInteraction.selectedTarget).toEqual({
+    kind: "object",
+    id: "assembly",
+  });
+  const before = store.getState();
+  advance(1250);
+  const activeRequest = requestId;
+  const attachedRows = rows()!;
+  click("Collapse timeline");
+  expect(attachedRows.isConnected).toBe(false);
+  expect(screen.queryByRole("button", { name: "Restart" })).toBeNull();
+  expect(button("Expand timeline")).toBe(toggle);
+  expect(toggle.getAttribute("aria-expanded")).toBe("false");
+  expect(button("Pause")).toBeTruthy();
+  expect(scrubber.value).toBe("1.25");
+  expect(queued.has(activeRequest)).toBe(true);
+  advance(500);
+  const nextRequest = requestId;
+  const beforeExpand = store.getState().playback;
+  click("Expand timeline");
+  expect(queued.has(nextRequest)).toBe(true);
+  expect(beforeExpand).toMatchObject({ elapsed: 1.75, playing: true });
+  expect(store.getState().playback).toBe(beforeExpand);
+  advance(250);
+  expect(store.getState().playback.elapsed).toBe(2);
+  expect(store.getState().sceneInteraction).toBe(before.sceneInteraction);
+  expect(store.getState().camera).toBe(before.camera);
+  expect(store.getState().tool).toBe(before.tool);
+  expect(panel()).toBe(timeline);
 
-  display.timeline = {
-    duration_seconds: 10,
-    camera_progress: null,
-    stale_visibility_tracks: visibilityOnly.visibility_tracks,
+  display.trajectory = {
+    ...emptyTrajectory,
+    timeline: {
+      duration_seconds: 10,
+      camera_progress: null,
+      stale_visibility_tracks: visibilityOnly.visibility_tracks,
+    },
   };
-  rerender(scene());
-  expect(screen.queryByTestId("timeline-panel")).toBeNull();
-  expect(ref.mock.lastCall?.[0]).toBeNull();
+  refresh();
+  expect(panel()).toBeNull();
+  expect(measure.mock.lastCall?.[0]).toBeNull();
   expect(store.getState().playback.playing).toBe(false);
 
-  display.timeline = visibilityOnly;
-  rerender(scene());
-  expect(screen.getByRole("button", { name: "Play" })).toBeTruthy();
+  display.trajectory = { ...emptyTrajectory, timeline: visibilityOnly };
+  refresh();
+  expect(button("Play")).toBeTruthy();
+  expect(button("Expand timeline").getAttribute("aria-expanded")).toBe("false");
   expect(store.getState().playback.playing).toBe(false);
+});
+
+it("keeps timeline disclosure independent of route selection", () => {
+  display.trajectory = {
+    ...emptyTrajectory,
+    total_length: 3,
+    position_segments: [
+      {
+        source_segment_id: "route",
+        p0: [0, 0, 0],
+        p1: [1, 0, 0],
+        p2: [2, 0, 0],
+        p3: [3, 0, 0],
+        length: 3,
+      },
+    ],
+    timeline: {
+      duration_seconds: 10,
+      camera_progress: {
+        kind: "camera_progress",
+        keys: [{ id: "motion", time_seconds: 4, progress: 0.6 }],
+      },
+    },
+  };
+  const { store, actions } = mount((actions) =>
+    actions.selectObject({ id: "mesh" }),
+  );
+  click("Expand timeline");
+  expect(store.getState().sceneInteraction.selectedTarget).toEqual({
+    kind: "object",
+    id: "mesh",
+  });
+  click("4 s · 0.6");
+  expect(store.getState().playback.elapsed).toBe(4);
+
+  act(() => actions.selectObject({ id: trajectoryObjectId }));
+  const selected = store.getState();
+  expect(selected.sceneInteraction.selectedTarget).toEqual({
+    kind: "object",
+    id: trajectoryObjectId,
+  });
+  click("Collapse timeline");
+  expect(
+    screen.queryByRole("heading", { name: "Trajectory controls" }),
+  ).toBeNull();
+  expect(
+    screen.queryByRole("region", { name: "Camera progress track" }),
+  ).toBeNull();
+  expect(store.getState()).toBe(selected);
+});
+
+it("updates the workspace and viewport insets from the same resized panel", () => {
+  const store = createEditorStore();
+  const actions = createEditorActions(store);
+  let resize: () => void = () => {};
+  let height = 42;
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      constructor(notify: () => void) {
+        resize = notify;
+      }
+      observe() {}
+      disconnect() {}
+    },
+  );
+  const measure = vi
+    .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+    .mockImplementation(() => new DOMRect(0, 0, 400, height));
+  const workspace = () => (
+    <EditorStoreProvider store={store}>
+      <EditorActionsProvider actions={actions}>
+        <SlotProvider features={[playback]}>
+          <ProjectWorkspace projectId="p" commentEventsOrigin={null} />
+        </SlotProvider>
+      </EditorActionsProvider>
+    </EditorStoreProvider>
+  );
+  const inset = () =>
+    screen.getByRole("main").style.getPropertyValue("--project-timeline-inset");
+  const viewportInset = () =>
+    screen.getByTestId("viewport").getAttribute("data-viewport-inset");
+
+  display.trajectory = {
+    ...emptyTrajectory,
+    timeline: {
+      duration_seconds: 10,
+      visibility_tracks: [
+        {
+          property: "visible",
+          target: { kind: "group", id: "assembly" },
+          keys: [],
+        },
+      ],
+    },
+  };
+  const { rerender } = render(workspace());
+  expect(panel()).not.toBeNull();
+  expect(measure.mock.contexts).toContain(panel());
+  const compact = inset();
+  expect(viewportInset()).toBe("54");
+
+  click("Expand timeline");
+  height = 90;
+  act(resize);
+  expect(inset()).toContain("90px");
+  expect(viewportInset()).toBe("102");
+
+  click("Collapse timeline");
+  height = 42;
+  act(resize);
+  expect(inset()).toBe(compact);
+  expect(viewportInset()).toBe("54");
+
+  display.trajectory = emptyTrajectory;
+  rerender(workspace());
+  expect(panel()).toBeNull();
+  expect(inset()).toBe("");
+  expect(viewportInset()).toBe("0");
 });

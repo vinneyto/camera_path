@@ -548,6 +548,96 @@ export async function verifyPlaybackOnly({
       window.playbackOnlyDocument = true;
     });
 
+    phase = "compact and expanded route-independent tracks";
+    const target = await fetch(`${backend}${root}/scene-objects`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "If-Match": (await read()).etag,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ primitive: '{"type":"cube"}' }),
+    });
+    assert.equal(target.status, 201);
+    const { id: visibilityTarget } = await target.json();
+    const expandedToggle = button("Collapse timeline");
+    const expandToggle = button("Expand timeline");
+    const hide = button("2 s · Hide");
+    const show = button("6 s · Show");
+    const visibility = await patch({
+      duration_seconds: 30,
+      visibility_tracks: [
+        {
+          property: "visible",
+          target: { kind: "placement", id: visibilityTarget },
+          keys: [
+            { id: "hide", time_seconds: 2, value: false },
+            { id: "show", time_seconds: 6, value: true },
+          ],
+        },
+      ],
+    });
+    assert.deepEqual(visibility.position_segments, []);
+    await present();
+    assert.equal(await show.count(), 0);
+    assert.equal(await hide.count(), 0);
+    assert.equal(await button("Restart").count(), 0);
+    assert.equal(await expandToggle.getAttribute("aria-expanded"), "false");
+    const compact = await layoutState();
+    await press(expandToggle);
+    assert.equal(await expandedToggle.getAttribute("aria-expanded"), "true");
+    await page.waitForFunction((previous) => {
+      const style = getComputedStyle(
+        document.querySelector("[data-project-scene]"),
+      );
+      return (
+        parseFloat(style.getPropertyValue("--project-bottom-overlay")) >
+        previous
+      );
+    }, parseFloat(compact.overlay));
+    assert.notEqual((await layoutState()).inset, compact.inset);
+    for (const [key, time] of [
+      [show, 6],
+      [hide, 2],
+    ]) {
+      await press(key);
+      assert.equal((await frame()).playback.elapsed, time);
+    }
+    await press(button("Play"));
+    await page.waitForFunction(
+      () => window.readReviewFrame().playback.elapsed > 2,
+    );
+    const running = (await frame()).playback.elapsed;
+    await press(expandedToggle);
+    await page.waitForFunction((expected) => {
+      const style = getComputedStyle(
+        document.querySelector("[data-project-scene]"),
+      );
+      return (
+        style.getPropertyValue("--project-bottom-overlay").trim() === expected
+      );
+    }, compact.overlay);
+    assert.deepEqual(await layoutState(), compact);
+    assert.equal(await hide.count(), 0);
+    assert.equal(await show.count(), 0);
+    await page.waitForFunction((previous) => {
+      const { playback, cameraMode } = window.readReviewFrame();
+      return (
+        playback.playing &&
+        playback.elapsed > previous &&
+        cameraMode === "orbit"
+      );
+    }, running);
+    await press(button("Pause"));
+    await patch({ visibility_tracks: [] });
+    await change(
+      "DELETE",
+      `/scene-objects/${visibilityTarget}`,
+      undefined,
+      204,
+    );
+    await absent("visibility track removed");
+
     const emptyDof = { kind: "depth_of_field", keys: [] };
     phase = "route-independent depth of field";
     await patch({ depth_of_field: emptyDof });
@@ -568,6 +658,7 @@ export async function verifyPlaybackOnly({
     assert.equal(keyed.timeline.camera_progress, null);
     assert.equal(keyed.timeline.depth_of_field.keys[0].bokeh_scale, 8);
     assert.equal(await scrub.getAttribute("max"), "8");
+    await press(expandToggle);
     await panel.getByText("Scene point", { exact: true }).waitFor();
     const retired = await change(
       "DELETE",
@@ -700,6 +791,7 @@ export async function verifyPlaybackOnly({
       vertical_resolution: 8,
     });
     await present();
+    await press(expandToggle);
     const lidar = button("LiDAR present from start");
     await lidar.waitFor();
     if (!mobile) {
@@ -740,8 +832,8 @@ export async function verifyPlaybackOnly({
     };
     await patch({ camera_progress: motion });
     await present();
-    await press(button("Expand trajectory controls"));
-    await button("Close trajectory panels").waitFor();
+    await press(expandToggle);
+    await panel.getByRole("heading", { name: "Camera progress" }).waitFor();
     const manual = (await frame()).camera;
     await press(button("View from trajectory camera"));
     await seek(3.2);
@@ -788,7 +880,7 @@ export async function verifyPlaybackOnly({
     await present();
     await change("PATCH", "/camera/orientation", { yaw_deg: 0 });
     await patch({ camera_progress: null });
-    await absent("last track removed while trajectory selected");
+    await absent("last track removed while the timeline is expanded");
     assert.equal(await page.evaluate(() => window.playbackOnlyDocument), true);
     assert.deepEqual(writes, []);
     assert.deepEqual(errors, []);

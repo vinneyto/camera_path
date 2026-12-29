@@ -1,39 +1,33 @@
 "use client";
-import { ChevronUp, Pause, Play, RotateCcw } from "lucide-react";
+import { ChevronDown, ChevronUp, Pause, Play, RotateCcw } from "lucide-react";
 
 import { Button } from "@camera-path/ui-kit";
-import { cn } from "@camera-path/ui-kit/lib/cn";
 
 interface PlaybackControlsProps {
-  collapsed?: boolean;
   duration: number;
-  embedded?: boolean;
   elapsed: number;
-  onExpand?: () => void;
+  expanded: boolean;
   playing: boolean;
   onSeek: (seconds: number) => void;
   onToggle: () => void;
+  onToggleExpanded?: () => void;
 }
 
 export function PlaybackControls({
-  collapsed = false,
   duration,
-  embedded = false,
   elapsed,
-  onExpand,
+  expanded,
   playing,
   onSeek,
   onToggle,
+  onToggleExpanded,
 }: PlaybackControlsProps) {
+  const disclosureLabel = expanded ? "Collapse timeline" : "Expand timeline";
   return (
-    <div
-      className={cn(
-        "flex h-10 items-center gap-2 px-3",
-        !embedded && "border-t bg-background/95 backdrop-blur",
-      )}
-    >
+    <div className="flex h-10 items-center gap-2 px-3">
       <Button
         aria-label={playing ? "Pause" : "Play"}
+        className="shrink-0"
         onClick={onToggle}
         size="icon"
         variant="ghost"
@@ -44,21 +38,21 @@ export function PlaybackControls({
           <Play className="size-3.5" />
         )}
       </Button>
-      <Button
-        aria-label="Restart"
-        onClick={() => onSeek(0)}
-        size="icon"
-        variant="ghost"
-      >
-        <RotateCcw className="size-3.5" />
-      </Button>
+      {expanded && (
+        <Button
+          aria-label="Restart"
+          className="shrink-0"
+          onClick={() => onSeek(0)}
+          size="icon"
+          variant="ghost"
+        >
+          <RotateCcw className="size-3.5" />
+        </Button>
+      )}
       <input
         aria-label="Playback position"
         aria-valuetext={`${elapsed} seconds`}
-        className={cn(
-          "h-1 flex-1 cursor-pointer accent-orange-500",
-          collapsed && "-translate-y-px",
-        )}
+        className="h-1 min-w-0 flex-1 cursor-pointer accent-orange-500"
         max={duration}
         min={0}
         onChange={(event) => onSeek(Number(event.target.value))}
@@ -66,18 +60,24 @@ export function PlaybackControls({
         type="range"
         value={elapsed}
       />
-      <span className="w-20 text-right font-mono text-[10px] tabular-nums text-muted-foreground">
+      <span className="w-20 shrink-0 text-right font-mono text-[10px] whitespace-nowrap tabular-nums text-muted-foreground">
         {elapsed.toFixed(1)} / {duration.toFixed(1)} s
       </span>
-      {onExpand && (
+      {onToggleExpanded && (
         <Button
-          aria-label="Expand trajectory controls"
-          onClick={onExpand}
+          aria-expanded={expanded}
+          aria-label={disclosureLabel}
+          className="shrink-0"
+          onClick={onToggleExpanded}
           size="icon"
-          title="Expand trajectory controls"
+          title={disclosureLabel}
           variant="ghost"
         >
-          <ChevronUp className="size-3.5" />
+          {expanded ? (
+            <ChevronDown className="size-3.5" />
+          ) : (
+            <ChevronUp className="size-3.5" />
+          )}
         </Button>
       )}
     </div>

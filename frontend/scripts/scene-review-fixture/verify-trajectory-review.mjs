@@ -401,7 +401,7 @@ export async function verifyTrajectoryReview({
         await checkPose(0, -3.1, -2.9);
       }
       await pressed("After").waitFor();
-      await button("Expand trajectory controls").tap();
+      await button("Expand timeline").tap();
       await page.getByText("Read-only comparison", { exact: true }).waitFor();
       assert.equal(await apply.count(), 0);
       frames.afterCamera = await frame();
@@ -898,13 +898,17 @@ export async function verifyTrajectoryReview({
       "route point must be visibly clickable on the canvas",
     );
     await page.mouse.click(hit.x, hit.y);
-    await page.getByText("Read-only comparison", { exact: true }).waitFor();
-    assert.equal((await frame()).selectedTrajectory, true);
+    await page.waitForFunction(
+      () => window.readReviewFrame().selectedTrajectory,
+    );
     await page.mouse.click(hit.x, hit.y, { button: "right" });
     assert.equal(
       await page.getByText("Delete trajectory", { exact: true }).count(),
       0,
     );
+    await button("Expand timeline").click();
+    await page.getByText("Read-only comparison", { exact: true }).waitFor();
+    assert.equal((await frame()).selectedTrajectory, true);
     assert.equal(
       await pressed("After").count(),
       1,

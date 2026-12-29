@@ -13874,7 +13874,7 @@
             {
               "name": "PlaybackControls",
               "file": "packages/features/playback/src/ui/controls.tsx",
-              "line": 12,
+              "line": 10,
               "column": 1
             }
           ]
@@ -13902,30 +13902,6 @@
               "line": 51,
               "column": 7,
               "expression": "advancePlayback"
-            }
-          ]
-        },
-        {
-          "name": "createEditorActions.selectObject",
-          "kind": "action",
-          "package": "@camera-path/actions",
-          "definition": {
-            "file": "packages/actions/src/create-editor-actions.ts",
-            "line": 394,
-            "column": 5
-          },
-          "usages": [
-            {
-              "file": "packages/features/playback/src/ui/controls.tsx",
-              "line": 15,
-              "column": 18,
-              "expression": "useEditorActions().selectObject"
-            },
-            {
-              "file": "packages/features/playback/src/ui/controls.tsx",
-              "line": 38,
-              "column": 26,
-              "expression": "select"
             }
           ]
         },
@@ -14001,7 +13977,7 @@
           "usages": [
             {
               "file": "packages/features/playback/src/ui/controls.tsx",
-              "line": 13,
+              "line": 11,
               "column": 40,
               "expression": "useDisplayedTimeline"
             },
@@ -14027,12 +14003,6 @@
               "file": "packages/features/playback/src/model/use-trajectory-playback.ts",
               "line": 16,
               "column": 44,
-              "expression": "useEditorActions"
-            },
-            {
-              "file": "packages/features/playback/src/ui/controls.tsx",
-              "line": 15,
-              "column": 18,
               "expression": "useEditorActions"
             },
             {
@@ -14085,25 +14055,6 @@
               "line": 17,
               "column": 32,
               "expression": "usePlaybackState()"
-            }
-          ]
-        },
-        {
-          "name": "useTrajectorySelection",
-          "kind": "store-hook",
-          "package": "@camera-path/store",
-          "definition": {
-            "file": "packages/store/src/use-trajectory-selection.ts",
-            "line": 7,
-            "column": 1
-          },
-          "statePaths": ["previewTrajectorySelected", "sceneInteraction"],
-          "usages": [
-            {
-              "file": "packages/features/playback/src/ui/controls.tsx",
-              "line": 14,
-              "column": 20,
-              "expression": "useTrajectorySelection()"
             }
           ]
         }
@@ -16314,18 +16265,6 @@
               "expression": "actions.selectObject"
             },
             {
-              "file": "apps/host/src/ui/project-workspace/ui/trajectory-panel-slot.tsx",
-              "line": 17,
-              "column": 18,
-              "expression": "useEditorActions().selectObject"
-            },
-            {
-              "file": "apps/host/src/ui/project-workspace/ui/trajectory-panel-slot.tsx",
-              "line": 48,
-              "column": 24,
-              "expression": "select"
-            },
-            {
               "file": "apps/host/src/ui/scene-editor/ui/scene-select-effect.tsx",
               "line": 47,
               "column": 9,
@@ -16957,7 +16896,7 @@
             },
             {
               "file": "apps/host/src/ui/project-workspace/ui/trajectory-panel-slot.tsx",
-              "line": 14,
+              "line": 13,
               "column": 54,
               "expression": "useDisplayedTimeline"
             }
@@ -16983,12 +16922,6 @@
               "file": "apps/host/src/ui/project-workspace/ui/scene-viewport-container.tsx",
               "line": 11,
               "column": 19,
-              "expression": "useEditorActions"
-            },
-            {
-              "file": "apps/host/src/ui/project-workspace/ui/trajectory-panel-slot.tsx",
-              "line": 17,
-              "column": 18,
               "expression": "useEditorActions"
             },
             {
@@ -17047,7 +16980,7 @@
           "usages": [
             {
               "file": "apps/host/src/ui/project-workspace/ui/trajectory-panel-slot.tsx",
-              "line": 18,
+              "line": 15,
               "column": 16,
               "expression": "useSeekPlayback"
             }
@@ -17571,7 +17504,7 @@
           "usages": [
             {
               "file": "apps/host/src/ui/project-workspace/ui/trajectory-panel-slot.tsx",
-              "line": 15,
+              "line": 14,
               "column": 20,
               "expression": "usePlaybackState()"
             },
@@ -17767,25 +17700,6 @@
               "line": 26,
               "column": 18,
               "expression": "useSceneReviewNotice()"
-            }
-          ]
-        },
-        {
-          "name": "useTrajectorySelection",
-          "kind": "store-hook",
-          "package": "@camera-path/store",
-          "definition": {
-            "file": "packages/store/src/use-trajectory-selection.ts",
-            "line": 7,
-            "column": 1
-          },
-          "statePaths": ["previewTrajectorySelected", "sceneInteraction"],
-          "usages": [
-            {
-              "file": "apps/host/src/ui/project-workspace/ui/trajectory-panel-slot.tsx",
-              "line": 16,
-              "column": 20,
-              "expression": "useTrajectorySelection()"
             }
           ]
         },
@@ -19311,6 +19225,7 @@
         "packages/ui-kit/src/timeline/keyframe-timeline.tsx",
         "packages/ui-kit/src/timeline/path-position-from-client-x.ts",
         "packages/ui-kit/src/timeline/timeline-lane.tsx",
+        "packages/ui-kit/src/timeline/timeline-panel-disclosure.ts",
         "packages/ui-kit/src/timeline/timeline-stack.tsx",
         "packages/ui-kit/src/timeline/timeline-track-header.tsx",
         "packages/ui-kit/src/tooltip-provider.tsx",
