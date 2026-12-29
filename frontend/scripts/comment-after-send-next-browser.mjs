@@ -168,8 +168,16 @@ function observeFrames(selector) {
       const label = event.target
         .closest?.("button")
         ?.getAttribute("aria-label");
-      if (label === "Send comment" || label === "Screenshot")
+      if (label === "Send comment" || label === "Screenshot") {
         clicks.push([label, event.isTrusted]);
+        // Observe the actual native activation, before the app handles it.
+        // Never block or synthesize the event, or reuse the earlier receipt.
+        if (label === "Send comment" && event.isTrusted && witness.sendExpected)
+          witness.sendDecision = window.afterSettlement.current(
+            selector,
+            witness.sendExpected,
+          );
+      }
     },
     true,
   );
@@ -217,7 +225,8 @@ function observeFrames(selector) {
     raf((now) => {
       const started = performance.now();
       const canvas =
-        witness.phase?.startsWith("release-discovery") &&
+        (witness.phase?.startsWith("release-discovery") ||
+          witness.phase?.startsWith("before-send")) &&
         document.querySelector(selector);
       const before = canvas && window.afterSettlement.read(canvas);
       try {
@@ -356,15 +365,11 @@ try {
       await handle.dispose();
     }
   }
+  const currentAfter = ([selector, expected]) =>
+    window.afterSettlement.current(selector, expected);
   async function settledAfter(expected) {
     const handle = await page.waitForFunction(
-      ([selector, expected]) => {
-        if (!document.querySelector(selector)) return false;
-        const frame = window.afterSendWitness.frames.find((candidate) =>
-          window.afterSettlement.qualifies(candidate, expected),
-        );
-        return frame && { frame, pose: window.editor.getCamera() };
-      },
+      currentAfter,
       [canvasSelector, expected],
       { timeout: 8500 },
     );
@@ -424,10 +429,22 @@ try {
             : undefined,
         );
         assert.equal(Array.isArray(body.position), send.i === 0);
+        const { clicks, sendDecision } = await page.evaluate(() => {
+          const { clicks, sendDecision } = window.afterSendWitness;
+          return { clicks, sendDecision };
+        });
         assert.deepEqual(
-          await page.evaluate(() => window.afterSendWitness.clicks),
+          clicks,
           Array.from({ length: send.i + 1 }, () => ["Send comment", true]),
         );
+        if (send.i > 0) {
+          assert.ok(
+            sendDecision,
+            `After retired by trusted Send ${send.i + 1}`,
+          );
+          assert.deepEqual(sendDecision.pose, baseline.pose);
+          send.sendDecision = sendDecision;
+        }
         const response = await route.fetch({ maxRetries: 0, maxRedirects: 0 });
         if (response.status() !== 201) {
           assert.fail(
@@ -584,8 +601,16 @@ try {
       !unreadable(baseline.frame),
   );
 
+  let previous;
   for (const [i, text] of texts.entries()) {
     const path = i === 0 ? create : `${api}/comment-pins/${pin}/thread`;
+    const beforeDraft =
+      previous &&
+      (await page.evaluate(currentAfter, [canvasSelector, previous]));
+    if (previous) {
+      assert.ok(beforeDraft, `After retired before draft ${i + 1}`);
+      assert.deepEqual(beforeDraft.pose, baseline.pose);
+    }
     await field.fill(text);
     assert.equal(await field.inputValue(), text);
     const revision = initialRevision + i + 1;
@@ -607,6 +632,10 @@ try {
       beforeSend.frame.observation?.presentation,
       "No mounted After presentation witness",
     );
+    await page.evaluate((expected) => {
+      window.afterSendWitness.sendExpected = expected;
+      window.afterSendWitness.sendDecision = null;
+    }, previous);
     const received = page.waitForResponse(
       (response) =>
         response.url() === `${origin}${path}` &&
@@ -647,7 +676,7 @@ try {
     );
     assert.equal(await field.inputValue(), "");
     const proposal = cfg.discovery.proposals[0];
-    const settled = await settledAfter({
+    const expected = {
       revision,
       peers,
       proposal: proposal.proposal_id,
@@ -657,18 +686,22 @@ try {
       afterSample: beforeDiscoveryRelease.count,
       afterNative: beforeDiscoveryRelease.frame.observation?.sequence,
       previousPresentation: beforeSend.frame.observation.presentation,
-    }).catch((error) => {
+    };
+    const settled = await settledAfter(expected).catch((error) => {
       throw new Error(
         `Send ${i + 1}: no exposed ordinary After acknowledgement for revision ${revision} after live discovery confirmation`,
         { cause: error },
       );
     });
+    previous = expected;
     await completed(2);
     sends.push({
       receiver: pin,
       revision: send.revision,
       matches: gate.matches,
       cancelled: gate.cancelled,
+      beforeDraft,
+      sendDecision: send.sendDecision,
       beforeSend,
       before201Release: send.before201Release,
       after201,
@@ -676,9 +709,22 @@ try {
       settled,
     });
   }
-  await phase(null);
-  checks.end = { ...(await frameStats()), binaryGets: binaryRequests.length };
-  checks.frames = await page.evaluate(() => window.afterSendWitness.frames);
+  const { current, frames, count, parses } = await page.evaluate(
+    ([selector, expected]) => {
+      const { frames, count, parses } = window.afterSendWitness;
+      return {
+        current: window.afterSettlement.current(selector, expected),
+        frames,
+        count,
+        parses,
+      };
+    },
+    [canvasSelector, previous],
+  );
+  checks.frames = frames;
+  assert.ok(current, "After retired before final success");
+  assert.deepEqual(current.pose, baseline.pose);
+  checks.end = { ...current, count, parses, binaryGets: binaryRequests.length };
   checks.dropouts = checks.frames.filter(unreadable);
   for (const [i, send] of sends.entries()) {
     for (const name of [

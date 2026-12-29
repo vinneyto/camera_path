@@ -166,20 +166,22 @@ export function installAfterSettlement(discovery) {
   };
 
   const ids = new WeakMap();
+  const renderers = new WeakMap();
   const acknowledgements = new WeakMap();
   let presentationId = 0;
+  let rendererId = 0;
   // The DOM exposes the selected side, but not its ETag or acknowledged
   // presentation. Read the mounted providers via this canvas' React ancestry
   // (shape, not minified names); fail closed if the owners are absent. Do not
   // publish handles or touch store mutators, renderer callbacks or guards.
-  function read(canvas) {
+  function read(canvas, live = false) {
     const key = Object.keys(canvas).find((key) =>
       key.startsWith("__reactFiber$"),
     );
-    let state, capture;
+    let state, viewport;
     for (
       let fiber = canvas[key];
-      fiber && !(state && capture);
+      fiber && !(state && viewport);
       fiber = fiber.return
     ) {
       const value = fiber.memoizedProps?.value;
@@ -187,27 +189,43 @@ export function installAfterSettlement(discovery) {
         const candidate = value.getState();
         if (candidate && "heldCommentAfter" in candidate) state = candidate;
       }
-      if (!capture && value?.frameCapture?.readFrame && value.orbitCamera)
-        capture = value.frameCapture;
+      if (!viewport && value?.frameCapture?.readFrame && value.orbitCamera)
+        viewport = value;
     }
-    if (!state || !capture) return null;
+    if (!state || !viewport) return null;
+    const capture = viewport.frameCapture;
+    const { connection, rendererGeneration } = capture;
+    // Read the same renderer lifetime and error source as the editor, without
+    // calling checkRenderer/getCamera (which can retire product state).
+    if (
+      !connection ||
+      capture.error ||
+      !Number.isSafeInteger(rendererGeneration) ||
+      (live && connection.readError?.())
+    )
+      return null;
+    if (renderers.get(capture)?.generation !== rendererGeneration)
+      renderers.set(capture, {
+        generation: rendererGeneration,
+        id: ++rendererId,
+      });
     const preview = state.pendingScenePreview;
     const stamp = preview?.presentation;
     if (stamp && !ids.has(stamp)) ids.set(stamp, ++presentationId);
     const revision = Number(/^"(\d+)"$/.exec(preview?.etag)?.[1]);
-    const live = confirmations.get(revision);
+    const pair = confirmations.get(revision);
     const confirmation =
-      live && !live.second.signal.aborted
+      pair && !pair.second.signal.aborted
         ? {
-            generation: live.second.generation,
-            first: live.first.id,
-            second: live.second.id,
-            at: live.second.at,
+            generation: pair.second.generation,
+            first: pair.first.id,
+            second: pair.second.id,
+            at: pair.second.at,
           }
         : null;
     const comparison = canvas
       .closest("[data-project-scene]")
-      .querySelector('[aria-label="Scene comparison"]');
+      ?.querySelector('[aria-label="Scene comparison"]');
     const ordinaryAfter = [
       ...(comparison?.querySelectorAll('button[aria-pressed="true"]:enabled') ??
         []),
@@ -218,6 +236,7 @@ export function installAfterSettlement(discovery) {
     );
     return {
       sequence: capture.readFrame()?.sequence ?? null,
+      renderer: renderers.get(capture).id,
       presentation: stamp ? ids.get(stamp) : null,
       revision,
       cameraRevision: preview?.pairedCommentCamera?.revision,
@@ -233,6 +252,7 @@ export function installAfterSettlement(discovery) {
         .map(([pin, status]) => [pin, status.revision]),
       surfaces: [...(stamp?.commentSurfaces ?? [])],
       confirmation,
+      pose: live ? viewport.orbitCamera.current?.get() : undefined,
     };
   }
 
@@ -244,6 +264,7 @@ export function installAfterSettlement(discovery) {
     if (
       before?.presentation &&
       before.presentation === seen.presentation &&
+      before.renderer === seen.renderer &&
       !before.rendered &&
       seen.rendered &&
       !seen.held &&
@@ -254,6 +275,7 @@ export function installAfterSettlement(discovery) {
     ) {
       acknowledgements.set(canvas, {
         presentation: seen.presentation,
+        renderer: seen.renderer,
         sequence: seen.sequence,
         confirmation: seen.confirmation,
       });
@@ -268,6 +290,7 @@ export function installAfterSettlement(discovery) {
       seen?.confirmation &&
       seen.confirmation.at < frame.started &&
       ack?.presentation === seen.presentation &&
+      ack.renderer === seen.renderer &&
       ack.confirmation.second === seen.confirmation.second &&
       ack.sequence > expected.afterNative &&
       ack.sequence <= seen.sequence &&
@@ -279,6 +302,12 @@ export function installAfterSettlement(discovery) {
       Number.isSafeInteger(expected.afterNative) &&
       seen.sequence > frame.nativeBefore &&
       seen.sequence > expected.afterNative &&
+      ordinary(seen, expected)
+    );
+  }
+
+  function ordinary(seen, expected) {
+    return (
       seen.ordinaryAfter &&
       !seen.held &&
       seen.rendered &&
@@ -301,10 +330,33 @@ export function installAfterSettlement(discovery) {
     );
   }
 
+  function current(selector, expected) {
+    const canvas = document.querySelector(selector);
+    if (!canvas?.checkVisibility({ visibilityProperty: true })) return false;
+    const frame = window.afterSendWitness.latest.get(canvas);
+    if (!qualifies(frame, expected)) return false;
+    const live = read(canvas, true);
+    const seen = frame.observation;
+    // The sample proves paint and ack at draw time only. In this same turn,
+    // require the exact live frame, renderer, presentation and confirming
+    // request (globally unique second id), even if nothing has redrawn.
+    if (
+      !live?.pose ||
+      live.sequence !== seen.sequence ||
+      live.renderer !== seen.renderer ||
+      live.presentation !== seen.presentation ||
+      live.confirmation?.second !== seen.confirmation.second ||
+      !ordinary(live, expected)
+    )
+      return false;
+    return { frame: { ...frame, points: undefined }, pose: live.pose };
+  }
+
   window.afterSettlement = {
     read,
     completed,
     qualifies,
+    current,
     discoveryLog: () =>
       attempts.map(({ signal, id, generation, status, revision, at }) => ({
         id,

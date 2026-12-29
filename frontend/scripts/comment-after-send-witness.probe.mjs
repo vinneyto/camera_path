@@ -75,12 +75,24 @@ const {
     const state = { heldCommentAfter: preview.presentation, pendingScenePreview: preview };
     const store = { getState: () => state, getInitialState: () => state };
     const el = React.createElement;
-    flushSync(() => createRoot(document.querySelector('main')).render(
-      el(Store.Provider, { value: store }, el(Viewport.Provider, { value: { frameCapture: capture, orbitCamera: {} } },
-        el('div', { 'data-project-scene': '' }, el('canvas', { width: 2, height: 1 }),
-          el('div', { 'aria-label': 'Scene comparison' }, el('button', { 'aria-pressed': true }, 'After')))))
-    ));
-    const canvas = document.querySelector('canvas'), gl = canvas.getContext('webgl');
+    const root = createRoot(document.querySelector('main'));
+    const selector = '[data-project-scene] canvas';
+    const pose = { position: [-1.05, 0, 6], target: [-1.05, 0, 0], fov: 42, zoom: 1 };
+    const orbitCamera = { current: { get: () => pose } };
+    const { latest, frames } = window.afterSendWitness = { latest: new WeakMap(), frames: [] };
+    window.editor = { getCamera: () => pose };
+    let canvas, gl, owner = 0, number = 1;
+    function mountCanvas() {
+      const key = ++owner;
+      flushSync(() => root.render(
+        el(Store.Provider, { value: store }, el(Viewport.Provider, { value: { frameCapture: capture, orbitCamera } },
+          el('div', { 'data-project-scene': '' }, el('canvas', { key, width: 2, height: 1 }),
+            el('div', { 'aria-label': 'Scene comparison' }, el('button', { 'aria-pressed': true }, 'After')))))
+      ));
+      canvas = document.querySelector(selector);
+      gl = canvas.getContext('webgl');
+    }
+    mountCanvas();
     const pixel = new Uint8Array(8);
     const witness = window.afterSettlement;
     const priorSnapshot = witness.read(canvas);
@@ -90,19 +102,28 @@ const {
       object: 'object', owner: 1, afterSample: 1, afterNative: priorSnapshot.sequence, previousPresentation };
     window.fixture = {
       state, preview, log: witness.discoveryLog, read: () => witness.read(canvas),
+      current: (owner = 1) => witness.current(selector, { ...expected, owner }) || null,
+      retireRenderer: () => capture.retireSession(),
+      replaceCanvas: () => {
+        const old = canvas;
+        mountCanvas();
+        return old !== canvas && !old.isConnected && canvas.isConnected;
+      },
       async draw(kind) {
         return new Promise(resolve => requestAnimationFrame(() => {
           const started = performance.now(), before = witness.read(canvas);
-          gl.disable(gl.SCISSOR_TEST); gl.clearColor(0, 1, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT);
+          gl.disable(gl.SCISSOR_TEST); gl.clearColor(0, kind === 'invalid' ? 0 : 1, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT);
           gl.enable(gl.SCISSOR_TEST); gl.scissor(1, 0, 1, 1);
           gl.clearColor(0, 0, 1, 1); gl.clear(gl.COLOR_BUFFER_BIT);
           gl.readPixels(0, 0, 2, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
           if (kind !== 'held' && kind !== 'stale-sequence') capture.recordView({});
           if (kind === 'ack' || kind === 'stale-sequence') preview.rendered = true;
-          const frame = { started, number: 2, owner: 1, nativeBefore: before.sequence,
+          const frame = { started, number: ++number, owner, nativeBefore: before.sequence,
             exposedGreen: pixel[1] === 255 ? 18 : 0, exposedBlue: pixel[6] === 255 ? 18 : 0,
             observation: witness.completed(canvas, before, started) };
-          resolve({ paint: [...pixel], frame, qualified: witness.qualifies(frame, expected) });
+          latest.set(canvas, frame);
+          frames.push(frame);
+          resolve({ paint: [...pixel], frame, qualified: witness.qualifies(frame, { ...expected, owner }) });
         }));
       },
     };
@@ -257,16 +278,110 @@ try {
     window.fixture.preview.rendered = false;
   });
   assert.equal((await draw("not-acknowledged")).qualified, false);
-  assert.equal((await draw("ack")).qualified, true);
+  const decisions = [];
+  const fixedPose = {
+    position: [-1.05, 0, 6],
+    target: [-1.05, 0, 0],
+    fov: 42,
+    zoom: 1,
+  };
+  async function accept(label, number, owner = 1) {
+    const result = await page.evaluate(
+      (owner) => window.fixture.current(owner),
+      owner,
+    );
+    if (result) assert.deepEqual(result.pose, fixedPose);
+    decisions.push([label, number, result?.frame.number ?? null]);
+  }
+  const initial = await draw("ack");
+  assert.equal(initial.qualified, true);
+  await accept("ordinary fixed-camera frame", initial.frame.number);
+  await accept("unchanged ordinary frame without redraw", initial.frame.number);
+  const invalid = await draw("invalid");
+  assert.ok(invalid.frame.number > initial.frame.number && !invalid.qualified);
+  await accept("newer invalid draw supersedes old positive", null);
+  const positive = await draw("later");
+  assert.equal(positive.qualified, true);
+  await accept(
+    "newest qualifying draw, not the first ack",
+    positive.frame.number,
+  );
   await page.evaluate(() => window.controllers.live.abort());
+  assert.equal((await obs()).sequence, positive.frame.observation.sequence);
+  await accept("confirming signal aborted without redraw", null);
   assert.equal(
     (await draw("later")).qualified,
     false,
     "New draws cannot borrow a canceled producer",
   );
 
+  async function confirm(producer, index) {
+    for (const [k, suffix] of ["first", "confirmed"].entries()) {
+      const name = producer + "-" + suffix;
+      await start([name, producer]);
+      (await upstream(index + k))(3);
+      assert.equal((await wait(name)).value, 3);
+    }
+  }
+  const restamp = () =>
+    page.evaluate(() => {
+      const { preview } = window.fixture;
+      preview.presentation = { ...preview.presentation };
+      preview.rendered = false;
+    });
+  await confirm("fresh", 6);
+  await restamp();
+  const fresh = await draw("ack");
+  assert.ok(fresh.qualified);
+  await accept("fresh current acknowledgement after abort", fresh.frame.number);
+  await confirm("same-revision", 8);
+  const liveReplacement = await obs();
+  assert.equal(liveReplacement.sequence, fresh.frame.observation.sequence);
+  assert.notEqual(
+    liveReplacement.confirmation.second,
+    fresh.frame.observation.confirmation.second,
+  );
+  await accept("new same-revision confirmation cannot reuse ack", null);
+  await restamp();
+  const replacement = await draw("ack");
+  assert.ok(replacement.qualified);
+  await accept(
+    "fresh ack of same-revision replacement",
+    replacement.frame.number,
+  );
+  await page.evaluate(() => {
+    const { preview } = window.fixture;
+    preview.pairedCommentCamera = { revision: 2 };
+  });
+  await accept("paired revision retired without redraw", null);
+  await page.evaluate(() => {
+    const { preview } = window.fixture;
+    preview.pairedCommentCamera = { revision: 3 };
+    // Same revision, camera, and rendered flag, but not the drawn stamp.
+    preview.presentation = { ...preview.presentation };
+  });
+  await accept("presentation replaced without redraw", null);
+  await restamp();
+  const restamped = await draw("ack");
+  assert.ok(restamped.qualified);
+  await accept("fresh restamped frame", restamped.frame.number);
+  await page.evaluate(() => window.fixture.retireRenderer());
+  assert.equal((await obs()).sequence, restamped.frame.observation.sequence);
+  await accept("renderer generation retired without redraw", null);
+  await restamp();
+  const remounted = await draw("ack");
+  assert.ok(remounted.qualified);
+  await accept("fresh renderer frame", remounted.frame.number);
+  assert.equal(await page.evaluate(() => window.fixture.replaceCanvas()), true);
+  await accept("replacement canvas has not drawn", null);
+  await restamp();
+  const newCanvas = await draw("ack");
+  assert.ok(newCanvas.qualified);
+  await accept("replacement canvas is not original WebGL owner", null);
+  await accept("fresh frame on replacement canvas", newCanvas.frame.number, 2);
+
   await start(["next"]);
-  const next = await upstream(6); // Enrolled while the old Send still owned the driver.
+  const next = await upstream(10); // Enrolled while the old Send still owned the driver.
   const send4 = gates.arm(4);
   next(4);
   assert.equal((await send4.held).scene_revision, 4);
@@ -276,12 +391,17 @@ try {
 
   await start(["teardown"]);
   const send5 = gates.arm(5);
-  (await upstream(7))(5);
+  (await upstream(11))(5);
   await send5.held;
   gates.close();
   assert.equal((await wait("teardown")).error, "TypeError");
   await Promise.all(jobs);
   assert.deepEqual(errors, []);
+  console.log(JSON.stringify({ decisions }));
+  assert.deepEqual(
+    decisions.filter(([, expected, actual]) => actual !== expected),
+    [],
+  );
   console.log(
     "PASS: pre-arm/prior-Send arrivals, old pass, cancellation, live confirmation, held/native-frame negatives, fresh ack, teardown",
   );
