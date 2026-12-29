@@ -31,7 +31,9 @@ function buildClock(route: PlaybackTrajectory | null) {
   const legacyKeys = hasRoute
     ? [
         ...route.motion_profile.keyframes,
-        ...(camera?.keyframes ?? []),
+        ...(!route?.timeline?.aim || route.timeline.aim === "legacy"
+          ? (camera?.keyframes ?? [])
+          : []),
         ...(!orientation || orientation === "legacy"
           ? (camera?.orientation_keyframes ?? [])
           : []),

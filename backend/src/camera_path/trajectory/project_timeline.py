@@ -1,8 +1,11 @@
 from camera_path.models import (
     OBJECT_EFFECT_FIELDS,
     CompiledProjectTimeline,
+    CompiledSecondsAimKeyframe,
+    CompiledSecondsAimTrack,
     CompiledSecondsDepthOfFieldKeyframe,
     CompiledSecondsDepthOfFieldTrack,
+    LookAtPointAim,
     Project,
     ScenePointDepthOfFieldFocus,
 )
@@ -28,6 +31,21 @@ def compile_timeline(project: Project) -> CompiledProjectTimeline | None:
                 )
             )
         compiled_focus = CompiledSecondsDepthOfFieldTrack(kind="depth_of_field", keys=keys)
+    compiled_aim = "legacy"
+    if timeline.aim != "legacy":
+        aim_keys = []
+        for key in timeline.aim.keys:
+            point = (
+                project.scene_points.get(key.aim.scene_point_id)
+                if isinstance(key.aim, LookAtPointAim)
+                else None
+            )
+            aim_keys.append(
+                CompiledSecondsAimKeyframe(
+                    **key.model_dump(), target_position=point.position if point else None
+                )
+            )
+        compiled_aim = CompiledSecondsAimTrack(kind="camera_aim", keys=aim_keys)
     stale_targets = timeline.stale_visibility_targets(project.visibility_target_kinds)
     effects = {}
     for field in OBJECT_EFFECT_FIELDS:
@@ -39,6 +57,7 @@ def compile_timeline(project: Project) -> CompiledProjectTimeline | None:
         **effects,
         duration_seconds=timeline.duration_seconds,
         camera_progress=timeline.camera_progress,
+        aim=compiled_aim,
         orientation=timeline.orientation,
         depth_of_field=compiled_focus,
         visibility_tracks=[

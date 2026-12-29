@@ -339,3 +339,20 @@ effect field. Upgrade every API worker before enabling effect authoring. The
 visibility-only predecessor can drop unknown fields on a valid overlay write.
 This release preserves newer fields on read and refuses to edit those overlays
 or retire their scene targets.
+
+### Seconds Camera Aim
+
+When the capability response advertises `seconds_camera_aim`, write the
+`aim` field with a `camera_aim` track on the existing revision-checked
+timeline endpoint. Each key has an ID, `time_seconds`, `aim` with a saved scene
+point or forward/backward route direction, and optional
+`interpolation_to_next`. Send `"aim": "legacy"` to restore route-relative
+Camera Aim. The expanded timeline displays read-only keys.
+
+The camera resolves each key against the route pose at that second. Between
+keys it interpolates unwrapped heading and elevation around the authored world
+up, with a positive turn for an exact half-turn tie. A vertical key keeps its
+heading, and a coincident or deleted target inherits the nearest applicable
+aim in key order. Holds cut at the next key. The existing Orientation track
+adds local yaw, pitch and roll after Aim. Changing Speed or progress does not
+move the keys' times. This mode requires a route for the key poses.

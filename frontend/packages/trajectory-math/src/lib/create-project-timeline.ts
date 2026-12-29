@@ -8,6 +8,7 @@ import { evaluateCameraOrientation } from "./evaluate-camera-orientation";
 import { evaluateDepthOfFieldKeyframe } from "./evaluate-depth-of-field-keyframe";
 import { evaluateSpeed } from "./evaluate-speed";
 import { evaluateTrajectoryCameraPose } from "./evaluate-trajectory-camera-pose";
+import { createSecondsAimSampler } from "./create-seconds-aim-sampler";
 import { getProjectClock } from "./get-project-clock";
 import { sampleSecondsTrack } from "./sample-seconds-track";
 
@@ -42,6 +43,11 @@ function presentFocus(key: CompiledSecondsDepthOfFieldKeyframe) {
 
 export function createProjectTimeline(trajectory: CompiledTrajectory | null) {
   const clock = getProjectClock(trajectory);
+  const aimTrack = trajectory?.timeline?.aim;
+  const sampleAim =
+    trajectory && aimTrack && aimTrack !== "legacy"
+      ? createSecondsAimSampler(trajectory, aimTrack, clock)
+      : undefined;
   const orientationTrack = trajectory?.timeline?.orientation;
   const dofTrack = trajectory?.timeline?.depth_of_field;
   const keyedOrientation =
@@ -88,6 +94,7 @@ export function createProjectTimeline(trajectory: CompiledTrajectory | null) {
     orientation
       ? evaluateTrajectoryCameraPose(trajectory, frame.cameraProgress, {
           channelPathPosition: frame.pathPosition,
+          aimBasis: sampleAim?.(frame.elapsed),
           orientation,
         })
       : null;

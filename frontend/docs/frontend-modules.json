@@ -20004,6 +20004,7 @@
         "packages/trajectory-math/src/lib/compose-timeline-presentation.ts",
         "packages/trajectory-math/src/lib/create-playback-table.ts",
         "packages/trajectory-math/src/lib/create-project-timeline.ts",
+        "packages/trajectory-math/src/lib/create-seconds-aim-sampler.ts",
         "packages/trajectory-math/src/lib/create-timeline-frame-runtime.ts",
         "packages/trajectory-math/src/lib/evaluate-aim.ts",
         "packages/trajectory-math/src/lib/evaluate-bezier-tangent.ts",

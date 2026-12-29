@@ -12,6 +12,7 @@ from camera_path.models import (
     CompiledTrajectory,
     DepthOfFieldTimeline,
     LidarTimeline,
+    LookAtPointAim,
     MotionProfile,
     OrientationTimeline,
     Project,
@@ -75,7 +76,7 @@ class TrajectoryService(ServiceBase):
                 updated = StoredProjectTimeline.model_validate({**previous.model_dump(), **patch})
             except ValidationError as error:
                 raise GeometryError(error.errors()[0]["msg"]) from error
-            for name in ("camera_progress", "orientation", "depth_of_field"):
+            for name in ("camera_progress", "aim", "orientation", "depth_of_field"):
                 if name not in patch:
                     continue
                 before, after = getattr(previous, name), getattr(updated, name)
@@ -87,6 +88,19 @@ class TrajectoryService(ServiceBase):
                     )
                     if any(key.id not in retained for key in before.keys):
                         require_destructive_permission(destructive)
+            if "aim" in patch and updated.aim != "legacy":
+                previous_aims = (
+                    {key.id: key.aim for key in previous.aim.keys}
+                    if previous.aim != "legacy"
+                    else {}
+                )
+                for key in updated.aim.keys:
+                    if (
+                        isinstance(key.aim, LookAtPointAim)
+                        and key.aim.scene_point_id not in project.scene_points
+                        and previous_aims.get(key.id) != key.aim
+                    ):
+                        raise GeometryError("Camera Aim must reference a saved scene point")
             if "depth_of_field" in patch and updated.depth_of_field != "legacy":
                 previous_focus = (
                     {key.id: key.focus for key in previous.depth_of_field.keys}

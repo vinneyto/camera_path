@@ -3323,6 +3323,19 @@
       },
       "CompiledProjectTimeline": {
         "properties": {
+          "aim": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CompiledSecondsAimTrack"
+              },
+              {
+                "const": "legacy",
+                "type": "string"
+              }
+            ],
+            "default": "legacy",
+            "title": "Aim"
+          },
           "camera_progress": {
             "anyOf": [
               {
@@ -3411,6 +3424,106 @@
           "duration_seconds"
         ],
         "title": "CompiledProjectTimeline",
+        "type": "object"
+      },
+      "CompiledSecondsAimKeyframe": {
+        "additionalProperties": false,
+        "properties": {
+          "aim": {
+            "discriminator": {
+              "mapping": {
+                "follow_path": "#/components/schemas/FollowPathAim",
+                "look_at_point": "#/components/schemas/LookAtPointAim"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FollowPathAim"
+              },
+              {
+                "$ref": "#/components/schemas/LookAtPointAim"
+              }
+            ],
+            "title": "Aim"
+          },
+          "id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Id",
+            "type": "string"
+          },
+          "interpolation_to_next": {
+            "default": "smoothstep",
+            "enum": [
+              "smoothstep",
+              "linear",
+              "hold"
+            ],
+            "title": "Interpolation To Next",
+            "type": "string"
+          },
+          "target_position": {
+            "anyOf": [
+              {
+                "maxItems": 3,
+                "minItems": 3,
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Position"
+          },
+          "time_seconds": {
+            "minimum": 0.0,
+            "title": "Time Seconds",
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "time_seconds",
+          "aim"
+        ],
+        "title": "CompiledSecondsAimKeyframe",
+        "type": "object"
+      },
+      "CompiledSecondsAimTrack": {
+        "additionalProperties": false,
+        "properties": {
+          "keys": {
+            "items": {
+              "$ref": "#/components/schemas/CompiledSecondsAimKeyframe"
+            },
+            "maxItems": 4096,
+            "minItems": 1,
+            "title": "Keys",
+            "type": "array"
+          },
+          "kind": {
+            "const": "camera_aim",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "keys"
+        ],
+        "title": "CompiledSecondsAimTrack",
         "type": "object"
       },
       "CompiledSecondsDepthOfFieldKeyframe": {
@@ -6834,6 +6947,11 @@
             "title": "Fade In Tracks",
             "type": "boolean"
           },
+          "seconds_camera_aim": {
+            "const": true,
+            "title": "Seconds Camera Aim",
+            "type": "boolean"
+          },
           "version": {
             "const": 1,
             "title": "Version",
@@ -6849,7 +6967,8 @@
         "required": [
           "version",
           "visibility_tracks",
-          "fade_in_tracks"
+          "fade_in_tracks",
+          "seconds_camera_aim"
         ],
         "title": "ProjectTimelineCapability",
         "type": "object"
@@ -6858,6 +6977,18 @@
         "additionalProperties": false,
         "minProperties": 1,
         "properties": {
+          "aim": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SecondsAimTrack"
+              },
+              {
+                "const": "legacy",
+                "type": "string"
+              }
+            ],
+            "title": "Aim"
+          },
           "camera_progress": {
             "anyOf": [
               {
@@ -10426,6 +10557,82 @@
           }
         },
         "title": "SceneTextLabelUpdate",
+        "type": "object"
+      },
+      "SecondsAimKeyframe": {
+        "additionalProperties": false,
+        "properties": {
+          "aim": {
+            "discriminator": {
+              "mapping": {
+                "follow_path": "#/components/schemas/FollowPathAim",
+                "look_at_point": "#/components/schemas/LookAtPointAim"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FollowPathAim"
+              },
+              {
+                "$ref": "#/components/schemas/LookAtPointAim"
+              }
+            ],
+            "title": "Aim"
+          },
+          "id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Id",
+            "type": "string"
+          },
+          "interpolation_to_next": {
+            "default": "smoothstep",
+            "enum": [
+              "smoothstep",
+              "linear",
+              "hold"
+            ],
+            "title": "Interpolation To Next",
+            "type": "string"
+          },
+          "time_seconds": {
+            "minimum": 0.0,
+            "title": "Time Seconds",
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "time_seconds",
+          "aim"
+        ],
+        "title": "SecondsAimKeyframe",
+        "type": "object"
+      },
+      "SecondsAimTrack": {
+        "additionalProperties": false,
+        "properties": {
+          "keys": {
+            "items": {
+              "$ref": "#/components/schemas/SecondsAimKeyframe"
+            },
+            "maxItems": 4096,
+            "minItems": 1,
+            "title": "Keys",
+            "type": "array"
+          },
+          "kind": {
+            "const": "camera_aim",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "keys"
+        ],
+        "title": "SecondsAimTrack",
         "type": "object"
       },
       "SecondsDepthOfFieldKeyframe": {

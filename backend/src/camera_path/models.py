@@ -231,6 +231,11 @@ class CameraProgressKeyframe(SecondsKeyframe):
     interpolation_to_next: Interpolation = "linear"
 
 
+class SecondsAimKeyframe(SecondsKeyframe):
+    aim: CameraAim
+    interpolation_to_next: Interpolation = "smoothstep"
+
+
 class SecondsOrientationKeyframe(SecondsKeyframe):
     orientation: CameraOrientation
     interpolation_to_next: Interpolation = "smoothstep"
@@ -247,6 +252,12 @@ class CameraProgressTrack(BaseModel):
     kind: Literal["camera_progress"]
     enabled: bool = True
     keys: list[CameraProgressKeyframe] = Field(min_length=1, max_length=4096)
+
+
+class SecondsAimTrack(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    kind: Literal["camera_aim"]
+    keys: list[SecondsAimKeyframe] = Field(min_length=1, max_length=4096)
 
 
 class SecondsOrientationTrack(BaseModel):
@@ -324,6 +335,9 @@ class ProjectTimeline(BaseModel):
 
     duration_seconds: ProjectDuration
     camera_progress: CameraProgressTrack | Literal["legacy"] | None = "legacy"
+    aim: SecondsAimTrack | Literal["legacy"] = Field(
+        default="legacy", exclude_if=lambda track: track == "legacy"
+    )
     orientation: SecondsOrientationTrack | Literal["legacy"] = "legacy"
     depth_of_field: SecondsDepthOfFieldTrack | Literal["legacy"] = "legacy"
     visibility_tracks: VisibilityTracks = Field(
@@ -341,6 +355,7 @@ class ProjectTimeline(BaseModel):
             raise ValueError("Visibility requires unique targets")
         for track in (
             self.camera_progress,
+            self.aim,
             self.orientation,
             self.depth_of_field,
             *self.visibility_tracks,
@@ -410,6 +425,7 @@ class ProjectTimelinePatch(TypedDict, total=False):
         Field(description="Replace all fade-in tracks; omit to keep them or send [] to clear."),
     ]
     camera_progress: CameraProgressTrack | Literal["legacy"] | None
+    aim: SecondsAimTrack | Literal["legacy"]
     orientation: SecondsOrientationTrack | Literal["legacy"]
     depth_of_field: SecondsDepthOfFieldTrack | Literal["legacy"]
     visibility_tracks: Annotated[
@@ -426,7 +442,18 @@ class CompiledSecondsDepthOfFieldTrack(SecondsDepthOfFieldTrack):
     keys: list[CompiledSecondsDepthOfFieldKeyframe] = Field(max_length=4096)
 
 
+class CompiledSecondsAimKeyframe(SecondsAimKeyframe):
+    target_position: Vec3 | None = None
+
+
+class CompiledSecondsAimTrack(SecondsAimTrack):
+    keys: list[CompiledSecondsAimKeyframe] = Field(min_length=1, max_length=4096)
+
+
 class CompiledProjectTimeline(ProjectTimeline):
+    aim: CompiledSecondsAimTrack | Literal["legacy"] = Field(
+        default="legacy", exclude_if=lambda track: track == "legacy"
+    )
     depth_of_field: CompiledSecondsDepthOfFieldTrack | Literal["legacy"] = "legacy"
     stale_fade_in_tracks: FadeInTracks = Field(
         default_factory=list,
@@ -550,6 +577,7 @@ class ProjectTimelineCapability(BaseModel):
     version: Literal[1]
     visibility_tracks: Literal[True] = Field(description="Visibility authoring is supported.")
     fade_in_tracks: Literal[True]
+    seconds_camera_aim: Literal[True]
 
 
 class ProjectCreate(BaseModel):
