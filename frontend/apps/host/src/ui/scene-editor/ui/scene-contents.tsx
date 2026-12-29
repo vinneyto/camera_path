@@ -720,6 +720,7 @@ export function SceneContents({
       >
         <TrajectoryPoseProvider trajectory={frameTrajectory ?? null}>
           <SceneFrameCapture
+            webGlFxaa
             canonicalVisibilityMayAffectCapture={
               canonicalVisibilityMayAffectCapture
             }
