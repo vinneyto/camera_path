@@ -197,7 +197,17 @@ try {
   });
   const page = await browser.newPage();
   let gateResponses = true;
+  let holdMetadata;
   await page.addInitScript(installAfterSettlement, path);
+  await page.route(origin + assetPath, async (route) => {
+    const hold = holdMetadata;
+    if (!hold) return route.continue();
+    holdMetadata = undefined;
+    const response = await route.fetch({ timeout: 5000 });
+    hold.received.resolve();
+    await hold.release.promise;
+    return route.fulfill({ response });
+  });
   page.on("requestfailed", (request) => gates.cancel(request));
   await page.route(origin + path, (route) => {
     if (!gateResponses) return route.continue();
@@ -418,6 +428,50 @@ try {
   await abort("renewal");
   await accept("renewed producer aborted without redraw", null);
   const validFile = file;
+  file = { ...validFile, id: "removed-before-confirmation" };
+  await discover("incompatible-early", "incompatible-early-first");
+  assert.deepEqual(await readAsset("incompatible-early"), file);
+  await abort("incompatible-early");
+  file = validFile;
+  await confirm("restored-before-confirmation");
+  await draw("later");
+  await accept("aborted mismatch cannot revive the old native ack", null);
+  await restamp();
+  const restored = await draw("ack");
+  assert.ok(restored.qualified);
+  await abort("restored-before-confirmation");
+
+  await discover("late-library", "late-library-first");
+  file = { ...validFile, id: "late-incompatible-file" };
+  const lateFile = file;
+  const hold = (holdMetadata = {
+    received: Promise.withResolvers(),
+    release: Promise.withResolvers(),
+  });
+  const lateRead = readAsset("late-library");
+  void lateRead.catch(() => {});
+  await hold.received.promise;
+  try {
+    file = { ...validFile, download_url: "/model?lease=3" };
+    await confirm("signed-renewed");
+    const signed = await draw("later");
+    await accept(
+      "same ready file with renewed URL keeps the ack",
+      signed.frame.number,
+    );
+    hold.release.resolve();
+    assert.deepEqual(await lateRead, lateFile);
+    const unchanged = await draw("later");
+    await accept(
+      "superseded incompatible metadata cannot retire the live ack",
+      unchanged.frame.number,
+    );
+  } finally {
+    hold.release.resolve();
+  }
+  await abort("late-library");
+  await abort("signed-renewed");
+
   file = { ...file, id: "replacement-file" };
   await confirm("changed-lease");
   await draw("later");

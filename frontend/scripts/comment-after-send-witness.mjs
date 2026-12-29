@@ -166,17 +166,18 @@ export function installAfterSettlement(discovery) {
           if (!attempt) {
             if (!current || producer.attempts.length !== 1) return;
             const { asset_id, file_id } = producer.asset;
+            if (data?.id !== asset_id || !Array.isArray(data.files)) return;
             // This fixture has one ready GLB. Match its stable Library file,
             // format and availability, not the renewable download URL.
-            const file = Array.isArray(data?.files)
-              ? data.files.find(({ id }) => id === file_id)
-              : null;
+            const file = data.files.find(({ id }) => id === file_id);
             producer.hasFile = !!(
-              data?.id === asset_id &&
               data.status === "ready" &&
               file?.format === "glb" &&
               file.download_url
             );
+            // Incompatible scoped metadata has already invalidated the file
+            // lifetime, even if a newer request aborts this one before confirm.
+            if (!producer.hasFile) confirmedBody = undefined;
             return;
           }
           attempt.revision = data?.scene_revision;
