@@ -13174,7 +13174,7 @@
             "icon": [
               {
                 "name": "KeyRound",
-                "file": "../../cp-497-combined-main/frontend/node_modules/lucide-react/dist/lucide-react.d.ts",
+                "file": "node_modules/lucide-react/dist/lucide-react.d.ts",
                 "line": 11716,
                 "column": 15
               }
