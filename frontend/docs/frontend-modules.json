@@ -19522,6 +19522,7 @@
         "packages/scene-runtime/src/viewport/publish-timeline-badges.ts",
         "packages/scene-runtime/src/viewport/read-scene-frame-metadata.ts",
         "packages/scene-runtime/src/viewport/read-scene-panorama.ts",
+        "packages/scene-runtime/src/viewport/resolve-annotation-opacity.ts",
         "packages/scene-runtime/src/viewport/resolve-viewport-opacity.ts",
         "packages/scene-runtime/src/viewport/resolve-viewport-timeline-visibility.ts",
         "packages/scene-runtime/src/viewport/scene-events.ts",

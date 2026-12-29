@@ -5,7 +5,7 @@
  * Create camera-path projects, author scene and trajectory data, edit playback timelines, and run the trajectory agent. Canonical operations use project revision ETags for optimistic concurrency.
  * OpenAPI spec version: 1.0.0
  */
-import type { ObjectEffectTarget } from './objectEffectTarget';
+import type { FadeInTarget } from './fadeInTarget';
 
 /**
  * Fade from transparent to each mesh material's authored opacity.
@@ -17,5 +17,5 @@ export interface FadeInTrack {
   kind: 'fade_in';
   /** @minimum 0 */
   start_seconds: number;
-  target: ObjectEffectTarget;
+  target: FadeInTarget;
 }

@@ -95,6 +95,27 @@ export function PlaybackTimelineTracks({
         },
       ],
     })),
+    ...(timeline?.fade_out_tracks ?? []).map((track) => ({
+      id: `fade-out-${track.target.kind}-${track.target.id}`,
+      title: "Fade-out",
+      color: "var(--app-accent)",
+      disabled: track.enabled === false,
+      keys: [
+        {
+          id: "start",
+          time_seconds: track.start_seconds,
+          label: "Authored opacity",
+        },
+        {
+          id: "end",
+          time_seconds: Math.min(
+            duration,
+            track.start_seconds + track.duration_seconds,
+          ),
+          label: "Transparent",
+        },
+      ],
+    })),
     ...visibilityTracks.map(({ target, keys, enabled }, index) => ({
       id: `seconds-visibility-${target.kind}-${target.id}`,
       title:

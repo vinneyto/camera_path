@@ -78,3 +78,31 @@ def test_timeline_write_preserves_unknown_future_fields(editor):
             "SELECT data FROM project_timelines WHERE project_id = ?", (project.id,)
         ).fetchone()
     assert json.loads(stored[0]) == data
+
+
+def test_annotation_fades_have_typed_targets_and_retain_both_envelopes(editor):
+    project = editor.project("Annotation fades")
+    label = project.mutate(
+        "POST", "/scene-text-labels", 201, json={"text": "Kitchen", "position": [1, 2, 3]}
+    ).json()
+    target = {"kind": "text_label", "id": label["id"]}
+    start = {"kind": "fade_in", "target": target, "start_seconds": 0, "duration_seconds": 2}
+    finish = {"kind": "fade_out", "target": target, "start_seconds": 4, "duration_seconds": 2}
+    wrote = project.mutate(
+        "PATCH", "/timeline", json={"fade_in_tracks": [start], "fade_out_tracks": [finish]}
+    ).json()
+    loaded = project.get("/trajectory/compiled").json()["timeline"]
+    assert loaded["fade_in_tracks"] == wrote["timeline"]["fade_in_tracks"]
+    assert loaded["fade_out_tracks"] == wrote["timeline"]["fade_out_tracks"]
+    for kind in ("placement", "group", "light", "skybox"):
+        project.mutate(
+            "PATCH",
+            "/timeline",
+            422,
+            json={"fade_out_tracks": [{**finish, "target": {**target, "kind": kind}}]},
+        )
+    project.mutate("DELETE", f"/scene-text-labels/{label['id']}", 204)
+    retired = project.get("/trajectory/compiled").json()["timeline"]
+    assert retired["stale_fade_in_tracks"] == loaded["fade_in_tracks"]
+    assert retired["stale_fade_out_tracks"] == loaded["fade_out_tracks"]
+    assert "fade_in_tracks" not in retired and "fade_out_tracks" not in retired

@@ -104,7 +104,11 @@ router = APIRouter(route_class=AuthenticatedRoute)
 async def get_project_timeline_capability(response: Response) -> ProjectTimelineCapability:
     response.headers["Cache-Control"] = "no-store"
     return ProjectTimelineCapability(
-        version=1, visibility_tracks=True, native_visibility_tracks=True, fade_in_tracks=True
+        version=1,
+        visibility_tracks=True,
+        native_visibility_tracks=True,
+        fade_in_tracks=True,
+        annotation_fade_tracks=True,
     )
 
 

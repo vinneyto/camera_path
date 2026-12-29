@@ -42,7 +42,12 @@ export function readViewportTimelineVisibility({
   const timeline = trajectory.timeline;
   if (!timeline) return;
   const authored = timeline.visibility_tracks ?? [];
-  if (!authored.length && !timeline.fade_in_tracks?.length) return;
+  if (
+    !authored.length &&
+    !timeline.fade_in_tracks?.length &&
+    !timeline.fade_out_tracks?.length
+  )
+    return;
   const savedById = new Map(saved.map((object) => [object.id, object]));
   const displayedById = new Map(displayed.map((object) => [object.id, object]));
   const seen = new Set<string>();
@@ -124,10 +129,23 @@ export function readViewportTimelineVisibility({
     timeline.duration_seconds,
     presentation,
   );
-  if (!tracks.length && !fadeTracks.length) return;
+  const annotationFades = [
+    ...(timeline.fade_in_tracks ?? []).filter(
+      ({ target }) => target.kind !== "placement" && target.kind !== "group",
+    ),
+    ...(timeline.fade_out_tracks ?? []),
+  ].filter(({ enabled }) => enabled !== false);
+  for (const { target } of annotationFades) {
+    const id = timelineTargetKey(target.kind, target.id);
+    if (!seen.has(id))
+      annotations.push(Object.freeze({ id, parent_id: null, visible: true }));
+    seen.add(id);
+  }
+  if (!tracks.length && !fadeTracks.length && !annotationFades.length) return;
   return Object.freeze({
     revision: trajectory.revision,
-    ...(fadeTracks.length
+    ...(annotationFades.length ? { annotationFades } : {}),
+    ...(fadeTracks.length || annotationFades.length
       ? { durationSeconds: timeline.duration_seconds }
       : {}),
     tracks: Object.freeze(tracks),

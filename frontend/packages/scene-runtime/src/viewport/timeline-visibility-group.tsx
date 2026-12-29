@@ -18,9 +18,14 @@ export function TimelineVisibilityGroup({
   const group = useRef<Group>(null);
   const badge = useRef<HTMLElement | null>(null);
   const lastVisible = useRef(authoredVisible);
+  const lastOpacity = useRef(1);
   function setBadge(element: HTMLElement | null) {
     badge.current = element;
-    if (element) element.hidden = !lastVisible.current;
+    if (element) {
+      element.hidden = !lastVisible.current;
+      element.style.opacity =
+        lastOpacity.current === 1 ? "" : String(lastOpacity.current);
+    }
   }
   useLayoutEffect(() => {
     const object = group.current;
@@ -28,9 +33,13 @@ export function TimelineVisibilityGroup({
     viewportTimelineVisibilityDependents.set(object, {
       id,
       authoredVisible,
-      badge(visible) {
+      badge(visible, opacity) {
         lastVisible.current = visible;
-        if (badge.current) badge.current.hidden = !visible;
+        lastOpacity.current = opacity;
+        if (badge.current) {
+          badge.current.hidden = !visible;
+          badge.current.style.opacity = opacity === 1 ? "" : String(opacity);
+        }
       },
     });
     return () => {

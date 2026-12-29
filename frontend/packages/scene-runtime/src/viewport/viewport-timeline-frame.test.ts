@@ -1,3 +1,4 @@
+import { viewportTimelineVisibilityDependents } from "./with-viewport-timeline-visibility-dependents";
 import {
   isViewportPickVisible,
   readViewportPickPresentation,
@@ -484,4 +485,50 @@ it("draws group fade against each authored material without touching shared user
   opaque.dispose();
   translucent.dispose();
   geometry.dispose();
+});
+
+it("uses the same annotation opacity for the badge and its native geometry", () => {
+  const { scene, owner, submit } = fixture();
+  const labelId = "distance_measurement:measure";
+  const line = new Group();
+  const badge = vi.fn();
+  const opacityMaterial = new MeshBasicMaterial({ opacity: 0.8 });
+  scene.add(line);
+  viewportTimelineVisibilityDependents.set(line, {
+    id: labelId,
+    authoredVisible: true,
+    opacityMaterial,
+    badge,
+  });
+  const target = { kind: "distance_measurement", id: "measure" } as const;
+  const annotated: ViewportTimelineSource = {
+    ...source,
+    objects: [{ id: labelId, parent_id: null, visible: true }],
+    tracks: [],
+    durationSeconds: 6,
+    annotationFades: [
+      { kind: "fade_in", target, start_seconds: 0, duration_seconds: 2 },
+      { kind: "fade_out", target, start_seconds: 4, duration_seconds: 2 },
+    ],
+  };
+  for (const [seconds, opacity] of [
+    [0, 0],
+    [1, 0.5],
+    [2, 1],
+    [5, 0.5],
+    [6, 0],
+    [1, 0.5],
+  ]) {
+    const draw = vi.fn(() => {
+      expect(line.visible).toBe(opacity !== 0);
+      expect(opacityMaterial.opacity).toBeCloseTo(0.8 * opacity);
+    });
+    expect(submit(seconds, { source: annotated, draw })).toBe(true);
+    expect(draw).toHaveBeenCalledOnce();
+    expect(badge).toHaveBeenLastCalledWith(opacity !== 0, opacity);
+    expect(opacityMaterial.opacity).toBe(0.8);
+  }
+  owner.reset();
+  expect(badge).toHaveBeenLastCalledWith(true, 1);
+  opacityMaterial.dispose();
 });

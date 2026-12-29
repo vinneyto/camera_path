@@ -4,10 +4,14 @@ import { viewportTimelineVisibilityDependents } from "./with-viewport-timeline-v
 export function publishTimelineBadges(
   scene: Scene,
   visibility?: ReadonlyMap<string, boolean>,
+  opacity?: ReadonlyMap<string, number>,
 ) {
   scene.traverse((object) => {
     const binding = viewportTimelineVisibilityDependents.get(object);
     if (binding?.id !== undefined)
-      binding.badge?.(visibility?.get(binding.id) ?? binding.authoredVisible);
+      binding.badge?.(
+        visibility?.get(binding.id) ?? binding.authoredVisible,
+        opacity?.get(binding.id) ?? 1,
+      );
   });
 }

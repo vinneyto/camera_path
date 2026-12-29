@@ -296,6 +296,18 @@ class ObjectEffectTarget(BaseModel):
     kind: Literal["placement", "group"]
     id: str = Field(min_length=1, max_length=128)
 
+    @property
+    def key(self) -> str:
+        return timeline_target_key(self.kind, self.id)
+
+
+class FadeInTarget(ObjectEffectTarget):
+    kind: Literal["placement", "group", "text_label", "distance_measurement", "area_measurement"]
+
+
+class AnnotationFadeTarget(ObjectEffectTarget):
+    kind: NativeAnnotationTargetKind
+
 
 class VisibilityKeyframe(SecondsKeyframe):
     time_seconds: FiniteFloat = Field(ge=0, strict=True)
@@ -338,10 +350,20 @@ class FadeInTrack(IntervalObjectEffectTrack):
     """Fade from transparent to each mesh material's authored opacity."""
 
     kind: Literal["fade_in"]
+    target: FadeInTarget
+
+
+class FadeOutTrack(IntervalObjectEffectTrack):
+    """Fade a native annotation from its authored opacity to transparent."""
+
+    kind: Literal["fade_out"]
+    target: AnnotationFadeTarget
 
 
 FadeInTracks = Annotated[list[FadeInTrack], Field(max_length=512)]
-OBJECT_EFFECT_FIELDS = ("fade_in_tracks",)
+FadeOutTracks = Annotated[list[FadeOutTrack], Field(max_length=512)]
+
+OBJECT_EFFECT_FIELDS = ("fade_in_tracks", "fade_out_tracks")
 
 
 class ProjectTimeline(BaseModel):
@@ -358,6 +380,9 @@ class ProjectTimeline(BaseModel):
     )
 
     fade_in_tracks: FadeInTracks = Field(default_factory=list, exclude_if=lambda tracks: not tracks)
+    fade_out_tracks: FadeOutTracks = Field(
+        default_factory=list, exclude_if=lambda tracks: not tracks
+    )
 
     @model_validator(mode="after")
     def validate_key_ranges(self) -> Self:
@@ -385,7 +410,7 @@ class ProjectTimeline(BaseModel):
                 ids.add(key.id)
         for field in OBJECT_EFFECT_FIELDS:
             tracks = getattr(self, field)
-            if len({track.target.id for track in tracks}) != len(tracks):
+            if len({track.target.key for track in tracks}) != len(tracks):
                 raise ValueError(f"{field} requires unique targets")
             for track in tracks:
                 if not track.fits(self.duration_seconds):
@@ -410,13 +435,13 @@ class StoredProjectTimeline(ProjectTimeline):
     def stale_effect_targets(self, field: str, target_kinds: dict[str, str]) -> set[str]:
         stale = set(self.retired_effect_target_ids.get(field, []))
         for track in getattr(self, field):
-            kind = target_kinds.get(track.target.id)
-            required = "mesh" if field == "fade_in_tracks" else "placement"
-            if not (
-                (track.target.kind == "group" and kind == "group")
-                or (track.target.kind == "placement" and kind == required)
-            ):
-                stale.add(track.target.id)
+            kind = target_kinds.get(track.target.key)
+            if track.target.kind == "placement":
+                supported = kind == "mesh"
+            else:
+                supported = kind == track.target.kind
+            if not supported:
+                stale.add(track.target.key)
         return stale
 
     def stale_visibility_targets(self, target_kinds: dict[str, VisibilityTargetKind]) -> set[str]:
@@ -433,6 +458,10 @@ class ProjectTimelinePatch(TypedDict, total=False):
     fade_in_tracks: Annotated[
         FadeInTracks,
         Field(description="Replace all fade-in tracks; omit to keep them or send [] to clear."),
+    ]
+    fade_out_tracks: Annotated[
+        FadeOutTracks,
+        Field(description="Replace all annotation fade-out tracks; omit to retain them."),
     ]
     camera_progress: CameraProgressTrack | Literal["legacy"] | None
     orientation: SecondsOrientationTrack | Literal["legacy"]
@@ -454,6 +483,11 @@ class CompiledSecondsDepthOfFieldTrack(SecondsDepthOfFieldTrack):
 class CompiledProjectTimeline(ProjectTimeline):
     depth_of_field: CompiledSecondsDepthOfFieldTrack | Literal["legacy"] = "legacy"
     stale_fade_in_tracks: FadeInTracks = Field(
+        default_factory=list,
+        exclude_if=lambda tracks: not tracks,
+        json_schema_extra={"readOnly": True},
+    )
+    stale_fade_out_tracks: FadeOutTracks = Field(
         default_factory=list,
         exclude_if=lambda tracks: not tracks,
         json_schema_extra={"readOnly": True},
@@ -575,6 +609,7 @@ class ProjectTimelineCapability(BaseModel):
     version: Literal[1]
     visibility_tracks: Literal[True] = Field(description="Visibility authoring is supported.")
     native_visibility_tracks: Literal[True]
+    annotation_fade_tracks: Literal[True]
     fade_in_tracks: Literal[True]
 
 

@@ -6,7 +6,11 @@ import {
 import { createTimelineFrameRuntime } from "@camera-path/trajectory-math";
 import { evaluateTimelineVisibility } from "@camera-path/trajectory-math/lib/evaluate-timeline-visibility";
 import { sampleMeshGroupFadeIn } from "@camera-path/trajectory-math/lib/sample-mesh-group-fade-in";
-import type { FadeInTrack, SceneObject } from "@camera-path/types/api";
+import type {
+  FadeInTrack,
+  FadeOutTrack,
+  SceneObject,
+} from "@camera-path/types/api";
 import type { TimelinePresentationSource } from "@camera-path/types/timeline-presentation";
 import type {
   Object3D,
@@ -24,6 +28,7 @@ import { publishTimelineBadges } from "./publish-timeline-badges";
 import { withViewportTimelineVisibilityDependents } from "./with-viewport-timeline-visibility-dependents";
 import { resolveViewportTimelineVisibility } from "./resolve-viewport-timeline-visibility";
 
+import { resolveAnnotationOpacity } from "./resolve-annotation-opacity";
 import { resolveViewportOpacity } from "./resolve-viewport-opacity";
 import { ViewportMeshFade } from "./viewport-mesh-fade";
 
@@ -43,6 +48,7 @@ const evaluators = {
 export type ViewportTimelineSource = TimelinePresentationSource &
   Readonly<{
     fadeTracks?: readonly FadeInTrack[];
+    annotationFades?: readonly (FadeInTrack | FadeOutTrack)[];
     durationSeconds?: number;
     objects: readonly Readonly<
       Pick<SceneObject, "id" | "parent_id" | "visible" | "group"> & {
@@ -158,7 +164,18 @@ export class ViewportTimelineFrame {
       source && resolveViewportTimelineVisibility(source.objects, frame);
     const opacity =
       source && frame && resolveViewportOpacity(source.objects, frame);
-    for (const [id, factor] of opacity ?? []) {
+    const annotationOpacity =
+      source && frame
+        ? resolveAnnotationOpacity(
+            source.annotationFades,
+            frame.elapsedSeconds,
+            source.durationSeconds,
+          )
+        : undefined;
+    for (const [id, factor] of [
+      ...(opacity ?? []),
+      ...(annotationOpacity ?? []),
+    ]) {
       if (factor === 0) visibility?.set(id, false);
     }
     if (!canDraw(visibility)) return false;
@@ -261,8 +278,11 @@ export class ViewportTimelineFrame {
       if (!this.native && !sameVisibility(this.nativeValues, applied))
         this.backend.invalidate();
       const drawWithDependents = () =>
-        withViewportTimelineVisibilityDependents(this.scene, visibility, () =>
-          this.meshFade.draw(this.scene, camera, opacity, draw),
+        withViewportTimelineVisibilityDependents(
+          this.scene,
+          visibility,
+          () => this.meshFade.draw(this.scene, camera, opacity, draw),
+          annotationOpacity,
         );
       if (this.native) this.native.draw(drawWithDependents);
       else drawWithDependents();
@@ -283,7 +303,7 @@ export class ViewportTimelineFrame {
         return true;
       }
       if (!this.runtime.publishPresented(frame)) return false;
-      publishTimelineBadges(this.scene, visibility);
+      publishTimelineBadges(this.scene, visibility, annotationOpacity);
       const preserveGestures =
         source === this.hitSource &&
         sameGeometry &&

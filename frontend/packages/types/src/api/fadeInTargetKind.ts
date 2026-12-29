@@ -5,13 +5,14 @@
  * Create camera-path projects, author scene and trajectory data, edit playback timelines, and run the trajectory agent. Canonical operations use project revision ETags for optimistic concurrency.
  * OpenAPI spec version: 1.0.0
  */
-import type { ObjectEffectTargetKind } from './objectEffectTargetKind';
 
-export interface ObjectEffectTarget {
-  /**
-     * @minLength 1
-     * @maxLength 128
-     */
-  id: string;
-  kind: ObjectEffectTargetKind;
-}
+export type FadeInTargetKind = typeof FadeInTargetKind[keyof typeof FadeInTargetKind];
+
+
+export const FadeInTargetKind = {
+  placement: 'placement',
+  group: 'group',
+  text_label: 'text_label',
+  distance_measurement: 'distance_measurement',
+  area_measurement: 'area_measurement',
+} as const;
