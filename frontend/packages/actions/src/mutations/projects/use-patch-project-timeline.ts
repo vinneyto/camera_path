@@ -73,6 +73,15 @@ export function usePatchProjectTimeline() {
           "This API does not support seconds timeline authoring.",
         );
       }
+      if ("fade_in_tracks" in patch) {
+        const effectSupported = await readProjectTimelineCapability(
+          undefined,
+          "fade_in_tracks",
+        );
+        assertCurrent();
+        if (!effectSupported)
+          throw new Error("This API does not support Fade-in authoring.");
+      }
       // The HttpOnly cookie can be replaced in another tab without updating
       // this tab's auth cache. Read its current server-validated identity.
       const session = await getEditorSession();

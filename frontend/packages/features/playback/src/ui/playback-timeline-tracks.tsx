@@ -51,6 +51,7 @@ export function PlaybackTimelineTracks({
         id: "seconds-camera-orientation",
         title: "Camera orientation",
         color: "var(--chart-orientation)",
+        disabled: false,
         keys: orientation.keys.map((key) => ({
           ...key,
           label: `Yaw ${key.orientation.yaw_deg ?? 0}° · Pitch ${key.orientation.pitch_deg ?? 0}° · Roll ${key.orientation.roll_deg ?? 0}°`,
@@ -61,6 +62,7 @@ export function PlaybackTimelineTracks({
         id: "seconds-depth-of-field",
         title: "Depth of field",
         color: "var(--chart-dof)",
+        disabled: false,
         keys: depth_of_field.keys.map((key) => ({
           ...key,
           label: `Bokeh ${key.bokeh_scale ?? 6}`,
@@ -72,6 +74,24 @@ export function PlaybackTimelineTracks({
               : "Center-weighted",
         })),
       },
+    ...(timeline?.fade_in_tracks ?? []).map((track) => ({
+      id: `fade-in-${track.target.id}`,
+      title: "Fade-in",
+      color: "var(--app-accent)",
+      disabled: track.enabled === false,
+      keys: [
+        {
+          id: "start",
+          time_seconds: track.start_seconds,
+          label: "Transparent",
+        },
+        {
+          id: "end",
+          time_seconds: track.start_seconds + track.duration_seconds,
+          label: "Authored opacity",
+        },
+      ],
+    })),
     ...visibilityTracks.map(({ target, keys, enabled }, index) => ({
       id: `seconds-visibility-${target.kind}-${target.id}`,
       title:

@@ -423,3 +423,65 @@ describe("viewport timeline admission", () => {
     }
   });
 });
+
+it("draws group fade against each authored material without touching shared users", () => {
+  const { scene, mesh, owner, submit } = fixture();
+  const opaque = new MeshBasicMaterial();
+  const translucent = new MeshBasicMaterial({
+    opacity: 0.4,
+    transparent: true,
+  });
+  const geometry = new BoxGeometry();
+  const first = new Mesh(geometry, opaque);
+  const second = new Mesh(geometry, translucent);
+  const unrelated = new Mesh(geometry, translucent);
+  mesh.add(first, second);
+  scene.add(unrelated);
+  const animated: ViewportTimelineSource = {
+    ...source,
+    objects: source.objects.map((object) => ({
+      ...object,
+      mesh: object.id === "mesh",
+    })),
+    tracks: [],
+    fadeTracks: [
+      {
+        kind: "fade_in",
+        target: { kind: "group", id: "parent" },
+        start_seconds: 2,
+        duration_seconds: 4,
+      },
+    ],
+  };
+
+  for (const [time, factor] of [
+    [2, 0],
+    [4, 0.5],
+    [6, 1],
+    [4, 0.5],
+    [1, 1],
+  ]) {
+    expect(
+      submit(time, {
+        source: animated,
+        draw: () => {
+          expect(mesh.visible).toBe(factor > 0);
+          if (factor > 0) {
+            expect(first.material.opacity).toBe(factor);
+            expect(second.material.opacity).toBe(0.4 * factor);
+          }
+          expect(unrelated.material.opacity).toBe(0.4);
+        },
+      }),
+    ).toBe(true);
+    expect(first.material).toBe(opaque);
+    expect(second.material).toBe(translucent);
+    expect(mesh.visible).toBe(true);
+    expect(owner.readPresented()?.elapsedSeconds).toBe(time);
+  }
+
+  owner.reset();
+  opaque.dispose();
+  translucent.dispose();
+  geometry.dispose();
+});

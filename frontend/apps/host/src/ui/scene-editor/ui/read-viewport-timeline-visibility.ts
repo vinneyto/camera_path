@@ -4,6 +4,8 @@ import type { CompiledTrajectory } from "@camera-path/types/trajectory";
 import type { TimelineVisibilityTrack } from "@camera-path/trajectory-math/lib/sample-visibility-track";
 import type { ViewportTimelineSource } from "@camera-path/scene-runtime/viewport/viewport-timeline-frame";
 
+import { readViewportFadeTracks } from "./read-viewport-fade-tracks";
+
 /** Project the revision-paired, eligible saved list onto the actual drawn side. */
 export function readViewportTimelineVisibility({
   projectId,
@@ -36,8 +38,10 @@ export function readViewportTimelineVisibility({
   // Projected camera proposals can have been compiled and stored before a
   // visibility edit. Only use the paired saved payload, never their key list
   // or the separate stale_visibility_tracks repair list.
-  const authored = trajectory.timeline?.visibility_tracks;
-  if (!authored?.length) return;
+  const timeline = trajectory.timeline;
+  if (!timeline) return;
+  const authored = timeline.visibility_tracks ?? [];
+  if (!authored.length && !timeline.fade_in_tracks?.length) return;
   const savedById = new Map(saved.map((object) => [object.id, object]));
   const displayedById = new Map(displayed.map((object) => [object.id, object]));
   const seen = new Set<string>();
@@ -96,13 +100,35 @@ export function readViewportTimelineVisibility({
       }),
     );
   }
-  if (!tracks.length) return;
+  const fadeTracks = readViewportFadeTracks(
+    timeline.fade_in_tracks ?? [],
+    savedById,
+    displayedById,
+    projectId,
+    timeline.duration_seconds,
+    presentation,
+  );
+  if (!tracks.length && !fadeTracks.length) return;
   return Object.freeze({
     revision: trajectory.revision,
     tracks: Object.freeze(tracks),
+    ...(fadeTracks.length ? { fadeTracks } : {}),
     objects: Object.freeze(
-      displayed.map(({ id, parent_id, visible, group }) =>
-        Object.freeze({ id, parent_id, visible, group }),
+      displayed.map(
+        ({ id, parent_id, visible, group, primitive, format, light, skybox }) =>
+          Object.freeze({
+            id,
+            parent_id,
+            visible,
+            group,
+            ...(fadeTracks.length &&
+            !group &&
+            !light &&
+            !skybox &&
+            (primitive || format === "glb")
+              ? { mesh: true }
+              : {}),
+          }),
       ),
     ),
   });

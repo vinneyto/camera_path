@@ -3357,6 +3357,14 @@
             "title": "Duration Seconds",
             "type": "number"
           },
+          "fade_in_tracks": {
+            "items": {
+              "$ref": "#/components/schemas/FadeInTrack"
+            },
+            "maxItems": 512,
+            "title": "Fade In Tracks",
+            "type": "array"
+          },
           "orientation": {
             "anyOf": [
               {
@@ -3369,6 +3377,15 @@
             ],
             "default": "legacy",
             "title": "Orientation"
+          },
+          "stale_fade_in_tracks": {
+            "items": {
+              "$ref": "#/components/schemas/FadeInTrack"
+            },
+            "maxItems": 512,
+            "readOnly": true,
+            "title": "Stale Fade In Tracks",
+            "type": "array"
           },
           "stale_visibility_tracks": {
             "description": "Retained tracks for unavailable targets. Never use these for playback.",
@@ -4574,6 +4591,43 @@
           "detail"
         ],
         "title": "ErrorResponse",
+        "type": "object"
+      },
+      "FadeInTrack": {
+        "additionalProperties": false,
+        "description": "Fade from transparent to each mesh material's authored opacity.",
+        "properties": {
+          "duration_seconds": {
+            "exclusiveMinimum": 0.0,
+            "title": "Duration Seconds",
+            "type": "number"
+          },
+          "enabled": {
+            "default": true,
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "kind": {
+            "const": "fade_in",
+            "title": "Kind",
+            "type": "string"
+          },
+          "start_seconds": {
+            "minimum": 0.0,
+            "title": "Start Seconds",
+            "type": "number"
+          },
+          "target": {
+            "$ref": "#/components/schemas/VisibilityTarget"
+          }
+        },
+        "required": [
+          "target",
+          "start_seconds",
+          "duration_seconds",
+          "kind"
+        ],
+        "title": "FadeInTrack",
         "type": "object"
       },
       "Failure": {
@@ -6775,6 +6829,11 @@
       },
       "ProjectTimelineCapability": {
         "properties": {
+          "fade_in_tracks": {
+            "const": true,
+            "title": "Fade In Tracks",
+            "type": "boolean"
+          },
           "version": {
             "const": 1,
             "title": "Version",
@@ -6789,7 +6848,8 @@
         },
         "required": [
           "version",
-          "visibility_tracks"
+          "visibility_tracks",
+          "fade_in_tracks"
         ],
         "title": "ProjectTimelineCapability",
         "type": "object"
@@ -6829,6 +6889,15 @@
             "exclusiveMinimum": 0.0,
             "title": "Duration Seconds",
             "type": "number"
+          },
+          "fade_in_tracks": {
+            "description": "Replace all fade-in tracks; omit to keep them or send [] to clear.",
+            "items": {
+              "$ref": "#/components/schemas/FadeInTrack"
+            },
+            "maxItems": 512,
+            "title": "Fade In Tracks",
+            "type": "array"
           },
           "orientation": {
             "anyOf": [

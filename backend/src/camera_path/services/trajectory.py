@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from camera_path.models import (
     DEFAULT_PROJECT_DURATION_SECONDS,
+    OBJECT_EFFECT_FIELDS,
     AimTimeline,
     CameraTrack,
     CompiledTrajectory,
@@ -104,6 +105,11 @@ class TrajectoryService(ServiceBase):
                 await self._validate_visibility_tracks(
                     session, project, previous, updated, destructive=destructive
                 )
+            for field in OBJECT_EFFECT_FIELDS:
+                if field in patch:
+                    await self._validate_effect_tracks(
+                        session, project, previous, updated, field, destructive=destructive
+                    )
             record = await session.get(ProjectTimelineRecord, project_id)
             payload = updated.model_dump(mode="json")
             if record is None:
@@ -143,6 +149,37 @@ class TrajectoryService(ServiceBase):
                 require_destructive_permission(destructive)
         updated.retired_visibility_target_ids = sorted(stale & after.keys())
         project.visibility_target_kinds = target_kinds
+
+    @staticmethod
+    async def _validate_effect_tracks(
+        session: AsyncSession,
+        project: Project,
+        previous: StoredProjectTimeline,
+        updated: StoredProjectTimeline,
+        field: str,
+        *,
+        destructive: bool,
+    ) -> None:
+        before = {track.target.id: track for track in getattr(previous, field)}
+        after = {track.target.id: track for track in getattr(updated, field)}
+        if before.keys() - after.keys():
+            require_destructive_permission(destructive)
+        retired = previous.stale_effect_targets(field, project.effect_target_kinds)
+        project.effect_target_kinds.update(
+            await SceneObjectRepository.effect_target_kinds(session, project.id, after.keys())
+        )
+        for id_ in updated.stale_effect_targets(field, project.effect_target_kinds) | (
+            retired & after.keys()
+        ):
+            if id_ in after and (id_ not in retired or after[id_] != before.get(id_)):
+                raise GeometryError(
+                    f"{field} requires an eligible saved target; "
+                    "remove stale tracks before reauthoring"
+                )
+        if retained := sorted(retired & after.keys()):
+            updated.retired_effect_target_ids[field] = retained
+        else:
+            updated.retired_effect_target_ids.pop(field, None)
 
     async def save_agent_draft(self, draft: Project, expected: int, *, on_commit=None) -> Project:
         """Commit the resources changed by a multi-command agent turn atomically."""
