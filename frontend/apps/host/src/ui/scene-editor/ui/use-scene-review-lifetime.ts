@@ -3,6 +3,7 @@ import { useEditorActions } from "@camera-path/actions";
 import { connectPendingScenePreview } from "@camera-path/actions/connect-pending-scene-preview";
 import type { ScenePreviewAccess } from "@camera-path/actions/scene-preview-types";
 import {
+  getGetProjectQueryKey,
   getGetPublicCommentThreadQueryKey,
   getListSceneObjectsQueryKey,
   type listAnchorsResponse,
@@ -72,7 +73,10 @@ export function useSceneReviewLifetime(
         projectKeys.anchors(projectId),
       );
       const etag = scene?.data?.headers.get("ETag");
-      const project = readViewportProject(client, projectId);
+      const project = readViewportProject(
+        client.getQueryState(getGetProjectQueryKey(projectId)),
+        projectId,
+      );
       return scene?.status === "success" &&
         scene.data?.status === 200 &&
         etag &&

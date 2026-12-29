@@ -1,7 +1,21 @@
 import {
+  getGetCompiledTrajectoryQueryKey,
+  getGetLidarTimelineQueryKey,
+  getGetProjectQueryKey,
+  getListAnchorsQueryKey,
+  getListSceneObjectsQueryKey,
   useGetProject,
   useListAnchors,
+  type getCompiledTrajectoryResponse,
+  type getLidarTimelineResponse,
+  type getProjectResponse,
+  type listAnchorsResponse,
+  type listSceneObjectsResponse,
 } from "@camera-path/api/client/generated/client";
+import {
+  getLatestObservedProjectRevision,
+  observeProjectRevision,
+} from "@camera-path/api/client/orval-fetch";
 import {
   useCompiledTrajectoryResource,
   useSceneModels,
@@ -18,8 +32,17 @@ import type {
 import type { ScenePixelRequest } from "@camera-path/scene-runtime/viewport/viewport-frame-capture";
 import type { CompiledTrajectory } from "@camera-path/types/trajectory";
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { readCanonicalViewportFrame } from "./read-canonical-viewport-frame";
+import { selectCanonicalViewportFrame } from "./select-canonical-viewport-frame";
+import { useViewportQueryState } from "./use-viewport-query-state";
 
 export function useCanonicalViewportFrame({
   pixelRequest,
@@ -60,18 +83,65 @@ export function useCanonicalViewportFrame({
     enabled: needsLidar && !!successor,
     notifyOnChangeProps: ["status", "data", "fetchStatus"],
   });
-  const evidence = readCanonicalViewportFrame(
+  const sceneState = useViewportQueryState<listSceneObjectsResponse>(
     client,
-    projectId,
-    needsAnchors,
-    needsLidar,
+    getListSceneObjectsQueryKey(projectId),
   );
+  const metadataState = useViewportQueryState<getProjectResponse>(
+    client,
+    getGetProjectQueryKey(projectId),
+  );
+  const routeState = useViewportQueryState<getCompiledTrajectoryResponse>(
+    client,
+    getGetCompiledTrajectoryQueryKey(projectId),
+  );
+  const anchorsState = useViewportQueryState<listAnchorsResponse>(
+    client,
+    needsAnchors ? getListAnchorsQueryKey(projectId) : undefined,
+  );
+  const lidarState = useViewportQueryState<getLidarTimelineResponse>(
+    client,
+    needsLidar ? getGetLidarTimelineQueryKey(projectId) : undefined,
+  );
+  const subscribeRevision = useCallback(
+    (listener: () => void) => observeProjectRevision(projectId, listener),
+    [projectId],
+  );
+  const readRevision = () => getLatestObservedProjectRevision(projectId);
+  const observedRevision = useSyncExternalStore(
+    subscribeRevision,
+    readRevision,
+    readRevision,
+  );
+  // Pass immutable cache snapshots to the selector. A stable QueryClient
+  // is not a render dependency for a scene or metadata response arriving late.
+  const evidence = selectCanonicalViewportFrame({
+    projectId,
+    observedRevision,
+    scene: sceneState,
+    metadata: metadataState,
+    route: routeState,
+    anchorList: anchorsState,
+    lidarRead: lidarState,
+  });
   const saved = savedTrajectory.data?.data;
   const { revision, scene, trajectory, anchors, lidar, project } = evidence;
   const etag = scene?.headers.get("ETag");
   const [lastPairedCamera, setLastPairedCamera] = useState<typeof trajectory>();
   if (!handoff && etag && trajectory && lastPairedCamera !== trajectory)
     setLastPairedCamera(trajectory);
+  const [lastPairedTrajectory, setLastPairedTrajectory] =
+    useState<typeof trajectory>();
+  // Held visibility requires a complete canonical base, not the earlier
+  // scene/route pair used to keep capture from downgrading while reads lag.
+  if (
+    !handoff &&
+    etag &&
+    project &&
+    trajectory &&
+    lastPairedTrajectory !== trajectory
+  )
+    setLastPairedTrajectory(trajectory);
   const successorHasCamera = !!(
     handoff?.held.trajectory ||
     successor?.trajectory ||
@@ -253,7 +323,7 @@ export function useCanonicalViewportFrame({
     evidenceCurrent,
     captureHasCamera,
     authoritativeTrajectory: trajectory as CompiledTrajectory | undefined,
-    lastPairedTrajectory: lastPairedCamera as CompiledTrajectory | undefined,
+    lastPairedTrajectory,
     authoritativeAnchors: anchors,
     authoritativeLidar: lidar,
   };
