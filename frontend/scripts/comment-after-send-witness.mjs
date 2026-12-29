@@ -132,6 +132,7 @@ export function installAfterSettlement(discovery) {
         id: attempts.length + 1,
         generation: producer.generation,
         signal,
+        started: performance.now(),
       };
       attempts.push(attempt);
       producer.attempts.push(attempt);
@@ -178,6 +179,7 @@ export function installAfterSettlement(discovery) {
             // Incompatible scoped metadata has already invalidated the file
             // lifetime, even if a newer request aborts this one before confirm.
             if (!producer.hasFile) confirmedBody = undefined;
+            producer.fileReadAt = performance.now();
             return;
           }
           attempt.revision = data?.scene_revision;
@@ -330,18 +332,13 @@ export function installAfterSettlement(discovery) {
     return { ...seen, acknowledgement: acknowledgements.get(canvas) };
   }
 
-  function qualifies(frame, expected) {
+  function hasAckAndPaint(frame, expected) {
     const seen = frame?.observation;
     const ack = seen?.acknowledgement;
     return !!(
-      seen?.confirmation &&
-      seen.confirmation.at < frame.started &&
-      ack?.presentation === seen.presentation &&
+      ack &&
+      ack.presentation === seen.presentation &&
       ack.renderer === seen.renderer &&
-      // The exact stamp's original native ack is not a request lease. An
-      // unchanged producer refresh still needs its own post-confirmation
-      // native repaint (below), but not a second rendered false→true edge.
-      ack.confirmation.contentEpoch === seen.confirmation.contentEpoch &&
       ack.sequence > expected.afterNative &&
       ack.sequence <= seen.sequence &&
       frame.number > expected.afterSample &&
@@ -353,6 +350,19 @@ export function installAfterSettlement(discovery) {
       seen.sequence > frame.nativeBefore &&
       seen.sequence > expected.afterNative &&
       ordinary(seen, expected)
+    );
+  }
+
+  function qualifies(frame, expected) {
+    const seen = frame?.observation;
+    return !!(
+      hasAckAndPaint(frame, expected) &&
+      seen.confirmation &&
+      seen.confirmation.at < frame.started &&
+      // The exact stamp's original native ack is not a request lease. An
+      // unchanged refresh still needs its own post-confirmation repaint.
+      seen.acknowledgement.confirmation.contentEpoch ===
+        seen.confirmation.contentEpoch
     );
   }
 
@@ -380,26 +390,87 @@ export function installAfterSettlement(discovery) {
     );
   }
 
-  function current(selector, expected) {
+  function inspectCurrent(selector, expected, diagnostic = true) {
     const canvas = document.querySelector(selector);
-    if (!canvas?.checkVisibility({ visibilityProperty: true })) return false;
-    const frame = window.afterSendWitness.latest.get(canvas);
-    if (!qualifies(frame, expected)) return false;
-    const live = read(canvas, true);
-    const seen = frame.observation;
+    const visible = canvas?.checkVisibility({ visibilityProperty: true });
+    const frame = visible && window.afterSendWitness.latest.get(canvas);
+    const live = visible ? read(canvas, true) : null;
+    const seen = frame?.observation;
+    const sameFrame = !!(
+      seen &&
+      live?.pose &&
+      live.sequence === seen.sequence &&
+      live.renderer === seen.renderer &&
+      live.presentation === seen.presentation &&
+      ordinary(live, expected)
+    );
+    const painted = frame ? { ...frame, points: undefined } : null;
     // The sample proves paint and ack at draw time only. In this same turn,
-    // require the exact live frame, renderer, presentation and confirming
-    // request (globally unique second id), even if nothing has redrawn.
+    // compare it to the live frame/owner and exact latest confirming request.
     if (
-      !live?.pose ||
-      live.sequence !== seen.sequence ||
-      live.renderer !== seen.renderer ||
-      live.presentation !== seen.presentation ||
-      live.confirmation?.second !== seen.confirmation.second ||
-      !ordinary(live, expected)
+      sameFrame &&
+      qualifies(frame, expected) &&
+      live.confirmation?.second === seen.confirmation.second
     )
-      return false;
-    return { frame: { ...frame, points: undefined }, pose: live.pose };
+      return { decision: { frame: painted, pose: live.pose } };
+    if (!diagnostic) return null;
+
+    // This describes a disallowed click, never an alternate success path.
+    // Only an unchanged, acknowledged ordinary frame waiting on a new
+    // producer/repaint is eligible for another *undispatched* gesture.
+    const ack = seen?.acknowledgement;
+    const producer = currentProducer;
+    const renewing =
+      sameFrame &&
+      hasAckAndPaint(frame, expected) &&
+      confirmedBody !== undefined &&
+      ack.confirmation.contentEpoch === contentEpoch &&
+      producer &&
+      !producer.signal.aborted &&
+      producer.generation > ack.confirmation.generation;
+    const pending = renewing && !producer.confirmation;
+    const awaitingPaint =
+      renewing &&
+      live.confirmation?.contentEpoch === contentEpoch &&
+      (!seen.confirmation ||
+        seen.confirmation.second !== live.confirmation.second ||
+        !(seen.confirmation.at < frame.started));
+    return {
+      decision: null,
+      at: performance.now(),
+      reason: pending
+        ? "discovery-pending"
+        : awaitingPaint
+          ? "awaiting-renewal-paint"
+          : !visible
+            ? "no-visible-canvas"
+            : !sameFrame
+              ? "live-frame-mismatch"
+              : "unqualified-frame",
+      retryable: !!(pending || awaitingPaint),
+      latest: painted,
+      live,
+      discovery: producer && {
+        generation: producer.generation,
+        aborted: producer.signal.aborted,
+        confirmation: producer.confirmation,
+        fileReadAt: producer.fileReadAt,
+        hasFile: producer.hasFile,
+        attempts: producer.attempts.map(
+          ({ id, status, revision, started, at }) => ({
+            id,
+            status,
+            revision,
+            started,
+            at,
+          }),
+        ),
+      },
+    };
+  }
+
+  function current(selector, expected) {
+    return inspectCurrent(selector, expected, false)?.decision || false;
   }
 
   window.afterSettlement = {
@@ -407,6 +478,7 @@ export function installAfterSettlement(discovery) {
     completed,
     qualifies,
     current,
+    inspectCurrent,
     discoveryLog: () =>
       attempts.map(({ signal, id, generation, status, revision, at }) => ({
         id,
@@ -417,4 +489,65 @@ export function installAfterSettlement(discovery) {
         aborted: signal.aborted,
       })),
   };
+}
+
+// Installed before the app. A window-capture click runs before React's root
+// and the native submit default. Only stopped, cancelable primary clicks on
+// the armed native submit button can be rescheduled by the driver.
+export function installAfterSendActivation(selector) {
+  window.addEventListener(
+    "submit",
+    (event) => {
+      if (!event.submitter?.matches('button[aria-label="Send comment"]'))
+        return;
+      const witness = window.afterSendWitness;
+      witness.formSubmits = (witness.formSubmits ?? 0) + 1;
+    },
+    true,
+  );
+  window.addEventListener(
+    "click",
+    (event) => {
+      const button = event.target.closest?.("button");
+      const label = button?.getAttribute("aria-label");
+      if (label !== "Send comment" && label !== "Screenshot") return;
+      const witness = window.afterSendWitness;
+      const armed = witness.armedSend;
+      if (
+        label !== "Send comment" ||
+        !armed ||
+        !event.isTrusted ||
+        !event.cancelable ||
+        event.defaultPrevented ||
+        event.button !== 0 ||
+        event.detail < 1 ||
+        button.type !== "submit" ||
+        !button.form
+      ) {
+        witness.clicks.push([label, event.isTrusted]);
+        return;
+      }
+      witness.armedSend = null;
+      const sample = armed.expected
+        ? window.afterSettlement.inspectCurrent(selector, armed.expected)
+        : null;
+      const activation = {
+        index: armed.index,
+        eventAt: event.timeStamp,
+        checkedAt: performance.now(),
+        trusted: event.isTrusted,
+        submitBefore: witness.formSubmits ?? 0,
+        sample,
+        status: "accepted",
+      };
+      if (sample && !sample.decision) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        activation.status = event.defaultPrevented ? "stopped" : "uncertain";
+      } else witness.clicks.push([label, true]);
+      witness.activation = activation;
+      (witness.activations ??= []).push(activation);
+    },
+    { capture: true, passive: false },
+  );
 }

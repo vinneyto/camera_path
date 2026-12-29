@@ -5,6 +5,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { chromium } from "playwright";
 import {
   discoveryGates,
+  installAfterSendActivation,
   installAfterSettlement,
 } from "./comment-after-send-witness.mjs";
 
@@ -20,9 +21,17 @@ const canvasSelector = "[data-project-scene] canvas";
 const binaryRequests = [];
 const binaryResponses = [];
 const writes = [];
+const forwarded = [];
 const faults = [];
 const sends = [];
-const checks = { writes, sends, faults, binaryRequests, binaryResponses };
+const checks = {
+  writes,
+  forwarded,
+  sends,
+  faults,
+  binaryRequests,
+  binaryResponses,
+};
 const initialRevision = Number(cfg.etag.slice(1, -1));
 const gates = discoveryGates(initialRevision, texts.length);
 const inFlight = new Set();
@@ -162,25 +171,6 @@ function observeFrames(selector) {
     },
     true,
   );
-  window.addEventListener(
-    "click",
-    (event) => {
-      const label = event.target
-        .closest?.("button")
-        ?.getAttribute("aria-label");
-      if (label === "Send comment" || label === "Screenshot") {
-        clicks.push([label, event.isTrusted]);
-        // Observe the actual native activation, before the app handles it.
-        // Never block or synthesize the event, or reuse the earlier receipt.
-        if (label === "Send comment" && event.isTrusted && witness.sendExpected)
-          witness.sendDecision = window.afterSettlement.current(
-            selector,
-            witness.sendExpected,
-          );
-      }
-    },
-    true,
-  );
   const parse = JSON.parse;
   JSON.parse = function (text) {
     const value = parse.apply(this, arguments);
@@ -294,6 +284,7 @@ try {
   ]);
   await context.addInitScript(observeFrames, canvasSelector);
   await context.addInitScript(installAfterSettlement, discovery);
+  await context.addInitScript(installAfterSendActivation, canvasSelector);
   page = await context.newPage();
   page.setDefaultTimeout(13_000);
   page.on("pageerror", (error) => faults.push(error.message));
@@ -367,17 +358,78 @@ try {
   }
   const currentAfter = ([selector, expected]) =>
     window.afterSettlement.current(selector, expected);
-  async function settledAfter(expected) {
+  async function settledAfter(expected, timeout = 8500) {
     const handle = await page.waitForFunction(
       currentAfter,
       [canvasSelector, expected],
-      { timeout: 8500 },
+      { timeout },
     );
     try {
       return await handle.jsonValue();
     } finally {
       await handle.dispose();
     }
+  }
+  async function clickSend(send, expected) {
+    const deadline = performance.now() + 8500;
+    let firstStop;
+    function remaining() {
+      const time = deadline - performance.now();
+      assert.ok(
+        time > 0,
+        `Send ${send.i + 1}: no fresh click after ${firstStop}`,
+      );
+      return time;
+    }
+    for (let attempt = 0; attempt < 3; attempt++) {
+      if (firstStop) {
+        await settledAfter(expected, remaining()).catch((cause) => {
+          throw new Error(
+            `Send ${send.i + 1}: no current After after stopped ${firstStop} click`,
+            { cause },
+          );
+        });
+        assert.equal(
+          await field.inputValue(),
+          texts[send.i],
+          "Stopped gesture changed the draft",
+        );
+      }
+      await page.evaluate(
+        (armed) => {
+          const witness = window.afterSendWitness;
+          witness.activation = null;
+          witness.armedSend = armed;
+        },
+        { index: send.i, expected },
+      );
+      await button("Send comment").click({ timeout: remaining() });
+      const { activation, formSubmits } = await page.evaluate(() => {
+        const w = window.afterSendWitness;
+        return { activation: w.activation, formSubmits: w.formSubmits ?? 0 };
+      });
+      assert.ok(
+        activation?.trusted && activation.index === send.i,
+        `No trusted Send ${send.i + 1} activation`,
+      );
+      if (activation.status === "accepted") return;
+      firstStop ??= activation.sample?.reason;
+      assert.ok(
+        activation.status === "stopped" && activation.sample?.retryable,
+        `Send ${send.i + 1}: click-time After guard refused ${activation.sample?.reason ?? activation.status}`,
+      );
+      // Check the stopped event never reached the native form or transport.
+      // Once an activation is accepted, this function cannot click again.
+      assert.equal(activation.submitBefore, send.i);
+      assert.equal(formSubmits, send.i, "Canceled activation reached the form");
+      assert.ok(
+        send.permit && writes.length === send.i && forwarded.length === send.i,
+        "Canceled activation reached browser POST",
+      );
+    }
+    assert.fail(
+      `Send ${send.i + 1}: exhausted fresh gestures after stopped ${firstStop} click`,
+    );
   }
   function dispatchReceipt(path, body, response, revision) {
     const etag = response.headers().etag;
@@ -429,15 +481,23 @@ try {
             : undefined,
         );
         assert.equal(Array.isArray(body.position), send.i === 0);
-        const { clicks, sendDecision } = await page.evaluate(() => {
-          const { clicks, sendDecision } = window.afterSendWitness;
-          return { clicks, sendDecision };
+        const { clicks, activation, formSubmits } = await page.evaluate(() => {
+          const { clicks, activation, formSubmits } = window.afterSendWitness;
+          return { clicks, activation, formSubmits };
         });
         assert.deepEqual(
           clicks,
           Array.from({ length: send.i + 1 }, () => ["Send comment", true]),
         );
+        assert.ok(
+          activation?.trusted &&
+            activation.index === send.i &&
+            activation.status === "accepted",
+          "POST without its exact allowed native click",
+        );
+        assert.equal(formSubmits, send.i + 1);
         if (send.i > 0) {
+          const sendDecision = activation.sample?.decision;
           assert.ok(
             sendDecision,
             `After retired by trusted Send ${send.i + 1}`,
@@ -445,6 +505,7 @@ try {
           assert.deepEqual(sendDecision.pose, baseline.pose);
           send.sendDecision = sendDecision;
         }
+        forwarded.push([method, path]);
         const response = await route.fetch({ maxRetries: 0, maxRedirects: 0 });
         if (response.status() !== 201) {
           assert.fail(
@@ -493,8 +554,10 @@ try {
     }
     const job = handle()
       .catch(async (error) => {
-        if (!closing && request.failure()?.errorText !== "net::ERR_ABORTED")
+        if (!closing && request.failure()?.errorText !== "net::ERR_ABORTED") {
           faults.push(error.message);
+          if (method !== "GET") active?.routeFault.resolve(error);
+        }
         await route.abort().catch(() => {});
       })
       .finally(() => inFlight.delete(job));
@@ -620,6 +683,7 @@ try {
       path,
       permit: true,
       revision,
+      routeFault: Promise.withResolvers(),
     });
     await phase(`before-send-${i}`);
     await completed(2);
@@ -632,21 +696,22 @@ try {
       beforeSend.frame.observation?.presentation,
       "No mounted After presentation witness",
     );
-    await page.evaluate((expected) => {
-      window.afterSendWitness.sendExpected = expected;
-      window.afterSendWitness.sendDecision = null;
-    }, previous);
     const received = page.waitForResponse(
       (response) =>
         response.url() === `${origin}${path}` &&
         response.request().method() === "POST",
       { timeout: 24_000 },
     );
-    await Promise.all([
-      button("Send comment").click(),
-      received.then(async (response) => {
-        assert.equal(response.status(), 201);
-        assert.equal((await response.json()).pin.id, pin);
+    await Promise.race([
+      Promise.all([
+        clickSend(send, previous),
+        received.then(async (response) => {
+          assert.equal(response.status(), 201);
+          assert.equal((await response.json()).pin.id, pin);
+        }),
+      ]),
+      send.routeFault.promise.then((error) => {
+        throw error;
       }),
     ]);
     const after201 = await frameStats();
@@ -776,6 +841,7 @@ try {
     ["POST", create],
     ...texts.slice(1).map(() => ["POST", `${api}/comment-pins/${pin}/thread`]),
   ]);
+  assert.deepEqual(forwarded, writes);
   assert.deepEqual(faults, []);
   console.log(
     `After continuity: ${sends.length} real 201s, ${checks.frames.length} completed frames, no dropout/extra GLB parse/GET`,
@@ -795,10 +861,16 @@ try {
   closing = true;
   lifetime.abort();
   gates.close();
-  if (page)
-    checks.discovery = await page
-      .evaluate(() => window.afterSettlement?.discoveryLog())
+  if (page) {
+    const trace = await page
+      .evaluate(() => ({
+        discovery: window.afterSettlement?.discoveryLog(),
+        activations: window.afterSendWitness?.activations,
+        formSubmits: window.afterSendWitness?.formSubmits,
+      }))
       .catch(() => undefined);
+    Object.assign(checks, trace);
+  }
   try {
     await browser.close();
     await within(

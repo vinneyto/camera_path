@@ -7,6 +7,7 @@ import { build } from "esbuild";
 import { chromium } from "playwright";
 import {
   discoveryGates,
+  installAfterSendActivation,
   installAfterSettlement,
 } from "./comment-after-send-witness.mjs";
 
@@ -96,7 +97,8 @@ const {
     const selector = '[data-project-scene] canvas';
     const pose = { position: [-1.05, 0, 6], target: [-1.05, 0, 0], fov: 42, zoom: 1 };
     const orbitCamera = { current: { get: () => pose } };
-    const { latest, frames } = window.afterSendWitness = { latest: new WeakMap(), frames: [] };
+    const { latest, frames } = window.afterSendWitness = { latest: new WeakMap(), frames: [], clicks: [] };
+    let formSubmits = 0;
     window.editor = { getCamera: () => pose };
     let canvas, gl, owner = 0, number = 1;
     function mountCanvas() {
@@ -104,7 +106,12 @@ const {
       flushSync(() => root.render(
         el(Store.Provider, { value: store }, el(Viewport.Provider, { value: { frameCapture: capture, orbitCamera } },
           el('div', { 'data-project-scene': '' }, el('canvas', { key, width: 2, height: 1 }),
-            el('div', { 'aria-label': 'Scene comparison' }, el('button', { 'aria-pressed': true }, 'After')))))
+            el('div', { 'aria-label': 'Scene comparison' }, el('button', { 'aria-pressed': true }, 'After')),
+            el('form', { onSubmit: event => {
+              event.preventDefault();
+              formSubmits++;
+              void fetch('/fixture-submit', {method: 'POST'});
+            }}, el('button', {type: 'submit', 'aria-label': 'Send comment'}, 'Send comment')))))
       ));
       canvas = document.querySelector(selector);
       gl = canvas.getContext('webgl');
@@ -120,6 +127,11 @@ const {
     window.fixture = {
       state, preview, log: witness.discoveryLog, read: () => witness.read(canvas),
       current: (owner = 1) => witness.current(selector, { ...expected, owner }) || null,
+      armSend: () => {
+        window.afterSendWitness.armedSend = { index: 1, expected };
+        return formSubmits;
+      },
+      sendTrace: () => ({ decision: window.afterSendWitness.activation, formSubmits }),
       retireRenderer: () => capture.retireSession(),
       replaceCanvas: () => {
         const old = canvas;
@@ -149,9 +161,13 @@ const {
 });
 
 const incoming = [];
+let formPosts = 0;
 const server = createServer((request, response) => {
   if (request.url === path) incoming.push(response);
-  else if (request.url === assetPath)
+  else if (request.url === "/fixture-submit" && request.method === "POST") {
+    formPosts++;
+    response.writeHead(201).end();
+  } else if (request.url === assetPath)
     response
       .writeHead(200, {
         "Content-Type": "application/json",
@@ -199,6 +215,10 @@ try {
   let gateResponses = true;
   let holdMetadata;
   await page.addInitScript(installAfterSettlement, path);
+  await page.addInitScript(
+    installAfterSendActivation,
+    "[data-project-scene] canvas",
+  );
   await page.route(origin + assetPath, async (route) => {
     const hold = holdMetadata;
     if (!hold) return route.continue();
@@ -384,6 +404,21 @@ try {
   await discover("renewal", "renewal-first");
   await accept("renewal first read is not confirmation", null);
   assert.equal((await draw("later")).qualified, false);
+  // The earlier qualifying readiness has retired; React must never see this
+  // native submit. Deliberately drive the race in this probe, not the live fixture.
+  const send = page.getByRole("button", { name: "Send comment", exact: true });
+  assert.equal(await page.evaluate(() => window.fixture.armSend()), 0);
+  await send.click();
+  const stopped = await page.evaluate(() => window.fixture.sendTrace());
+  assert.equal(
+    stopped.formSubmits,
+    0,
+    "Retired activation reached the React form",
+  );
+  assert.equal(stopped.decision?.status, "stopped");
+  assert.equal(stopped.decision?.sample.reason, "discovery-pending");
+  assert.equal(stopped.decision?.sample.retryable, true);
+  assert.equal(formPosts, 0);
   // This is a new download URL for exactly the same ready GLB, as on the
   // producer's ordinary renewal path. Do not restamp or reset rendered.
   file = { ...file, download_url: "/model?lease=2" };
@@ -401,6 +436,13 @@ try {
     positive.frame.observation.confirmation.second,
   );
   await accept("confirmed renewal cannot use pre-confirmation paint", null);
+  await page.evaluate(() => window.fixture.armSend());
+  await send.click();
+  const notPainted = await page.evaluate(() => window.fixture.sendTrace());
+  assert.equal(notPainted.formSubmits, 0);
+  assert.equal(notPainted.decision?.status, "stopped");
+  assert.equal(notPainted.decision?.sample.reason, "awaiting-renewal-paint");
+  assert.equal(formPosts, 0);
   await draw("held"); // Real pixels, but no new native sequence.
   await accept("renewed producer still needs native completion", null);
   const repainted = await draw("later");
@@ -409,6 +451,36 @@ try {
   await accept(
     "same presentation repainted after ordinary renewal",
     repainted.frame.number,
+  );
+  await page.evaluate(() => window.fixture.armSend());
+  const posted = page.waitForResponse(origin + "/fixture-submit", {
+    timeout: 3500,
+  });
+  const acceptedResponse = await Promise.all([posted, send.click()]);
+  assert.equal(acceptedResponse[0].status(), 201);
+  const allowed = await page.evaluate(() => window.fixture.sendTrace());
+  assert.equal(allowed.formSubmits, 1);
+  assert.equal(allowed.decision?.status, "accepted");
+  assert.equal(
+    allowed.decision?.sample.decision.frame.number,
+    repainted.frame.number,
+  );
+  assert.equal(formPosts, 1);
+  await page.evaluate(() => {
+    window.fixture.state.heldCommentAfter = window.fixture.preview.presentation;
+    window.fixture.armSend();
+  });
+  await send.click();
+  const heldClick = await page.evaluate(() => window.fixture.sendTrace());
+  assert.equal(heldClick.decision?.status, "stopped");
+  assert.equal(heldClick.decision?.sample.retryable, false);
+  assert.equal(heldClick.formSubmits, 1);
+  assert.equal(formPosts, 1);
+  await page.evaluate(() => {
+    window.fixture.state.heldCommentAfter = null;
+  });
+  console.log(
+    "Trusted activation probe: pending and pre-paint stopped before submit; one trusted fresh POST; held click stopped without retry authority",
   );
 
   const restamp = () =>
