@@ -1,18 +1,17 @@
 "use client";
-import { useEditorActions } from "@camera-path/actions";
 import { useDisplayedTimeline } from "@camera-path/actions/use-displayed-timeline";
-import { useTrajectorySelection } from "@camera-path/store";
-
-import { trajectoryObjectId } from "@camera-path/types/trajectory-object-id";
 import { Button } from "@camera-path/ui-kit";
+import { TimelinePanelDisclosure } from "@camera-path/ui-kit/timeline/timeline-panel-disclosure";
 import { Pause } from "lucide-react";
+import { useContext } from "react";
 import { useTrajectoryPlayback } from "../model/use-trajectory-playback";
 import { PlaybackControls as PlaybackControlsView } from "./playback-controls";
-import { SecondsTimelineTracks } from "./seconds-timeline-tracks";
+import { PlaybackTimelineTracks } from "./playback-timeline-tracks";
 export function PlaybackControls() {
-  const { trajectory, availability } = useDisplayedTimeline();
-  const expanded = useTrajectorySelection();
-  const select = useEditorActions().selectObject;
+  const { trajectory, availability, keyframe, readOnly, tracks } =
+    useDisplayedTimeline();
+  const disclosure = useContext(TimelinePanelDisclosure);
+  const expanded = disclosure?.expanded ?? false;
   const playback = useTrajectoryPlayback(trajectory ?? null, availability);
   if (availability === "pending" && playback.playing) {
     return (
@@ -31,24 +30,24 @@ export function PlaybackControls() {
   return (
     <>
       <PlaybackControlsView
-        collapsed={!expanded}
-        onExpand={
-          expanded || !trajectory?.position_segments.length
-            ? undefined
-            : () => void select({ id: trajectoryObjectId })
-        }
         duration={playback.duration}
-        embedded
         elapsed={playback.elapsed}
+        expanded={expanded}
         playing={playback.playing}
         onSeek={playback.seek}
         onToggle={playback.toggle}
+        onToggleExpanded={disclosure?.toggle}
       />
-      {trajectory?.timeline && (
-        <SecondsTimelineTracks
-          timeline={trajectory.timeline}
+      {expanded && trajectory && (
+        <PlaybackTimelineTracks
+          trajectory={trajectory}
+          implicitProgress={tracks.legacyCameraProgress}
+          elapsed={playback.elapsed}
           onSeek={playback.seek}
-        />
+          readOnly={readOnly}
+        >
+          {(keyframe || tracks.hasLegacyLanes) && disclosure?.legacyTracks}
+        </PlaybackTimelineTracks>
       )}
     </>
   );

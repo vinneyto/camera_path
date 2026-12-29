@@ -193,6 +193,64 @@ export async function verifyPlaybackOnly({
     await page.evaluate(() => new Promise(requestAnimationFrame));
   };
   const frame = () => page.evaluate(() => window.readReviewFrame());
+  const isFocused = (key) =>
+    key.evaluate((node) => node === document.activeElement);
+  const railLine = (lane) =>
+    lane.locator("svg line").evaluate((line) => {
+      const { x, y, width, height } = line.getBoundingClientRect();
+      return { x, y, width, height };
+    });
+  const center = async (key) => {
+    const { x, y, width, height } = await key.boundingBox();
+    return { x: x + width / 2, y: y + height / 2 };
+  };
+  async function verifyNearbyKeys(lane, first, second, duration) {
+    await first.waitFor();
+    await second.waitFor();
+    const saved = await read();
+    const rail = await railLine(lane);
+    const authoredX = (t) => rail.x + (rail.width * t) / duration;
+    const a = await center(first);
+    const b = await center(second);
+    assert.ok(Math.abs(a.y - rail.y) < 1, "first key must sit on the rail");
+    assert.ok(Math.abs(b.y - rail.y) < 1, "second key must sit on the rail");
+    assert.ok(a.x < authoredX(2) - 1, "first key must move slightly left");
+    assert.ok(b.x > authoredX(2.05) + 1, "second key must move slightly right");
+    assert.ok(authoredX(2) - a.x <= 24 && b.x - authoredX(2.05) <= 24);
+    await seek(0);
+    for (const [key, time] of [
+      [second, 2.05],
+      [first, 2],
+    ]) {
+      assert.equal(
+        await key.evaluate((node) => {
+          const box = node.getBoundingClientRect();
+          return (
+            document
+              .elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)
+              ?.closest("button") === node
+          );
+        }),
+        true,
+        "each key's native center must hit its own button",
+      );
+      await press(key);
+      await page.waitForFunction(
+        (expected) => window.readReviewFrame().playback.elapsed === expected,
+        time,
+      );
+      assert.equal((await frame()).playback.elapsed, time);
+      const playhead = await panel
+        .locator("[data-seconds-playhead]")
+        .boundingBox();
+      assert.ok(Math.abs(playhead.x - authoredX(time)) < 1);
+    }
+    assert.deepEqual(await read(), saved);
+    assert.deepEqual(writes, []);
+    console.log(
+      `CP510_NEARBY_KEYS=${JSON.stringify({ layout, lane: await lane.getAttribute("aria-label"), rail, a, b, times: [2, 2.05] })}`,
+    );
+  }
   const angle = (a, b) =>
     2 *
     Math.acos(
@@ -203,6 +261,123 @@ export async function verifyPlaybackOnly({
         ),
       ),
     );
+  async function verifySharedAxis() {
+    await patch({ camera_progress: "legacy" });
+    await present();
+    await press(button("Expand timeline"));
+    const stack = panel.locator('[aria-label="Trajectory keyframe timelines"]');
+    const progress = stack.getByRole("region", {
+      name: "Camera progress track",
+    });
+    await progress.getByText("Follows route").waitFor();
+    assert.deepEqual(
+      await stack
+        .locator("[data-timeline-track]")
+        .evaluateAll((lanes) =>
+          lanes.map((lane) => lane.dataset.timelineTrack),
+        ),
+      ["legacy-camera-progress"],
+    );
+    assert.ok((await progress.locator("svg line").boundingBox()).width > 0);
+
+    await change(
+      "POST",
+      "/motion/keyframes",
+      {
+        path_position: 0,
+        speed: 1,
+        interpolation_to_next: "hold",
+      },
+      201,
+    );
+    await change(
+      "POST",
+      "/motion/keyframes",
+      {
+        path_position: 0.5,
+        speed: 4,
+        interpolation_to_next: "hold",
+      },
+      201,
+    );
+    const varying = await change(
+      "POST",
+      "/camera/keyframes",
+      {
+        path_position: 0.5,
+        aim: { kind: "follow_path", direction: "backward" },
+      },
+      201,
+    );
+    const seconds = await page.evaluate(async (trajectory) => {
+      const { getProjectClock } =
+        await import("/packages/trajectory-math/src/lib/get-project-clock.ts");
+      return getProjectClock(trajectory).secondsAtLegacyProgress(0.5);
+    }, varying);
+    const duration = varying.duration_seconds;
+    assert.ok(
+      seconds / duration > 0.75,
+      "half of the route must not be half of its elapsed time",
+    );
+    const modernId = "same-time-as-legacy";
+    await patch({
+      duration_seconds: duration,
+      orientation: {
+        kind: "camera_orientation",
+        keys: [
+          { id: modernId, time_seconds: seconds, orientation: { yaw_deg: 15 } },
+        ],
+      },
+    });
+    const marker = (id) => stack.locator(`[data-keyframe-id="${id}"]`);
+    const aimId = varying.camera_track.keyframes[0].id;
+    const speedId = varying.motion_profile.keyframes.find(
+      (key) => key.speed === 4,
+    ).id;
+    const range = await scrub.boundingBox();
+    const expectedX = range.x + 12 + ((range.width - 24) * seconds) / duration;
+    const before = await frame();
+    for (const id of [aimId, modernId, speedId]) {
+      const key = marker(id);
+      await key.scrollIntoViewIfNeeded();
+      const { x, width } = await key.boundingBox();
+      assert.ok(
+        Math.abs(x + width / 2 - expectedX) < 1,
+        `${id} must share the elapsed x-coordinate`,
+      );
+      assert.equal(await key.getAttribute("aria-pressed"), null);
+      await seek(0);
+      if (!mobile && id === speedId) {
+        await key.press("Enter");
+      } else {
+        await press(key);
+      }
+      const after = await frame();
+      assert.equal(after.playback.elapsed, seconds);
+      assert.equal(after.playback.pathPosition, 0.5);
+      assert.equal(after.selectedTrajectory, before.selectedTrajectory);
+      assert.equal(after.cameraMode, before.cameraMode);
+      const playhead = await stack
+        .locator("[data-seconds-playhead]")
+        .boundingBox();
+      assert.ok(Math.abs(playhead.x - (x + width / 2)) < 1);
+    }
+    if (!mobile) {
+      await stack.press("ArrowLeft");
+      assert.equal((await frame()).playback.elapsed, seconds - duration / 100);
+      await progress.scrollIntoViewIfNeeded();
+      const { y, height } = await progress.locator("svg").boundingBox();
+      const x = range.x + 12 + (range.width - 24) / 4;
+      await page.mouse.click(x, y + height / 2);
+      assert.ok(
+        Math.abs((await frame()).playback.elapsed - duration / 4) < 0.01,
+      );
+      await press(marker(modernId));
+    }
+    console.log(
+      `CP510_SHARED_AXIS=${JSON.stringify({ layout, seconds, duration, expectedX, implicitLane: true })}`,
+    );
+  }
   let phase = "duration only";
   try {
     await Promise.all([
@@ -548,6 +723,145 @@ export async function verifyPlaybackOnly({
       window.playbackOnlyDocument = true;
     });
 
+    phase = "compact and expanded route-independent tracks";
+    const target = await fetch(`${backend}${root}/scene-objects`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "If-Match": (await read()).etag,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ primitive: '{"type":"cube"}' }),
+    });
+    assert.equal(target.status, 201);
+    const { id: visibilityTarget } = await target.json();
+    const expandedToggle = button("Collapse timeline");
+    const expandToggle = button("Expand timeline");
+    const lane = panel.getByRole("region", { name: "Visibility track" });
+    const hide = lane.getByRole("button", { name: "Visibility: Hide at 2 s" });
+    const nearby = lane.getByRole("button", {
+      name: "Visibility: Show at 2.05 s",
+    });
+    const show = lane.getByRole("button", { name: "Visibility: Show at 10 s" });
+    const visibilityTrack = {
+      property: "visible",
+      target: { kind: "placement", id: visibilityTarget },
+      keys: [
+        { id: "hide", time_seconds: 2, value: false },
+        { id: "show", time_seconds: 10, value: true },
+      ],
+    };
+    const visibility = await patch({
+      duration_seconds: 30,
+      visibility_tracks: [visibilityTrack],
+    });
+    assert.deepEqual(visibility.position_segments, []);
+    await present();
+    assert.equal(await show.count(), 0);
+    assert.equal(await hide.count(), 0);
+    assert.equal(await lane.count(), 0);
+    assert.equal(await button("Restart").count(), 0);
+    assert.equal(await expandToggle.getAttribute("aria-expanded"), "false");
+    const compact = await layoutState();
+    await press(expandToggle);
+    assert.equal(await expandedToggle.getAttribute("aria-expanded"), "true");
+    await page.waitForFunction((previous) => {
+      const style = getComputedStyle(
+        document.querySelector("[data-project-scene]"),
+      );
+      return (
+        parseFloat(style.getPropertyValue("--project-bottom-overlay")) >
+        previous
+      );
+    }, parseFloat(compact.overlay));
+    assert.notEqual((await layoutState()).inset, compact.inset);
+    assert.equal(await button("Restart").count(), 0);
+    assert.ok(!(await panel.innerText()).includes(visibilityTarget));
+    const rail = await railLine(lane);
+    const range = await scrub.boundingBox();
+    assert.ok(rail.width > 0);
+    assert.ok(rail.height < 1);
+    assert.ok(Math.abs(rail.x - range.x - 12) < 1);
+    assert.ok(Math.abs(rail.width - (range.width - 24)) < 1);
+    assert.ok(
+      Math.abs((await center(hide)).x - (rail.x + rail.width / 15)) < 1,
+    );
+    const showCenter = await center(show);
+    assert.ok(Math.abs(showCenter.x - (rail.x + rail.width / 3)) < 1);
+    const heightBefore = (await lane.boundingBox()).height;
+    if (!mobile) await hide.focus();
+    await patch({
+      visibility_tracks: [
+        {
+          ...visibilityTrack,
+          keys: [
+            visibilityTrack.keys[0],
+            { id: "nearby", time_seconds: 2.05, value: true },
+            visibilityTrack.keys[1],
+          ],
+        },
+      ],
+    });
+    await nearby.waitFor();
+    assert.equal((await lane.boundingBox()).height, heightBefore);
+    assert.deepEqual(await center(show), showCenter);
+    if (!mobile) {
+      assert.equal(
+        await isFocused(hide),
+        true,
+        "moving the focused key must not blur it",
+      );
+      await page.keyboard.press("Tab");
+      assert.equal(await isFocused(nearby), true, "Tab follows elapsed order");
+      await page.keyboard.press("Space");
+      assert.equal((await frame()).playback.elapsed, 2.05);
+      assert.equal(await isFocused(nearby), true);
+    }
+    await verifyNearbyKeys(lane, hide, nearby, 30);
+    if (!mobile) {
+      await show.press("Enter");
+      assert.equal((await frame()).playback.elapsed, 10);
+      await hide.focus();
+      await page.keyboard.press("Space");
+      assert.equal((await frame()).playback.elapsed, 2);
+      assert.equal(await isFocused(hide), true);
+    }
+    await press(button("Play"));
+    await page.waitForFunction(
+      () => window.readReviewFrame().playback.elapsed > 2,
+    );
+    const running = (await frame()).playback.elapsed;
+    await press(expandedToggle);
+    await page.waitForFunction((expected) => {
+      const style = getComputedStyle(
+        document.querySelector("[data-project-scene]"),
+      );
+      return (
+        style.getPropertyValue("--project-bottom-overlay").trim() === expected
+      );
+    }, compact.overlay);
+    assert.deepEqual(await layoutState(), compact);
+    assert.equal(await hide.count(), 0);
+    assert.equal(await show.count(), 0);
+    assert.equal(await lane.count(), 0);
+    await page.waitForFunction((previous) => {
+      const { playback, cameraMode } = window.readReviewFrame();
+      return (
+        playback.playing &&
+        playback.elapsed > previous &&
+        cameraMode === "orbit"
+      );
+    }, running);
+    await press(button("Pause"));
+    await patch({ visibility_tracks: [] });
+    await change(
+      "DELETE",
+      `/scene-objects/${visibilityTarget}`,
+      undefined,
+      204,
+    );
+    await absent("visibility track removed");
+
     const emptyDof = { kind: "depth_of_field", keys: [] };
     phase = "route-independent depth of field";
     await patch({ depth_of_field: emptyDof });
@@ -561,6 +875,7 @@ export async function verifyPlaybackOnly({
           bokeh_scale: 8,
           focus: { kind: "scene_point", scene_point_id: focusId },
         },
+        { id: "nearby-focus", time_seconds: 2.05, bokeh_scale: 9 },
       ],
     };
     const keyed = await patch({ duration_seconds: 8, depth_of_field: focus });
@@ -568,7 +883,13 @@ export async function verifyPlaybackOnly({
     assert.equal(keyed.timeline.camera_progress, null);
     assert.equal(keyed.timeline.depth_of_field.keys[0].bokeh_scale, 8);
     assert.equal(await scrub.getAttribute("max"), "8");
-    await panel.getByText("Scene point", { exact: true }).waitFor();
+    await press(expandToggle);
+    const dof = panel.getByRole("region", { name: "Depth of field track" });
+    await dof
+      .getByRole("button", {
+        name: "Depth of field: Bokeh 8 at 2 s · Scene point",
+      })
+      .waitFor();
     const retired = await change(
       "DELETE",
       `/scene-points/${focusId}`,
@@ -583,13 +904,16 @@ export async function verifyPlaybackOnly({
       retired.timeline.depth_of_field.keys[0].focus_position ?? null,
       null,
     );
-    await panel
-      .getByText("Missing target · center fallback", { exact: true })
-      .waitFor();
-    const key = page.getByRole("button", { name: /2 s · bokeh 8/ });
-    await press(key);
-    await page.waitForFunction(
-      () => window.readReviewFrame().playback.elapsed === 2,
+    const key = dof.getByRole("button", {
+      name: "Depth of field: Bokeh 8 at 2 s · Missing target · center fallback",
+    });
+    await verifyNearbyKeys(
+      dof,
+      key,
+      dof.getByRole("button", {
+        name: "Depth of field: Bokeh 9 at 2.05 s · Center-weighted",
+      }),
+      8,
     );
     await seek(4);
     await press(button("Play"));
@@ -601,10 +925,8 @@ export async function verifyPlaybackOnly({
       () => !window.readReviewFrame().playback.playing,
     );
     assert.ok((await frame()).playback.elapsed > 4);
-    await press(button("Restart"));
-    await page.waitForFunction(
-      () => window.readReviewFrame().playback.elapsed === 0,
-    );
+    assert.equal(await button("Restart").count(), 0);
+    await seek(0);
     phase = "retire the last track while playing in orbit";
     const longClock = await patch({ duration_seconds: 120 });
     assert.deepEqual(longClock.position_segments, []);
@@ -700,6 +1022,7 @@ export async function verifyPlaybackOnly({
       vertical_resolution: 8,
     });
     await present();
+    await press(expandToggle);
     const lidar = button("LiDAR present from start");
     await lidar.waitFor();
     if (!mobile) {
@@ -740,8 +1063,8 @@ export async function verifyPlaybackOnly({
     };
     await patch({ camera_progress: motion });
     await present();
-    await press(button("Expand trajectory controls"));
-    await button("Close trajectory panels").waitFor();
+    await press(expandToggle);
+    await panel.getByRole("heading", { name: "Camera progress" }).waitFor();
     const manual = (await frame()).camera;
     await press(button("View from trajectory camera"));
     await seek(3.2);
@@ -787,8 +1110,34 @@ export async function verifyPlaybackOnly({
     await patch({ orientation: "legacy", camera_progress: "legacy" });
     await present();
     await change("PATCH", "/camera/orientation", { yaw_deg: 0 });
-    await patch({ camera_progress: null });
-    await absent("last track removed while trajectory selected");
+    phase = "retire the last track with the saved route selected";
+    // Frame the interior of the saved spline, away from either anchor.
+    await page.evaluate(async () => {
+      await window.editor.ready();
+      window.editor.setCamera({
+        ...window.editor.getCamera(),
+        position: [8, 6, 12],
+        target: [0, 0, 1],
+      });
+      await window.editor.waitForFrame();
+    });
+    const hit = await page.evaluate(() => window.placementSample([0, 0, 1]));
+    assert.equal(hit.onCanvas, true);
+    assert.equal(await page.evaluate(() => window.readReviewChatMessage()), "");
+    if (mobile) await page.touchscreen.tap(hit.x, hit.y);
+    else await page.mouse.click(hit.x, hit.y);
+    assert.equal(
+      await page.evaluate(() => window.readReviewChatMessage()),
+      "@Trajectory ",
+      "Native pick must select the saved route before last-track removal",
+    );
+    assert.equal(await expandedToggle.getAttribute("aria-expanded"), "true");
+    const lastRemoved = await patch({ camera_progress: null });
+    assert.deepEqual(lastRemoved.position_segments, routed.position_segments);
+    await panel.waitFor({ state: "detached" });
+    await absent("last track removed with route selected and panel expanded");
+    phase = "shared elapsed axis for implicit, legacy and seconds tracks";
+    await verifySharedAxis();
     assert.equal(await page.evaluate(() => window.playbackOnlyDocument), true);
     assert.deepEqual(writes, []);
     assert.deepEqual(errors, []);

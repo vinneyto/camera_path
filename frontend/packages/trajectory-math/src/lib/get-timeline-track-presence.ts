@@ -14,9 +14,9 @@ export function getTimelineTrackPresence(trajectory?: CompiledTrajectory) {
   const authoredVisibility = (clock?.visibility_tracks?.length ?? 0) > 0;
   // Only the legacy selection derives a virtual camera-motion track from a
   // playable route. An explicit null never inherits motion from the geometry.
-  const cameraProgress =
-    authoredProgress ||
-    (progress !== null && (trajectory?.total_length ?? 0) > 0);
+  const legacyCameraProgress =
+    (progress === undefined || progress === "legacy") &&
+    (trajectory?.total_length ?? 0) > 0;
   const speed =
     !!motion && (motion.keyframes.length > 0 || motion.default_speed !== 1);
   const aim =
@@ -33,13 +33,15 @@ export function getTimelineTrackPresence(trajectory?: CompiledTrajectory) {
   const focus = !authoredFocus && !!camera?.depth_of_field_keyframes.length;
   const hasLegacyLanes = speed || aim || orientation || focus;
   return {
+    legacyCameraProgress,
     speed,
     aim,
     orientation,
     focus,
     hasLegacyLanes,
     hasTracks:
-      cameraProgress ||
+      legacyCameraProgress ||
+      authoredProgress ||
       authoredOrientation ||
       authoredFocus ||
       authoredVisibility ||

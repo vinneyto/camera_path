@@ -85,4 +85,34 @@ describe("evaluateCameraOrientation", () => {
     expect(evaluateCameraOrientation(trajectory, 0.499).yaw_deg).toBe(10);
     expect(evaluateCameraOrientation(trajectory, 0.5).yaw_deg).toBe(20);
   });
+
+  it("preserves hold ordering for coincident keys and clamped endpoints", () => {
+    const trajectory = createTrajectory();
+    trajectory.camera_track.orientation_keyframes = [
+      [0, 10],
+      [0, 20],
+      [0.5, 30],
+      [0.5, 40],
+      [1, 50],
+      [1, 60],
+    ].map(([path_position, yaw_deg], index) => ({
+      id: `hold-${index}`,
+      path_position,
+      orientation: { yaw_deg, pitch_deg: 0, roll_deg: 0 },
+      interpolation_to_next: "hold" as const,
+    }));
+
+    for (const [position, yaw] of [
+      [-1, 20],
+      [0, 20],
+      [0.49999999999999994, 20],
+      [0.5, 30],
+      [0.5000000000000001, 40],
+      [0.9999999999999999, 40],
+      [1, 50],
+      [2, 50],
+    ]) {
+      expect(evaluateCameraOrientation(trajectory, position).yaw_deg).toBe(yaw);
+    }
+  });
 });
