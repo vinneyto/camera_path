@@ -762,27 +762,6 @@ try {
   firstFailure = error;
   exerciseLifetime.abort(error);
 }
-// Read the finite in-page trace only after the scenario is over. Issue this
-// best-effort snapshot alongside existing teardown (not ahead of gate release
-// on the awaited path). A dead page cannot mask the assertion or delay close
-// beyond this independent bound.
-const placementTraces =
-  page && placements.length
-    ? Promise.race([
-        page
-          .evaluate(() => window.previewPlacementTrace?.collect())
-          .catch(() => null),
-        new Promise((resolve) =>
-          AbortSignal.timeout(1000).addEventListener(
-            "abort",
-            () => resolve(null),
-            {
-              once: true,
-            },
-          ),
-        ),
-      ])
-    : Promise.resolve(null);
 if (firstFailure && page)
   await page
     .screenshot({
@@ -802,7 +781,23 @@ for (const gate of gates) releaseDiscovery(gate);
 await Promise.allSettled(remaining.map(({ done }) => done));
 // Route callbacks record terminal failures even during teardown.
 if (routeErrors.length) firstFailure ??= await routingFailure.promise;
-const collected = await placementTraces;
+// Collection stops the observer immediately, so start it only after the
+// failure screenshot and the original route cleanup, while the page is open.
+const collected =
+  page && placements.length
+    ? await Promise.race([
+        page
+          .evaluate(() => window.previewPlacementTrace?.collect())
+          .catch(() => null),
+        new Promise((resolve) =>
+          AbortSignal.timeout(1000).addEventListener(
+            "abort",
+            () => resolve(null),
+            { once: true },
+          ),
+        ),
+      ])
+    : null;
 for (const receipt of placements)
   receipt.trace =
     collected?.find(({ index }) => index === receipt.index) ?? null;
