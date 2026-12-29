@@ -2,9 +2,13 @@ import assert from "node:assert/strict";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { chromium } from "playwright";
-import { installPreviewPlacementTrace } from "./comment-after-send-witness.mjs";
+import {
+  installAfterSettlement,
+  installPreviewPlacementTrace,
+} from "./comment-after-send-witness.mjs";
 import {
   finishDiscoveryRoute,
+  matchesDiscoveryHold,
   withResponseWaits,
 } from "./preview-capture-network.mjs";
 
@@ -57,10 +61,12 @@ async function reached(promise, message) {
     ),
   ]);
 }
-function holdDiscovery(revision) {
+function holdDiscovery(revision, { afterRequestId = 0, identity } = {}) {
   const release = Promise.withResolvers();
   const gate = {
     revision,
+    afterRequestId,
+    identity,
     release,
     changed: Promise.withResolvers(),
     outstanding: new Map(),
@@ -128,6 +134,10 @@ async function exercise() {
     },
   ]);
   await context.addInitScript(installPreviewPlacementTrace);
+  await context.addInitScript(installAfterSettlement, {
+    discovery: pending,
+    placement: true,
+  });
   await context.addInitScript(() => {
     const sample = document.createElement("canvas");
     sample.width = 80;
@@ -225,7 +235,10 @@ async function exercise() {
       if (new URL(request.url()).pathname !== pending) return route.continue();
       const requestId = ++lastDiscoveryId;
       discoveryIds.set(request, requestId);
-      if (!gates.some((gate) => !gate.released)) return route.continue();
+      if (
+        !gates.some((gate) => !gate.released && requestId > gate.afterRequestId)
+      )
+        return route.continue();
       const controller = new AbortController();
       const { signal } = controller;
       const done = finishDiscoveryRoute(
@@ -234,8 +247,8 @@ async function exercise() {
         async (response, canceled) => {
           const data = await response.json();
           if (signal.aborted) return;
-          const gate = gates.find(
-            (gate) => !gate.released && data.scene_revision === gate.revision,
+          const gate = gates.find((gate) =>
+            matchesDiscoveryHold(gate, requestId, data),
           );
           if (!gate) return;
           const peer = completed[0]?.pin;
@@ -360,7 +373,49 @@ async function exercise() {
       { canvas: scene, after },
     );
   }
-  async function place(i, held) {
+  const placementScope = (revision) => ({
+    project,
+    revision,
+    peers: [source, ...completed.map(({ pin }) => pin)],
+    object: proposalObject,
+    proposal,
+    proposalRevision,
+  });
+  async function waitForPlacement(expected, successor) {
+    const args = { canvas: scene, expected, successor };
+    try {
+      const handle = await page.waitForFunction(
+        ({ canvas, expected, successor }) =>
+          window.afterSettlement.inspectPlacement(canvas, expected, successor)
+            .ready,
+        args,
+      );
+      try {
+        return await handle.jsonValue();
+      } finally {
+        await handle.dispose();
+      }
+    } catch (cause) {
+      const last = await page
+        .evaluate(
+          ({ canvas, expected, successor }) =>
+            window.afterSettlement.inspectPlacement(
+              canvas,
+              expected,
+              successor,
+            ),
+          args,
+        )
+        .catch(() => null);
+      throw new Error(
+        `${successor ? "The held duplicate must not retire the admitted ordinary successor" : "No current ordinary After before placement"} at revision ${expected.revision}: ${JSON.stringify(last)}`,
+        { cause },
+      );
+    }
+  }
+  async function place(i, revision, held, successor) {
+    const expected = placementScope(revision);
+    await waitForPlacement(expected, successor);
     await waitForPixels(true);
     const { points } = await scene.evaluate((canvas) =>
       window.samplePreviewCapture(canvas),
@@ -401,7 +456,9 @@ async function exercise() {
       try {
         await page.mouse.move(p.x, p.y);
         await page.evaluate(() => new Promise(requestAnimationFrame));
+        receipt.readyAtClick = await waitForPlacement(expected, successor);
         receipt.holdAtClick = activeHoldId(held);
+        if (held) assert.equal(receipt.holdAtClick, held.proof.requestId);
         await page.mouse.click(p.x, p.y);
       } finally {
         await page.keyboard.up("Control");
@@ -545,10 +602,10 @@ async function exercise() {
   await waitForPixels(true);
   await button("Close comment").click();
   for (let i = 0; i < sendCount; i++) {
-    await place(i);
+    const baseRevision = cfg.sceneRevision + i;
+    await place(i, baseRevision);
     const text = `Preview text-only Send ${i + 1}`;
     await field.fill(text);
-    const baseRevision = cfg.sceneRevision + i;
     await observe(
       [
         [
@@ -602,21 +659,31 @@ async function exercise() {
     await button("Close comment").click();
   }
   const unsent = "Keep this unsent After draft";
+  const revision = cfg.sceneRevision + sendCount;
   if (!held) {
-    await place(sendCount);
+    await place(sendCount, revision);
     await field.fill(unsent);
     await photo("settled", unsent, true);
   } else {
-    const revision = cfg.sceneRevision + sendCount;
-    const current = holdDiscovery(revision);
+    // Let the first discover/confirm pair and its native successor complete.
+    // The routing watermark comes *after* that browser witness: no request
+    // already enrolled (including that pair) can count as the duplicate.
+    const successor = await waitForPlacement(placementScope(revision));
+    const afterRequestId = lastDiscoveryId;
+    const current = holdDiscovery(revision, {
+      afterRequestId,
+      identity: successor.identity,
+    });
     await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-    const currentRead = await waitForHeld(current);
+    const currentRead = await waitForStableHold(current, afterRequestId);
     phases.push({
       label: "current-read-held",
       ...currentRead.proof,
+      afterRequestId,
+      successor,
     });
     // A native hit must be admitted during the held duplicate read, not before.
-    await place(sendCount, currentRead);
+    await place(sendCount, revision, currentRead, successor);
     await field.fill(unsent);
     await photo("current-held", unsent, true, currentRead);
     releaseDiscovery(current);
@@ -742,7 +809,7 @@ async function exercise() {
     // Keep its text witness, then explicitly re-place on the fresh After.
     assert.equal(await field.inputValue(), unsent);
     await button("Close comment").click();
-    await place(sendCount + 1);
+    await place(sendCount + 1, revision + 1);
     await field.fill(unsent);
     await photo("fresh-retry", unsent, true);
   }

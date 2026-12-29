@@ -98,7 +98,7 @@ export function discoveryGates(initialRevision, count) {
 // extra GETs, captures or renderer invalidations. Keep the actual fetch/json
 // promises; observe the body the app read, not Playwright route completion.
 export function installAfterSettlement(config) {
-  const { discovery, annotated } =
+  const { discovery, annotated, placement } =
     typeof config === "string" ? { discovery: config } : config;
   const nativeFetch = window.fetch;
   const nativeJson = Response.prototype.json;
@@ -227,7 +227,7 @@ export function installAfterSettlement(config) {
   let presentationId = 0;
   let rendererId = 0;
   const sceneRoots = new WeakMap();
-  if (annotated && !window.__REACT_DEVTOOLS_GLOBAL_HOOK__) {
+  if ((annotated || placement) && !window.__REACT_DEVTOOLS_GLOBAL_HOOK__) {
     // R3F is a separate reconciler. Observe its committed root via the same
     // callback available in production; do not schedule work or publish ports.
     let renderer = 0;
@@ -365,6 +365,13 @@ export function installAfterSettlement(config) {
     if (!capture || !services || !models) return null;
     return {
       presentation: idOf(capture.after),
+      ...(placement && {
+        canonicalProject: capture.trajectory?.project_id,
+        canonicalRevision: capture.trajectory?.revision,
+        // This fixture has no visibility tracks. This predicate checks live
+        // canonical evidence and ready assets; it does not read or copy pixels.
+        currentInputs: capture.canCopyAdmittedComparison?.(capture.after),
+      }),
       aligned:
         services.reviewAfter === capture.after &&
         models.boundsSource === capture.after,
@@ -373,6 +380,111 @@ export function installAfterSettlement(config) {
       interactive: services.interactive,
       canEdit: services.canEdit,
       pickDisabled: models.interactionDisabled,
+    };
+  }
+
+  const placementBoundaries = new WeakMap();
+  function inspectPlacement(canvas, expected, successor) {
+    const live = canvas?.isConnected && read(canvas, true);
+    const { state } = canvas?.isConnected ? readOwners(canvas) : {};
+    const draw = live && readAnnotationDraw(canvas);
+    const pair = live?.confirmation;
+    const sample = {
+      revision: live?.revision,
+      held: live?.held,
+      sequence: live?.sequence,
+      renderer: live?.renderer,
+      presentation: live?.presentation,
+      confirmation: pair,
+      draw,
+    };
+    const no = (reason) => {
+      if (canvas) placementBoundaries.delete(canvas);
+      return { reason, sample };
+    };
+    // Closed threads have no After toggle. Observe the actual default side,
+    // its canonical camera and the committed interactive renderer instead.
+    if (
+      !live ||
+      !state ||
+      !canvas.checkVisibility({ visibilityProperty: true }) ||
+      live.held ||
+      state.pendingScenePreview?.before ||
+      state.sceneReview ||
+      state.sceneApplyHandoff ||
+      state.playback.playing ||
+      state.camera.cameraMode !== "orbit" ||
+      ![null, "comment"].includes(state.tool.activeTool) ||
+      live.revision !== expected.revision ||
+      !live.presentation ||
+      !expected.peers.every((pin) =>
+        live.included.some(
+          ([id, rev]) => id === pin && rev === expected.proposalRevision,
+        ),
+      ) ||
+      !live.surfaces.some(
+        ([id, owner]) =>
+          id === expected.object &&
+          owner.proposalId === expected.proposal &&
+          owner.revision === expected.proposalRevision,
+      )
+    )
+      return no("no ordinary After for the expected scope");
+    if (
+      !Number.isSafeInteger(live.sequence) ||
+      !draw ||
+      draw.presentation !== live.presentation ||
+      draw.canonicalProject !== expected.project ||
+      draw.canonicalRevision !== expected.revision ||
+      draw.currentInputs !== true ||
+      !draw.aligned ||
+      draw.readOnly !== false ||
+      draw.captureOnly !== false ||
+      !draw.interactive ||
+      !draw.canEdit ||
+      draw.pickDisabled !== false
+    )
+      return no("no matching ordinary native frame owner");
+    if (successor) {
+      // Starting a duplicate aborts the old producer signal, not necessarily
+      // the published presentation. Do not wait on the blocked read itself.
+      if (
+        !confirmedBody ||
+        confirmedBody !== successor.identity ||
+        contentEpoch !== successor.confirmation.contentEpoch ||
+        live.presentation !== successor.presentation ||
+        live.renderer !== successor.renderer
+      )
+        return no(
+          "the confirmed successor did not stay admitted during the duplicate",
+        );
+    } else if (!pair || !confirmedBody)
+      return no("no live same-producer discovery and confirmation");
+
+    const confirmation = successor?.confirmation ?? pair;
+    const before = placementBoundaries.get(canvas);
+    if (
+      before?.presentation !== live.presentation ||
+      before.renderer !== live.renderer ||
+      before.confirmation !== confirmation.second ||
+      before.successor !== successor?.sequence
+    ) {
+      placementBoundaries.set(canvas, {
+        presentation: live.presentation,
+        renderer: live.renderer,
+        confirmation: confirmation.second,
+        successor: successor?.sequence,
+        sequence: live.sequence,
+      });
+      return { reason: "waiting for a fresh native frame", sample };
+    }
+    // The native readFrame sequence advances only on a completed frame, not
+    // on a React commit or an animation callback. Both readings identify the
+    // same committed ordinary After. This is not the stricter Send ack edge.
+    if (live.sequence <= before.sequence)
+      return { reason: "waiting for a fresh native frame", sample };
+    return {
+      ready: { ...sample, confirmation, identity: confirmedBody },
     };
   }
 
@@ -600,6 +712,7 @@ export function installAfterSettlement(config) {
     current,
     inspectCurrent,
     ...(annotated && { readAnnotationDraw, readAnnotationControls }),
+    ...(placement && { inspectPlacement }),
     discoveryLog: () =>
       attempts.map(({ signal, id, generation, status, revision, at }) => ({
         id,

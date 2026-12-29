@@ -1,7 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
-import { installPreviewPlacementTrace } from "./comment-after-send-witness.mjs";
+import {
+  installAfterSettlement,
+  installPreviewPlacementTrace,
+} from "./comment-after-send-witness.mjs";
+import {
+  finishDiscoveryRoute,
+  matchesDiscoveryHold,
+} from "./preview-capture-network.mjs";
 
 function fixture() {
   const window = new EventTarget();
@@ -183,4 +190,214 @@ test("bounds transitions and releases the subscription even without teardown col
   assert.equal(trace.ended, "expired");
   assert.equal(trace.pointer.length, 1);
   assert.deepEqual(f.calls, []);
+});
+
+test("placement waits for the ordinary successor, not its later blocked duplicate", async () => {
+  const origin = "http://127.0.0.1";
+  const discovery = "/api/v1/projects/project/comment-scene-diffs";
+  const expected = {
+    project: "project",
+    revision: 4,
+    peers: ["source", "saved-pin"],
+    proposal: "proposal",
+    proposalRevision: 1,
+    object: "object",
+  };
+  const body = {
+    scene_revision: 4,
+    proposals: [
+      {
+        proposal_id: "proposal",
+        revision: 1,
+        pin_ids: expected.peers,
+        operations: [
+          {
+            op: "create_model",
+            data: { asset: { asset_id: "a", file_id: "f" } },
+          },
+        ],
+      },
+    ],
+  };
+  class Canvas {
+    isConnected = true;
+    // Both presentations can show the same green mesh. Visibility cannot
+    // distinguish the display-only bridge from the new ordinary graph.
+    checkVisibility = () => true;
+    closest = () => null;
+  }
+  class BrowserResponse extends Response {
+    static json(data) {
+      return new BrowserResponse(JSON.stringify(data));
+    }
+  }
+  const canvas = new Canvas();
+  const requests = [];
+  const window = {
+    fetch() {
+      const request = Promise.withResolvers();
+      requests.push(request);
+      return request.promise;
+    },
+  };
+  runInNewContext(
+    `(${installAfterSettlement})({ discovery, placement: true })`,
+    {
+      window,
+      discovery,
+      URL,
+      location: new URL(origin),
+      Response: BrowserResponse,
+      HTMLCanvasElement: Canvas,
+      performance,
+    },
+  );
+  const state = {
+    heldCommentAfter: {},
+    pendingScenePreview: null,
+    playback: { playing: false },
+    camera: { cameraMode: "orbit" },
+    tool: { activeTool: null },
+  };
+  let sequence = 10;
+  const capture = {
+    connection: {},
+    rendererGeneration: 1,
+    readFrame: () => ({ sequence }),
+  };
+  const providers = (value, outer) => ({
+    memoizedProps: { value },
+    return: outer,
+  });
+  canvas.__reactFiber$test = providers(
+    { orbitCamera: { current: { get: () => ({}) } }, frameCapture: capture },
+    providers({ getState: () => state, getInitialState: () => state }),
+  );
+  const presentation = {
+    commentSurfaces: new Map([
+      ["object", { proposalId: "proposal", revision: 1 }],
+    ]),
+  };
+  let currentInputs = true;
+  const frameProps = {
+    after: presentation,
+    readOrdinaryCommentScope() {
+      throw new Error("must not acquire camera scope");
+    },
+    canCopyAdmittedComparison: (side) => currentInputs && side === presentation,
+    trajectory: { project_id: "project", revision: 3 },
+    readOnlyReview: false,
+    captureOnly: false,
+  };
+  const branch = [
+    frameProps,
+    {
+      value: {
+        reportPresentationBounds() {},
+        reviewAfter: presentation,
+        interactive: true,
+        canEdit: true,
+      },
+    },
+    {
+      canonicalGeometry() {},
+      interactionDisabled: false,
+      previewCommentSurfaces: true,
+      boundsSource: presentation,
+    },
+  ].reduceRight((child, memoizedProps) => ({ child, memoizedProps }), null);
+  window.__REACT_DEVTOOLS_GLOBAL_HOOK__.onCommitFiberRoot(1, {
+    current: branch,
+    containerInfo: { getState: () => ({ gl: { domElement: canvas } }) },
+  });
+  const producer = new AbortController();
+  const read = (signal, url = discovery) =>
+    window.fetch(url, { signal }).then((response) => response.json());
+  const inspect = (successor) =>
+    window.afterSettlement.inspectPlacement(canvas, expected, successor);
+  const first = read(producer.signal);
+  assert.equal(inspect().sample.held, true);
+  requests[0].resolve(BrowserResponse.json(body));
+  await first;
+  state.heldCommentAfter = null;
+  state.pendingScenePreview = {
+    etag: '"4"',
+    presentation,
+    status: new Map(
+      expected.peers.map((pin) => [pin, { state: "included", revision: 1 }]),
+    ),
+    rendered: false,
+  };
+  // Neither matching store revision nor a draw from the old canonical camera.
+  sequence++;
+  assert.match(inspect().reason, /matching ordinary native frame/);
+  frameProps.trajectory.revision = 4;
+  assert.match(inspect().reason, /no live same-producer/);
+  const file = read(producer.signal, "/api/v1/library/a");
+  requests[1].resolve(
+    BrowserResponse.json({
+      id: "a",
+      status: "ready",
+      files: [{ id: "f", format: "glb", download_url: "/a" }],
+    }),
+  );
+  await file;
+  const confirmation = read(producer.signal);
+  requests[2].resolve(BrowserResponse.json(body));
+  await confirmation;
+  assert.match(inspect().reason, /fresh native frame/);
+  sequence++;
+  const { ready: successor } = inspect();
+  assert.equal(successor.confirmation.second, 2);
+  assert.equal(state.pendingScenePreview.rendered, false);
+
+  const gate = { revision: 4, afterRequestId: 7, identity: successor.identity };
+  // Same body is not enough: even the confirming request was before arm.
+  for (const id of [6, 7])
+    assert.equal(matchesDiscoveryHold(gate, id, body), false);
+  assert.equal(
+    matchesDiscoveryHold(gate, 8, { ...body, proposals: [] }),
+    false,
+  );
+  const duplicate = new AbortController();
+  producer.abort();
+  let delivered = false;
+  const later = read(duplicate.signal).then((value) => {
+    delivered = true;
+    return value;
+  });
+  const held = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  const routing = finishDiscoveryRoute(
+    {
+      fetch: async () => ({
+        ok: () => true,
+        json: () => structuredClone(body),
+      }),
+      abort: () => assert.fail("duplicate was aborted"),
+      fulfill: async ({ response }) =>
+        requests[3].resolve(BrowserResponse.json(await response.json())),
+    },
+    duplicate.signal,
+    async (response) => {
+      assert.ok(matchesDiscoveryHold(gate, 8, await response.json()));
+      held.resolve();
+      await release.promise;
+    },
+  );
+  try {
+    await Promise.race([held.promise, routing]);
+    assert.equal(delivered, false);
+    assert.match(inspect().reason, /no live same-producer/);
+    assert.match(inspect(successor).reason, /fresh native frame/);
+    sequence++;
+    assert.equal(inspect(successor).ready.sequence, sequence);
+    assert.equal(delivered, false);
+    currentInputs = false;
+    assert.match(inspect(successor).reason, /matching ordinary native frame/);
+  } finally {
+    release.resolve();
+    await routing;
+  }
+  assert.deepEqual(await later, body);
 });
