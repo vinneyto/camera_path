@@ -381,6 +381,10 @@ async function exercise() {
     proposal,
     proposalRevision,
   });
+  function actWhileLive(dispatch) {
+    exerciseLifetime.signal.throwIfAborted();
+    return dispatch();
+  }
   async function boundedPlacementRead(read, timeout) {
     const signal = AbortSignal.any([
       exerciseLifetime.signal,
@@ -480,16 +484,14 @@ async function exercise() {
     );
     try {
       if (held) assert.equal(activeHoldId(held), held.proof.requestId);
-      exerciseLifetime.signal.throwIfAborted();
-      await page.keyboard.down("Control");
+      await actWhileLive(() => page.keyboard.down("Control"));
       try {
-        await page.mouse.move(p.x, p.y);
+        await actWhileLive(() => page.mouse.move(p.x, p.y));
         await page.evaluate(() => new Promise(requestAnimationFrame));
         receipt.readyAtClick = await waitForPlacement(expected, successor);
         receipt.holdAtClick = activeHoldId(held);
         if (held) assert.equal(receipt.holdAtClick, held.proof.requestId);
-        exerciseLifetime.signal.throwIfAborted();
-        await page.mouse.click(p.x, p.y);
+        await actWhileLive(() => page.mouse.click(p.x, p.y));
       } finally {
         await page.keyboard.up("Control");
       }
@@ -509,8 +511,10 @@ async function exercise() {
       receipt.holdAtResult = activeHoldId(held);
       receipt.writesAfter = writes.length;
     }
+    exerciseLifetime.signal.throwIfAborted();
   }
   async function photo(phase, text, expectCopy, held) {
+    exerciseLifetime.signal.throwIfAborted();
     const writesBefore = writes.length;
     assert.equal(await field.inputValue(), text);
     // Sample the renderer's actual drawing buffer and rect before annotation
@@ -530,7 +534,7 @@ async function exercise() {
         held.proof.requestId,
         `${phase} lost its GET before click`,
       );
-    await button("Screenshot").click();
+    await actWhileLive(() => button("Screenshot").click());
     await page
       .getByLabel("Annotation canvas", { exact: true })
       .or(banner)
@@ -570,7 +574,7 @@ async function exercise() {
         const { green, blue } = window.samplePreviewCapture(canvas);
         return { green, blue, width: canvas.width, height: canvas.height };
       });
-      await button("Close annotation").click();
+      await actWhileLive(() => button("Close annotation").click());
     }
     receipt.draftPreserved = (await field.inputValue()) === text;
     assert.equal(receipt.draftPreserved, true);
@@ -608,7 +612,7 @@ async function exercise() {
     waitUntil: "domcontentloaded",
     timeout: 60000,
   });
-  await button("After").click();
+  await actWhileLive(() => button("After").click());
   await page.waitForFunction(
     () => window.editor?.getStatus().state === "ready",
   );
@@ -628,16 +632,16 @@ async function exercise() {
     await window.editor.waitForFrame();
   });
   await waitForPixels(true);
-  await button("Before").click();
+  await actWhileLive(() => button("Before").click());
   await waitForPixels(false);
-  await button("After").click();
+  await actWhileLive(() => button("After").click());
   await waitForPixels(true);
-  await button("Close comment").click();
+  await actWhileLive(() => button("Close comment").click());
   for (let i = 0; i < sendCount; i++) {
     const baseRevision = cfg.sceneRevision + i;
     await place(i, baseRevision);
     const text = `Preview text-only Send ${i + 1}`;
-    await field.fill(text);
+    await actWhileLive(() => field.fill(text));
     await observe(
       [
         [
@@ -659,7 +663,7 @@ async function exercise() {
       async (signal, [saved]) => {
         signal.throwIfAborted();
         permit = { text, etag: `"${baseRevision}"` };
-        await button("Send comment").click();
+        await actWhileLive(() => button("Send comment").click());
         const response = await saved;
         assert.equal(response.status(), 201);
         assert.equal(response.headers().etag, `"${baseRevision + 1}"`);
@@ -688,13 +692,13 @@ async function exercise() {
     // This camera contract intentionally starts after After is visible again.
     // No claim about continuity or loader activity during the Sends.
     await waitForPixels(true);
-    await button("Close comment").click();
+    await actWhileLive(() => button("Close comment").click());
   }
   const unsent = "Keep this unsent After draft";
   const revision = cfg.sceneRevision + sendCount;
   if (!held) {
     await place(sendCount, revision);
-    await field.fill(unsent);
+    await actWhileLive(() => field.fill(unsent));
     await photo("settled", unsent, true);
   } else {
     // Let the first discover/confirm pair and its native successor complete.
@@ -706,7 +710,9 @@ async function exercise() {
       afterRequestId,
       identity: successor.identity,
     });
-    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await actWhileLive(() =>
+      page.evaluate(() => window.dispatchEvent(new Event("focus"))),
+    );
     const currentRead = await waitForStableHold(current, afterRequestId);
     phases.push({
       label: "current-read-held",
@@ -716,7 +722,7 @@ async function exercise() {
     });
     // A native hit must be admitted during the held duplicate read, not before.
     await place(sendCount, revision, currentRead, successor);
-    await field.fill(unsent);
+    await actWhileLive(() => field.fill(unsent));
     await photo("current-held", unsent, true, currentRead);
     releaseDiscovery(current);
 
@@ -749,11 +755,13 @@ async function exercise() {
         // APIRequestContext does not add the browser's Origin header.
         signal.throwIfAborted();
         const advanceUrl = new URL(api, origin);
-        const advance = await context.request.patch(advanceUrl.href, {
-          headers: { Origin: advanceUrl.origin, "If-Match": `"${revision}"` },
-          data: { name: staleRevisionName },
-          maxRetries: 0,
-        });
+        const advance = await actWhileLive(() =>
+          context.request.patch(advanceUrl.href, {
+            headers: { Origin: advanceUrl.origin, "If-Match": `"${revision}"` },
+            data: { name: staleRevisionName },
+            maxRetries: 0,
+          }),
+        );
         signal.throwIfAborted();
         const advanceProof = {
           label: "independent-advance",
@@ -840,9 +848,9 @@ async function exercise() {
     // The old hit may not borrow authority from a replacement presentation.
     // Keep its text witness, then explicitly re-place on the fresh After.
     assert.equal(await field.inputValue(), unsent);
-    await button("Close comment").click();
+    await actWhileLive(() => button("Close comment").click());
     await place(sendCount + 1, revision + 1);
-    await field.fill(unsent);
+    await actWhileLive(() => field.fill(unsent));
     await photo("fresh-retry", unsent, true);
   }
   assert.equal(writes.length, sendCount);
