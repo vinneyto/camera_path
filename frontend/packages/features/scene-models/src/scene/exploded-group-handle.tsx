@@ -52,6 +52,7 @@ export function ExplodedGroupHandle({
     // Keep HTML alongside the canvas, out of the renderer's input/raycast tree.
     const layer = doc.createElement("div");
     layer.className = styles.overlay;
+    layer.setAttribute("data-recording-editor-overlay", "");
     const knob = doc.createElement("button");
     knob.type = "button";
     knob.className = styles.handle;

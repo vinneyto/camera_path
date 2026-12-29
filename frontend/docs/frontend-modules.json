@@ -17868,7 +17868,7 @@
           "usages": [
             {
               "file": "apps/host/src/ui/project-workspace/ui/project-workspace.tsx",
-              "line": 42,
+              "line": 43,
               "column": 3,
               "expression": "useCommentUpdates(\n    project?.id === projectId ? project.id : undefined,\n    commentEventsOrigin,\n  )"
             }
@@ -17886,7 +17886,7 @@
           "usages": [
             {
               "file": "apps/host/src/ui/project-workspace/ui/project-workspace.tsx",
-              "line": 34,
+              "line": 35,
               "column": 27,
               "expression": "useCompiledTrajectoryQuery(projectId)"
             }
@@ -17994,7 +17994,7 @@
           "usages": [
             {
               "file": "apps/host/src/ui/project-workspace/ui/project-workspace.tsx",
-              "line": 33,
+              "line": 34,
               "column": 24,
               "expression": "useProjectQuery(projectId)"
             }
@@ -18012,7 +18012,7 @@
           "usages": [
             {
               "file": "apps/host/src/ui/project-workspace/ui/project-workspace.tsx",
-              "line": 41,
+              "line": 42,
               "column": 3,
               "expression": "useProjectUpdates(projectId, project !== undefined)"
             }
@@ -18482,7 +18482,7 @@
           "usages": [
             {
               "file": "apps/host/src/ui/project-workspace/ui/project-workspace.tsx",
-              "line": 32,
+              "line": 33,
               "column": 56,
               "expression": "useUserSettings()"
             },
@@ -20094,6 +20094,7 @@
         "packages/ui-kit/src/modal.tsx",
         "packages/ui-kit/src/named-create-form.tsx",
         "packages/ui-kit/src/pass-card.tsx",
+        "packages/ui-kit/src/project-recording-context.ts",
         "packages/ui-kit/src/scene-comparison.tsx",
         "packages/ui-kit/src/separator.tsx",
         "packages/ui-kit/src/textarea.tsx",

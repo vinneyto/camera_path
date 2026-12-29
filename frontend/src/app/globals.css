@@ -197,6 +197,10 @@ body:has([data-project-recording])
   display: none !important;
 }
 
+[data-project-recording] [data-recording-editor-overlay] {
+  display: none !important;
+}
+
 [data-project-recording] {
   position: fixed;
   inset: 0;

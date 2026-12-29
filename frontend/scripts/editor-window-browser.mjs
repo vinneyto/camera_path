@@ -240,6 +240,13 @@ try {
     portal.setAttribute("role", "status");
     portal.textContent = "Application notification";
     document.body.append(portal);
+    const controls = document.createElement("button");
+    controls.id = "recording-test-scene-control";
+    controls.setAttribute("data-recording-editor-overlay", "");
+    controls.textContent = "Manual inspection control";
+    document
+      .querySelector("[data-scene-input-surface] canvas")
+      .parentNode.append(controls);
     window.setProjectRecordingMode(true);
   });
   await page.waitForFunction(() => {
@@ -256,6 +263,9 @@ try {
   await page
     .locator("#recording-test-notification")
     .waitFor({ state: "hidden" });
+  await page
+    .locator("#recording-test-scene-control")
+    .waitFor({ state: "hidden" });
   await note.waitFor();
   const boundsBeforeMove = await note.boundingBox();
   assert.deepEqual(
@@ -271,6 +281,7 @@ try {
   const recordedPose = await page.evaluate(() => window.editor.getCamera());
   await page.evaluate(() => window.setProjectRecordingMode(false));
   await chat.waitFor();
+  await page.locator("#recording-test-scene-control").waitFor();
   assert.equal(
     await originalCanvas.evaluate((canvas) => canvas.isConnected),
     true,
@@ -279,9 +290,10 @@ try {
     await page.evaluate(() => window.editor.getCamera()),
     recordedPose,
   );
-  await page.evaluate(() =>
-    document.querySelector("#recording-test-notification").remove(),
-  );
+  await page.evaluate(() => {
+    document.querySelector("#recording-test-notification").remove();
+    document.querySelector("#recording-test-scene-control").remove();
+  });
   const reset = await page.evaluate(async () => {
     window.editor.resetCamera();
     await window.editor.waitForFrame();
@@ -353,6 +365,8 @@ try {
   );
   assert.equal(await input.inputValue(), "Disposable automation comment");
   assert.deepEqual(projectWrites, []);
+  await page.getByRole("button", { name: "Screenshot", exact: true }).click();
+  await page.getByRole("group", { name: "Screenshot controls" }).waitFor();
   const response = page.waitForResponse(
     (response) =>
       response.request().method() === "POST" &&
@@ -366,6 +380,37 @@ try {
   ]);
   assert.equal(sent.request().headers()["if-match"], `"${revision}"`);
   await page.getByRole("heading", { name: "Comment thread" }).waitFor();
+  await page.getByRole("button", { name: "Open scene annotation" }).click();
+  const lightbox = page.getByRole("dialog", { name: "Scene annotation" });
+  await lightbox.waitFor();
+  assert.equal(await lightbox.evaluate((node) => node.matches(":modal")), true);
+  const beforeDrag = await page.evaluate(() => window.editor.getCamera());
+  await page.evaluate(() => window.setProjectRecordingMode(true));
+  await lightbox.waitFor({ state: "detached" });
+  const recordingCanvas = page.locator("[data-project-recording] canvas");
+  await recordingCanvas.waitFor();
+  const rect = await recordingCanvas.boundingBox();
+  await page.mouse.move(rect.x + rect.width * 0.3, rect.y + rect.height * 0.4);
+  await page.mouse.down();
+  await page.mouse.move(
+    rect.x + rect.width * 0.48,
+    rect.y + rect.height * 0.45,
+    { steps: 12 },
+  );
+  await page.mouse.up();
+  await page.waitForFunction(
+    (position) =>
+      window.editor
+        .getCamera()
+        .position.some(
+          (coordinate, i) => Math.abs(coordinate - position[i]) > 0.01,
+        ),
+    beforeDrag.position,
+  );
+  await page.evaluate(() => window.setProjectRecordingMode(false));
+  await lightbox.waitFor();
+  assert.equal(await lightbox.evaluate((node) => node.matches(":modal")), true);
+  await lightbox.getByRole("button", { name: "Close image" }).click();
 
   await page.evaluate(() => {
     window.savedEditor = window.editor;
@@ -401,6 +446,21 @@ try {
   console.log("project switch revoked the old handle in the same document");
 
   await context.close();
+  const unsupported = await contextFor(true);
+  await unsupported.addCookies([editorCookie]);
+  await unsupported.addInitScript(() => {
+    Reflect.deleteProperty(Navigator.prototype, "gpu");
+  });
+  const unsupportedPage = await unsupported.newPage();
+  await unsupportedPage.goto(route(project), { timeout: 120_000 });
+  await unsupportedPage
+    .getByText("WebGPU is unavailable in this browser", { exact: true })
+    .waitFor();
+  await assert.rejects(
+    unsupportedPage.evaluate(() => window.setProjectRecordingMode(true)),
+    /viewport is unavailable or still loading/,
+  );
+  await unsupported.close();
   const mobile = await contextFor(renderer === "webgpu", true);
   await mobile.addCookies([editorCookie]);
   const touchPage = await mobile.newPage();

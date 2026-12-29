@@ -150,7 +150,8 @@ Earlier camera checkpoint observations used Chromium with SwiftShader. The WebGL
 ## Recording the project viewport
 
 On the regular project page, wait until `window.setProjectRecordingMode` is
-available, then call `window.setProjectRecordingMode(true)`. Wait for
+available, then call `window.setProjectRecordingMode(true)`. Enabling throws while
+the canvas is loading or the selected renderer is unavailable. Wait for
 `[data-project-recording] canvas` to fill the browser viewport before recording.
 Use a browser viewport recording so the resulting frames include projected scene
 labels and measurement badges. The existing `window.editor` camera controls
