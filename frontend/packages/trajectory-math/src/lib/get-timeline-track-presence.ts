@@ -45,6 +45,7 @@ export function getTimelineTrackPresence(trajectory?: CompiledTrajectory) {
       authoredOrientation ||
       authoredFocus ||
       authoredVisibility ||
+      !!clock?.fade_in_tracks?.length ||
       hasLegacyLanes,
   };
 }

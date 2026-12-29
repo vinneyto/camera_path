@@ -27,7 +27,8 @@ def progress(enabled=True):
 
 def test_new_seconds_project_does_not_infer_motion_from_added_geometry(editor):
     capability = editor.request("GET", "/api/v1/capabilities/project-timeline", auth=False)
-    assert capability.json() == {"version": 1, "visibility_tracks": True}
+    assert capability.json()["version"] == 1
+    assert capability.json()["visibility_tracks"] is True
     assert capability.headers["cache-control"] == "no-store"
     response = editor.request(
         "POST",

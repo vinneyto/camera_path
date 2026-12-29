@@ -5,7 +5,8 @@ import {
 } from "@camera-path/render-pipeline";
 import { createTimelineFrameRuntime } from "@camera-path/trajectory-math";
 import { evaluateTimelineVisibility } from "@camera-path/trajectory-math/lib/evaluate-timeline-visibility";
-import type { SceneObject } from "@camera-path/types/api";
+import { sampleMeshGroupFadeIn } from "@camera-path/trajectory-math/lib/sample-mesh-group-fade-in";
+import type { FadeInTrack, SceneObject } from "@camera-path/types/api";
 import type { TimelinePresentationSource } from "@camera-path/types/timeline-presentation";
 import type {
   Object3D,
@@ -22,10 +23,30 @@ import { captureViewportPickGeometry } from "./capture-viewport-pick-geometry";
 import { withViewportTimelineVisibilityDependents } from "./with-viewport-timeline-visibility-dependents";
 import { resolveViewportTimelineVisibility } from "./resolve-viewport-timeline-visibility";
 
+import { resolveViewportOpacity } from "./resolve-viewport-opacity";
+import { ViewportMeshFade } from "./viewport-mesh-fade";
+
+const evaluators = {
+  visible: evaluateTimelineVisibility,
+  opacityFactor: (source: ViewportTimelineSource, seconds: number) =>
+    source.fadeTracks?.flatMap((track) => {
+      const sample = sampleMeshGroupFadeIn(
+        track,
+        seconds,
+        source.durationSeconds,
+      );
+      return sample ? [sample] : [];
+    }),
+};
+
 export type ViewportTimelineSource = TimelinePresentationSource &
   Readonly<{
+    fadeTracks?: readonly FadeInTrack[];
+    durationSeconds?: number;
     objects: readonly Readonly<
-      Pick<SceneObject, "id" | "parent_id" | "visible" | "group">
+      Pick<SceneObject, "id" | "parent_id" | "visible" | "group"> & {
+        mesh?: boolean;
+      }
     >[];
   }>;
 
@@ -36,9 +57,8 @@ const NATIVE_PREPARE_TIMEOUT_MS = 4000;
 
 /** A successful canvas submission is the only publisher of this viewport's effect sample. */
 export class ViewportTimelineFrame {
-  private runtime = createTimelineFrameRuntime({
-    visible: evaluateTimelineVisibility,
-  });
+  private runtime = createTimelineFrameRuntime(evaluators);
+  private readonly meshFade: ViewportMeshFade;
   private native?: NativeVisibilityGate;
   private engaged = false;
   private hitSource?: ViewportTimelineSource;
@@ -60,7 +80,9 @@ export class ViewportTimelineFrame {
   constructor(
     private readonly scene: Scene,
     private readonly backend: GaussianRenderingBackend,
-  ) {}
+  ) {
+    this.meshFade = new ViewportMeshFade(backend);
+  }
 
   readPresented = () => this.runtime.readPresented();
   needsAuthoredRestoration = () => this.engaged;
@@ -133,6 +155,11 @@ export class ViewportTimelineFrame {
       return false;
     const visibility =
       source && resolveViewportTimelineVisibility(source.objects, frame);
+    const opacity =
+      source && frame && resolveViewportOpacity(source.objects, frame);
+    for (const [id, factor] of opacity ?? []) {
+      if (factor === 0) visibility?.set(id, false);
+    }
     if (!canDraw(visibility)) return false;
     const generation = ++this.generation;
     const current = () => generation === this.generation && canDraw(visibility);
@@ -203,9 +230,7 @@ export class ViewportTimelineFrame {
           // authored native membership can actually be drawn.
           this.native.drawWithoutGaussians(draw);
           if (!current()) return false;
-          this.runtime = createTimelineFrameRuntime({
-            visible: evaluateTimelineVisibility,
-          });
+          this.runtime = createTimelineFrameRuntime(evaluators);
           this.retirePick();
           setViewportPickPresentation(this.scene, {
             camera,
@@ -235,7 +260,9 @@ export class ViewportTimelineFrame {
       if (!this.native && !sameVisibility(this.nativeValues, applied))
         this.backend.invalidate();
       const drawWithDependents = () =>
-        withViewportTimelineVisibilityDependents(this.scene, visibility, draw);
+        withViewportTimelineVisibilityDependents(this.scene, visibility, () =>
+          this.meshFade.draw(this.scene, camera, opacity, draw),
+        );
       if (this.native) this.native.draw(drawWithDependents);
       else drawWithDependents();
       if (!current()) return false;
@@ -300,6 +327,7 @@ export class ViewportTimelineFrame {
 
   reset() {
     this.generation++;
+    this.meshFade.dispose();
     this.native?.dispose();
     this.native = undefined;
     this.engaged = false;
@@ -310,9 +338,7 @@ export class ViewportTimelineFrame {
     this.canPick = undefined;
     this.pending = undefined;
     this.nativeValues = undefined;
-    this.runtime = createTimelineFrameRuntime({
-      visible: evaluateTimelineVisibility,
-    });
+    this.runtime = createTimelineFrameRuntime(evaluators);
     setViewportPickPresentation(this.scene, undefined);
   }
 

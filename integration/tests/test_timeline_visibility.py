@@ -79,7 +79,8 @@ def test_visibility_round_trips_at_the_compiled_revision_without_mutating_the_sc
     assert read_timeline_row(editor, project) is None
 
     receipt = patch(editor, project, before_etag, body)
-    assert capability.json() == {"version": 1, "visibility_tracks": True}
+    assert capability.json()["version"] == 1
+    assert capability.json()["visibility_tracks"] is True
     assert capability.headers["cache-control"] == "no-store"
     compiled = receipt.json()
     etag = receipt.headers["etag"]

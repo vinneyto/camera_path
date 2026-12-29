@@ -6,6 +6,7 @@ import { SparkSceneDepthCapture } from "./spark-scene-depth-capture";
 import { SparkRenderer, SplatFileType, SplatMesh } from "@sparkjsdev/spark";
 import { Camera, Color, Scene, SRGBColorSpace, WebGLRenderer } from "three";
 import { SPARK_RENDER_ORDER } from "./constants";
+import { createSparkViewportFadeMaterial } from "./create-spark-viewport-fade-material";
 import { createSparkViewportVisibility } from "./create-spark-viewport-visibility";
 
 import { SparkGaussianCloudInstance } from "@camera-path/scene-runtime/surface/adapters/spark/spark-gaussian-cloud-instance";
@@ -164,6 +165,9 @@ export class SparkGaussianRenderingBackend implements GaussianRenderingBackend {
   }
 
   invalidate(): void {}
+
+  readonly fadeInOpaqueTransmissionPass = true;
+  readonly createViewportFadeMaterial = createSparkViewportFadeMaterial;
 
   beginViewportVisibility() {
     return createSparkViewportVisibility(this.container);

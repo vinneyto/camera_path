@@ -1,3 +1,5 @@
+import type { Material } from "three";
+import { createTileViewportFadeMaterial } from "./create-tile-viewport-fade-material";
 import { TileGpuLidarView } from "./tile-gpu-lidar-view";
 import { SceneDepthLidar } from "../../depth/scene-depth-lidar";
 import { getLidarFaceSize } from "../../depth/get-lidar-face-size";
@@ -48,6 +50,10 @@ import type {
 import type { GaussianCloudSource } from "@camera-path/scene-runtime/surface/model/scene-surface-types";
 
 export class TileGaussianRenderingBackend implements GaussianRenderingBackend {
+  createViewportFadeMaterial(material: Material) {
+    return createTileViewportFadeMaterial(this.pipeline.renderer, material);
+  }
+
   readonly container = null;
   private readonly lidars = new Set<SceneDepthLidar>();
   private readonly depthSources = new Map<GaussianCloud, TileDepthSource>();

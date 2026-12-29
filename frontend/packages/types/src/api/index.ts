@@ -135,6 +135,7 @@ export * from './editorSettingsGaussianDpr';
 export * from './editorSettingsUpdate';
 export * from './editorSettingsUpdateGaussianDpr';
 export * from './errorResponse';
+export * from './fadeInTrack';
 export * from './failure';
 export * from './failureRequest';
 export * from './fieldError';

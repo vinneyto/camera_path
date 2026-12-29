@@ -130,9 +130,29 @@ def test_agent_cli_edits_seconds_without_a_route(editor, agent_files):
     key_file.chmod(0o600)
     project = editor.project("Agent timeline")
     args = ("--project-id", project.id, "--with-etag")
+    discovered = cli(editor, config, "getProjectTimelineCapability")
+    assert discovered.returncode == 0, discovered.stderr
+    assert json.loads(discovered.stdout)["fade_in_tracks"] is True
+    mesh = project.mutate(
+        "POST", "/scene-objects", 201, json={"primitive": '{"type":"cube"}'}
+    ).json()
     before = project.get("/trajectory/compiled")
     body = editor.directory / "timeline.json"
-    body.write_text('{"duration_seconds":12.5}')
+    body.write_text(
+        json.dumps(
+            {
+                "duration_seconds": 12.5,
+                "fade_in_tracks": [
+                    {
+                        "kind": "fade_in",
+                        "target": {"kind": "placement", "id": mesh["id"]},
+                        "start_seconds": 0,
+                        "duration_seconds": 2,
+                    }
+                ],
+            }
+        )
+    )
     changed = cli(
         editor,
         config,

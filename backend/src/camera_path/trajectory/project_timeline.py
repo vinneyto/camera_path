@@ -1,4 +1,5 @@
 from camera_path.models import (
+    OBJECT_EFFECT_FIELDS,
     CompiledProjectTimeline,
     CompiledSecondsDepthOfFieldKeyframe,
     CompiledSecondsDepthOfFieldTrack,
@@ -28,7 +29,14 @@ def compile_timeline(project: Project) -> CompiledProjectTimeline | None:
             )
         compiled_focus = CompiledSecondsDepthOfFieldTrack(kind="depth_of_field", keys=keys)
     stale_targets = timeline.stale_visibility_targets(project.visibility_target_kinds)
+    effects = {}
+    for field in OBJECT_EFFECT_FIELDS:
+        stale = timeline.stale_effect_targets(field, project.effect_target_kinds)
+        tracks = getattr(timeline, field)
+        effects[field] = [track for track in tracks if track.target.id not in stale]
+        effects[f"stale_{field}"] = [track for track in tracks if track.target.id in stale]
     return CompiledProjectTimeline(
+        **effects,
         duration_seconds=timeline.duration_seconds,
         camera_progress=timeline.camera_progress,
         orientation=timeline.orientation,

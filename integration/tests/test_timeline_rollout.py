@@ -198,7 +198,8 @@ def test_exact_timeline_frontend_api_matrix_and_code_only_reset(tmp_path):
         boot_source(backend, current)
         assert read_migration(backend) == [(NEW_MIGRATION,)]
         capability = backend.request("GET", CAPABILITY, auth=False)
-        assert capability.json() == {"version": 1, "visibility_tracks": True}
+        assert capability.json()["version"] == 1
+        assert capability.json()["visibility_tracks"] is True
         assert capability.headers["cache-control"] == "no-store"
         assert project.get("/trajectory/compiled").content == compiled.content
         assert read_legacy_rows(backend, project) == legacy_rows

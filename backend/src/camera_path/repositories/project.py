@@ -6,6 +6,7 @@ from sqlalchemy import delete, func, inspect, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from camera_path.models import (
+    OBJECT_EFFECT_FIELDS,
     AimTimeline,
     CameraTrack,
     DepthOfFieldTimeline,
@@ -231,6 +232,19 @@ class ProjectRepository:
             if timeline and timeline.visibility_tracks
             else {}
         )
+        effect_target_kinds = (
+            await SceneObjectRepository.effect_target_kinds(
+                session,
+                project_id,
+                {
+                    track.target.id
+                    for field in OBJECT_EFFECT_FIELDS
+                    for track in getattr(timeline, field)
+                },
+            )
+            if timeline
+            else {}
+        )
         anchors = await AnchorRepository(session).list(project_id)
         scene_points = await ScenePointRepository(session).list(project_id)
         segments = await TrajectoryRepository(session).get(project_id)
@@ -244,6 +258,7 @@ class ProjectRepository:
         return Project(
             timeline=timeline,
             visibility_target_kinds=visibility_target_kinds,
+            effect_target_kinds=effect_target_kinds,
             id=record.id,
             name=record.name,
             cover_version=record.cover_version,

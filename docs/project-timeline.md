@@ -303,3 +303,39 @@ Camera drive and track authoring are renderer-independent. Spark/WebGL does not
 provide the scene-depth attachment used by the existing DOF pass: it can author
 and retain DOF keys, but does not render their blur. The DOF pass is available only
 on the depth-enabled WebGPU viewport.
+
+## Fade-in tracks (#486)
+
+Send `fade_in_tracks` to the same revision-checked timeline PATCH endpoint
+after verifying that the capability response includes `fade_in_tracks: true`.
+CLI agents can read it with `camera-path-agent getProjectTimelineCapability`.
+The project panel plays and seeks these tracks. Authoring goes through the API.
+
+```json
+{
+  "fade_in_tracks": [
+    {
+      "kind": "fade_in",
+      "target": {"kind": "group", "id": "group-id"},
+      "start_seconds": 2,
+      "duration_seconds": 1.5
+    }
+  ]
+}
+```
+
+One track can target each saved group, primitive mesh, or GLB placement.
+The interval must fit within the timeline duration. During that interval the
+factor eases from zero to one and multiplies each mesh material's opacity.
+Group and child fades multiply. Outside the interval, the track contributes
+no opacity factor. Gaussian splats do not inherit mesh opacity.
+
+A supplied list replaces the Fade-in tracks. Omit the field to keep them.
+Use `enabled: false` to keep a track without evaluating it. To retain an
+unavailable track, include it unchanged from the compiled response's
+`stale_fade_in_tracks`. Removing a track requires the destructive Agent-key
+grant or an editor session. Apply the rollout fence above to APIs with this
+effect field. Upgrade every API worker before enabling effect authoring. The
+visibility-only predecessor can drop unknown fields on a valid overlay write.
+This release preserves newer fields on read and refuses to edit those overlays
+or retire their scene targets.
