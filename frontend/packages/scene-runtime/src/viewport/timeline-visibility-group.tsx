@@ -1,8 +1,22 @@
 "use client";
 
-import { useLayoutEffect, useRef, type ReactNode } from "react";
+import {
+  createContext,
+  useContext,
+  useLayoutEffect,
+  useRef,
+  type ReactNode,
+} from "react";
 import type { Group } from "three";
 import { viewportTimelineVisibilityDependents } from "./with-viewport-timeline-visibility-dependents";
+
+const TimelineBadgeContext = createContext<
+  ((element: HTMLElement | null) => void) | undefined
+>(undefined);
+
+export function useTimelineBadge() {
+  return useContext(TimelineBadgeContext);
+}
 
 export function TimelineVisibilityGroup({
   id,
@@ -11,9 +25,7 @@ export function TimelineVisibilityGroup({
 }: {
   id: string;
   authoredVisible?: boolean;
-  children:
-    | ReactNode
-    | ((badgeRef: (element: HTMLElement | null) => void) => ReactNode);
+  children: ReactNode;
 }) {
   const group = useRef<Group>(null);
   const badge = useRef<HTMLElement | null>(null);
@@ -48,7 +60,9 @@ export function TimelineVisibilityGroup({
   }, [id, authoredVisible]);
   return (
     <group ref={group} visible={authoredVisible}>
-      {typeof children === "function" ? children(setBadge) : children}
+      <TimelineBadgeContext.Provider value={setBadge}>
+        {children}
+      </TimelineBadgeContext.Provider>
     </group>
   );
 }

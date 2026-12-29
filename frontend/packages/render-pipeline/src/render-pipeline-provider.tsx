@@ -52,7 +52,10 @@ interface PipelineResources {
   areaMeasurements: ReturnType<typeof scenePass>;
   background: ReturnType<typeof scenePass>;
   backgroundScene: Scene;
-  backgroundVisibility: ReturnType<typeof uniform<"float">>;
+  backgroundVisibility: {
+    node: ReturnType<typeof uniform<"float">>;
+    setVisible(visible: boolean): void;
+  };
   effectDisposers: (() => void)[];
   opaque: ReturnType<typeof scenePass>;
   outsideGroup: ReturnType<typeof scenePass>;
@@ -190,7 +193,7 @@ export function RenderPipelineProvider({
         withEffects = compositePremultipliedOver(
           resources.background
             .getTextureNode()
-            .mul(resources.backgroundVisibility),
+            .mul(resources.backgroundVisibility.node),
           withEffects,
         );
       }
@@ -226,8 +229,7 @@ export function RenderPipelineProvider({
   }, [rebuildOutput]);
 
   const setBackgroundVisibility = useCallback((visible: boolean) => {
-    const background = resourcesRef.current?.backgroundVisibility;
-    if (background) background.value = Number(visible);
+    resourcesRef.current?.backgroundVisibility.setVisible(visible);
   }, []);
   const registerBackground = useCallback(
     (texture: Texture) => {
@@ -406,11 +408,17 @@ export function RenderPipelineProvider({
     );
     if (outlineColor.current !== null)
       selectionOutline.setColor(outlineColor.current);
+    const backgroundOpacity = uniform(1);
     const resources: PipelineResources = {
       areaMeasurements,
       background,
       backgroundScene,
-      backgroundVisibility: uniform(1),
+      backgroundVisibility: {
+        node: backgroundOpacity,
+        setVisible: (visible) => {
+          backgroundOpacity.value = Number(visible);
+        },
+      },
       effectDisposers: [],
       opaque,
       outsideGroup,

@@ -2,6 +2,7 @@
 
 import type { SceneTextLabel as SavedLabel } from "@camera-path/types/api";
 import { Html } from "@react-three/drei";
+import { useTimelineBadge } from "@camera-path/scene-runtime/viewport/timeline-visibility-group";
 import { SCENE_BADGE_CLASS } from "./scene-badge-class";
 import { SceneLabelMarkdown } from "./scene-label-markdown";
 
@@ -22,13 +23,8 @@ const SCENE_EVENTS = [
   "contextmenu",
 ];
 
-export function SceneTextLabel({
-  label,
-  badgeRef,
-}: {
-  label: SavedLabel;
-  badgeRef?: (element: HTMLElement | null) => void;
-}) {
+export function SceneTextLabel({ label }: { label: SavedLabel }) {
+  const badgeRef = useTimelineBadge();
   const singleLine = label.line_mode === "single-line";
   const maxHeight = singleLine ? undefined : (label.max_height_px ?? undefined);
   const scroll = maxHeight !== undefined;

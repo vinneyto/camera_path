@@ -2,6 +2,7 @@
 
 import type { Vec3 } from "@camera-path/types/project";
 import { Html } from "@react-three/drei";
+import { useTimelineBadge } from "@camera-path/scene-runtime/viewport/timeline-visibility-group";
 import { SCENE_BADGE_CLASS } from "./scene-badge-class";
 
 // Keep read-only measurements below interactive scene markers and controls.
@@ -13,7 +14,6 @@ interface MeasurementLabelProps {
   unit: "m" | "m²";
   tint: string;
   placement?: "above" | "center";
-  badgeRef?: (element: HTMLElement | null) => void;
 }
 
 export function MeasurementLabel({
@@ -22,8 +22,8 @@ export function MeasurementLabel({
   unit,
   tint,
   placement = "above",
-  badgeRef,
 }: MeasurementLabelProps) {
+  const badgeRef = useTimelineBadge();
   // Hide floating-point noise from the server's triangle area sum in the label
   // only. Keep the saved scalar and distance label formatting unchanged.
   const displayValue = unit === "m²" ? Number(value.toPrecision(15)) : value;
