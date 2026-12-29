@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { chromium } from "playwright";
+import { installAfterSettlement } from "./comment-after-send-witness.mjs";
 import {
   finishDiscoveryRoute,
   withResponseWaits,
@@ -13,6 +14,7 @@ const {
   project,
   source,
   proposal,
+  proposalObject,
   proposalRevision,
   sendCount,
   held,
@@ -32,6 +34,7 @@ const writes = [];
 const violations = [];
 const completed = [];
 const cameras = [];
+const placements = [];
 const phases = [];
 const gates = [];
 const discoveryIds = new WeakMap();
@@ -124,6 +127,10 @@ async function exercise() {
       httpOnly: true,
     },
   ]);
+  await context.addInitScript(installAfterSettlement, {
+    discovery: pending,
+    placement: true,
+  });
   await context.addInitScript(() => {
     const sample = document.createElement("canvas");
     sample.width = 80;
@@ -367,27 +374,68 @@ async function exercise() {
     const p = sites[Math.floor(sites.length * [0.26, 0.75, 0.52, 0.9][i])];
     assert.ok(p, "Expected an exposed interior hit on the proposal-only mesh");
     pointerSites.push(p);
-    const previousHits = await page.evaluate(
-      () => window.previewCaptureHits.length,
+    const receipt = {
+      index: i,
+      point: p,
+      heldRequest: held?.proof.requestId ?? null,
+      writesBefore: writes.length,
+      draftOpened: false,
+    };
+    placements.push(receipt);
+    const previousHits = await scene.evaluate(
+      (canvas, { point, placementId }) => {
+        window.finishPreviewPlacement = null;
+        try {
+          window.finishPreviewPlacement = window.afterSettlement.watchPlacement(
+            canvas,
+            point,
+            placementId,
+          );
+        } catch {
+          // A missing diagnostic owner must not prevent the original gesture.
+        }
+        return window.previewCaptureHits.length;
+      },
+      { point: p, placementId: proposalObject },
     );
-    if (held) assert.equal(activeHoldId(held), held.proof.requestId);
-    await page.keyboard.down("Control");
     try {
-      await page.mouse.move(p.x, p.y);
-      await page.evaluate(() => new Promise(requestAnimationFrame));
-      await page.mouse.click(p.x, p.y);
+      if (held) assert.equal(activeHoldId(held), held.proof.requestId);
+      await page.keyboard.down("Control");
+      try {
+        await page.mouse.move(p.x, p.y);
+        await page.evaluate(() => new Promise(requestAnimationFrame));
+        receipt.holdAtClick = activeHoldId(held);
+        await page.mouse.click(p.x, p.y);
+      } finally {
+        await page.keyboard.up("Control");
+      }
+      await draft.waitFor();
+      receipt.draftOpened = true;
+      if (held) assert.equal(activeHoldId(held), held.proof.requestId);
+      assert.deepEqual(
+        await page.evaluate(
+          (from) => window.previewCaptureHits.slice(from),
+          previousHits,
+        ),
+        [true],
+      );
     } finally {
-      await page.keyboard.up("Control");
+      receipt.holdAtResult = activeHoldId(held);
+      receipt.writesAfter = writes.length;
+      // Collect before the failure screenshot/route teardown. A closed or
+      // stalled page must not mask the original failure or prolong the gate.
+      const timeout = AbortSignal.timeout(1000);
+      receipt.trace = await Promise.race([
+        page
+          .evaluate(() => window.finishPreviewPlacement?.() ?? null)
+          .catch(() => null),
+        new Promise((resolve) =>
+          timeout.addEventListener("abort", () => resolve(null), {
+            once: true,
+          }),
+        ),
+      ]);
     }
-    await draft.waitFor();
-    if (held) assert.equal(activeHoldId(held), held.proof.requestId);
-    assert.deepEqual(
-      await page.evaluate(
-        (from) => window.previewCaptureHits.slice(from),
-        previousHits,
-      ),
-      [true],
-    );
   }
   async function photo(phase, text, expectCopy, held) {
     const writesBefore = writes.length;
@@ -765,6 +813,7 @@ try {
         violations,
         completed,
         cameras,
+        placements,
         phases,
         discovery,
         projectRevisions: [...projectRevisions],

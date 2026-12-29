@@ -117,6 +117,7 @@ def test_preview_comment_capture_in_next(preview_capture_target, send_count, hel
         201,
         json=note("Proposal source", position=[-1.3, 0.3, 0.5], scene_object_id=saved_model["id"]),
     ).json()["pin"]
+    proposal_object = str(uuid4())
     draft = project.mutate(
         "POST",
         "/comment-scene-diffs",
@@ -126,7 +127,7 @@ def test_preview_comment_capture_in_next(preview_capture_target, send_count, hel
             "operations": [
                 {
                     "op": "create_model",
-                    "object_id": str(uuid4()),
+                    "object_id": proposal_object,
                     "data": {
                         "name": "Proposal-only triangle",
                         "position": [0.7, 0, 0.2],
@@ -165,6 +166,7 @@ def test_preview_comment_capture_in_next(preview_capture_target, send_count, hel
                             "project": project.id,
                             "source": source["id"],
                             "proposal": draft["proposal_id"],
+                            "proposalObject": proposal_object,
                             "proposalRevision": draft["revision"],
                             "sceneRevision": revision,
                             "sendCount": send_count,
