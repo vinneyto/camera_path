@@ -1,0 +1,724 @@
+import assert from "node:assert/strict";
+import { access, rename, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+import { chromium } from "playwright";
+
+// Synthetic text-only fixture. The natural revision refresh and real 201 are
+// held independently; neither the reads nor the accepted writes are fabricated.
+const cfg = JSON.parse(process.env.CP_AFTER_CONFIG);
+const { origin, project, source, output, texts } = cfg;
+assert.equal(origin, `http://127.0.0.1:${new URL(origin).port}`);
+const api = `/api/v1/projects/${project}`;
+const create = `${api}/comment-pins/thread`;
+const discovery = `${api}/comment-scene-diffs`;
+const canvasSelector = "[data-project-scene] canvas";
+const binaryRequests = [];
+const binaryResponses = [];
+const writes = [];
+const faults = [];
+const sends = [];
+const checks = { writes, sends, faults, binaryRequests, binaryResponses };
+const matching = new WeakMap();
+const inFlight = new Set();
+let active;
+let pin;
+let page;
+let closing = false;
+
+async function report(name, data) {
+  const path = join(output, name);
+  await writeFile(`${path}.tmp`, JSON.stringify(data, null, 2));
+  await rename(`${path}.tmp`, path);
+}
+
+async function waitForReader(i) {
+  const deadline = performance.now() + 16_000;
+  const file = join(output, `release-${i}`);
+  while (performance.now() < deadline) {
+    try {
+      await access(file);
+      return;
+    } catch (error) {
+      if (error.code !== "ENOENT") throw error;
+      await delay(35);
+    }
+  }
+  throw new Error(
+    `Independent HTTP/SQLite verification did not release 201 for Send ${i + 1}`,
+  );
+}
+
+async function within(promise, message, ms) {
+  const timer = new AbortController();
+  try {
+    return await Promise.race([
+      promise,
+      delay(ms, undefined, { signal: timer.signal }).then(() =>
+        assert.fail(message),
+      ),
+    ]);
+  } finally {
+    timer.abort();
+  }
+}
+
+// Observe ordinary Spark/WebGL draws before the browser discards its backbuffer.
+// This read-only probe never invokes a product capture, sets a renderer flag,
+// changes the readback guard, or redraws the scene. The tagged GLB is the only
+// parse counted, so Before/After controls can warm it without conflating parses
+// with actual network transfers.
+function observeFrames(selector) {
+  const raf = window.requestAnimationFrame.bind(window);
+  const dirty = new Set();
+  const framebuffer = Symbol("draw framebuffer");
+  const owners = new WeakMap();
+  const latest = new WeakMap();
+  const frames = [];
+  const placements = [];
+  const clicks = [];
+  let owner = 0;
+  let count = 0;
+  let parses = 0;
+  const width = 80,
+    height = 52;
+  const scratch = document.createElement("canvas");
+  scratch.width = width;
+  scratch.height = height;
+  const ctx = scratch.getContext("2d", { willReadFrequently: true });
+  function read(canvas) {
+    ctx.clearRect(0, 0, width, height);
+    ctx.drawImage(canvas, 0, 0, width, height);
+    const pixels = ctx.getImageData(0, 0, width, height).data;
+    const green = [],
+      blue = [];
+    for (let i = 0; i < pixels.length; i += 4) {
+      if (pixels[i + 3] < 240) continue;
+      const r = pixels[i],
+        g = pixels[i + 1],
+        b = pixels[i + 2];
+      const x = (i / 4) % width,
+        y = Math.floor(i / 4 / width);
+      if (g > 80 && g > 2 * r && g > 2 * b) green.push([x, y]);
+      if (b > 80 && b > 1.5 * r && b > 1.2 * g) blue.push([x, y]);
+    }
+    const rect = canvas.getBoundingClientRect();
+    function coords([x, y]) {
+      return [
+        rect.x + ((x + 0.5) / width) * rect.width,
+        rect.y + ((y + 0.5) / height) * rect.height,
+      ];
+    }
+    // Stop hit-testing once enough of each model is exposed. Verify paint in
+    // the real UI, not just pixels behind a panel on the raw canvas.
+    function exposed(points) {
+      let visible = 0;
+      for (const point of points) {
+        if (
+          document.elementFromPoint(...coords(point)) === canvas &&
+          ++visible === 18
+        )
+          break;
+      }
+      return visible;
+    }
+    return {
+      green,
+      exposedGreen: exposed(green),
+      exposedBlue: exposed(blue),
+      blue: blue.length,
+    };
+  }
+  const witness = {
+    frames,
+    latest,
+    placements,
+    clicks,
+    phase: null,
+    get count() {
+      return count;
+    },
+    get parses() {
+      return parses;
+    },
+  };
+  window.afterSendWitness = witness;
+  window.addEventListener(
+    "pointerup",
+    (event) => {
+      if (event.ctrlKey && event.target.matches?.(selector)) {
+        placements.push({
+          trusted: event.isTrusted,
+          x: event.clientX,
+          y: event.clientY,
+        });
+      }
+    },
+    true,
+  );
+  window.addEventListener(
+    "click",
+    (event) => {
+      const label = event.target
+        .closest?.("button")
+        ?.getAttribute("aria-label");
+      if (label === "Send comment" || label === "Screenshot")
+        clicks.push([label, event.isTrusted]);
+    },
+    true,
+  );
+  const parse = JSON.parse;
+  JSON.parse = function (text) {
+    const value = parse.apply(this, arguments);
+    if (
+      typeof text === "string" &&
+      text.includes('"asset-supplied"') &&
+      value?.nodes?.[0]?.extras?.sceneObjectID === "asset-supplied"
+    )
+      parses++;
+    return value;
+  };
+  for (const Type of [
+    window.WebGLRenderingContext,
+    window.WebGL2RenderingContext,
+  ]) {
+    if (!Type) continue;
+    const bind = Type.prototype.bindFramebuffer;
+    Type.prototype.bindFramebuffer = function (target, buffer) {
+      const result = bind.apply(this, arguments);
+      if (target === this.FRAMEBUFFER || target === this.DRAW_FRAMEBUFFER)
+        this[framebuffer] = buffer;
+      return result;
+    };
+    for (const method of [
+      "clear",
+      "drawArrays",
+      "drawElements",
+      "drawArraysInstanced",
+      "drawElementsInstanced",
+    ]) {
+      const original = Type.prototype[method];
+      if (!original) continue;
+      Type.prototype[method] = function () {
+        const result = original.apply(this, arguments);
+        if (!this[framebuffer] && this.canvas.matches?.(selector))
+          dirty.add(this);
+        return result;
+      };
+    }
+  }
+  window.requestAnimationFrame = (callback) =>
+    raf((now) => {
+      try {
+        return callback(now);
+      } finally {
+        for (const gl of dirty) {
+          if (!owners.has(gl)) owners.set(gl, ++owner);
+          const { green, ...paint } = read(gl.canvas);
+          const frame = {
+            number: ++count,
+            owner: owners.get(gl),
+            at: performance.now(),
+            phase: witness.phase,
+            green: green.length,
+            ...paint,
+          };
+          latest.set(gl.canvas, { ...frame, points: green });
+          if (witness.phase) frames.push(frame);
+        }
+        dirty.clear();
+      }
+    });
+}
+
+const browser = await chromium.launch({
+  executablePath: process.env.CP_EDITOR_CHROMIUM_PATH,
+  timeout: 15_000,
+  args: ["--enable-unsafe-swiftshader", "--use-angle=swiftshader"],
+});
+try {
+  const context = await browser.newContext({
+    viewport: { width: 1440, height: 660 },
+    deviceScaleFactor: 1,
+    serviceWorkers: "block",
+  });
+  await context.route("**/*", (route) => {
+    const request = route.request();
+    const local = new URL(request.url()).origin === origin;
+    if (local && request.method() === "GET") return route.continue();
+    if (request.method() !== "GET")
+      faults.push(`Blocked non-fixture ${request.method()}`);
+    return route.abort();
+  });
+  await context.routeWebSocket("**/*", (route) => {
+    if (new URL(route.url()).host === new URL(origin).host)
+      route.connectToServer();
+    else void route.close();
+  });
+  await context.addCookies([
+    {
+      name: "camera-path-session",
+      value: process.env.CP_AFTER_TOKEN,
+      url: origin,
+      httpOnly: true,
+    },
+  ]);
+  await context.addInitScript(observeFrames, canvasSelector);
+  page = await context.newPage();
+  page.setDefaultTimeout(13_000);
+  page.on("pageerror", (error) => faults.push(error.message));
+  page.on("request", (request) => {
+    if (
+      request.method() === "GET" &&
+      new URL(request.url()).pathname === cfg.binary
+    ) {
+      binaryRequests.push({ at: performance.now(), method: "GET" });
+    }
+  });
+  page.on("response", (response) => {
+    if (
+      new URL(response.url()).pathname === cfg.binary &&
+      response.request().method() === "GET"
+    ) {
+      binaryResponses.push(response.status());
+    }
+  });
+  page.on("requestfinished", (request) => {
+    const held = matching.get(request);
+    if (held) held.send.delivered.resolve(held.data);
+  });
+  page.on("requestfailed", (request) => {
+    const held = matching.get(request);
+    if (held) held.send.cancelled++;
+  });
+  const cdp = await context.newCDPSession(page);
+  await cdp.send("Network.enable");
+  await cdp.send("Network.setCacheDisabled", { cacheDisabled: true });
+
+  const button = (name) => page.getByRole("button", { name, exact: true });
+  const field = page.getByRole("textbox", {
+    name: "Comment message",
+    exact: true,
+  });
+  const canvas = page.locator(canvasSelector).first();
+  const unreadable = (f) => !(f.exposedGreen >= 18 && f.exposedBlue >= 18);
+  const phase = (name) =>
+    page.evaluate((name) => {
+      window.afterSendWitness.phase = name;
+    }, name);
+  async function frameStats() {
+    return canvas.evaluate((el) => {
+      const { count, parses, latest } = window.afterSendWitness;
+      const frame = { ...latest.get(el), points: undefined };
+      return { frame, count, parses, pose: window.editor.getCamera() };
+    });
+  }
+  async function completed(n = 4) {
+    const before = await page.evaluate(() => window.afterSendWitness.count);
+    await page.waitForFunction(
+      ([before, n]) => window.afterSendWitness.count >= before + n,
+      [before, n],
+    );
+  }
+  async function colors(after, since = 0) {
+    const handle = await page.waitForFunction(
+      ([selector, after, since]) => {
+        const frame = window.afterSendWitness.latest.get(
+          document.querySelector(selector),
+        );
+        if (!frame || frame.number <= since || frame.exposedBlue < 18)
+          return false;
+        return (
+          (after ? frame.exposedGreen >= 18 : frame.green === 0) && frame.number
+        );
+      },
+      [canvasSelector, after, since],
+    );
+    try {
+      return await handle.jsonValue();
+    } finally {
+      await handle.dispose();
+    }
+  }
+  function dispatchReceipt(path, body, response, revision) {
+    const etag = response.headers().etag;
+    assert.equal(etag, `"${revision}"`);
+    return {
+      path,
+      etag,
+      body,
+      status: response.status(),
+      cacheControl: response.headers()["cache-control"],
+    };
+  }
+  await page.route(`${origin}/api/v1/**`, (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    const send = active;
+    const method = request.method();
+    async function handle() {
+      if (method !== "GET") {
+        writes.push([method, path]);
+        assert.ok(
+          send?.permit && method === "POST" && path === send.path,
+          `Unexpected ${method} ${path}`,
+        );
+        send.permit = false;
+        const body = request.postDataJSON();
+        const headers = await request.allHeaders();
+        assert.equal(headers.origin, origin);
+        assert.equal(headers["if-match"], `"${send.revision - 1}"`);
+        assert.equal(
+          headers["x-camera-path-comment-session"],
+          undefined,
+          "Ordinary desktop Send is not reviewed Send",
+        );
+        assert.equal(body.text, texts[send.i]);
+        for (const key of [
+          "scene_object_id",
+          "annotation",
+          "attachments",
+          "file_attachments",
+          "linked_project_id",
+        ])
+          assert.ok(!(key in body), key);
+        const preview = cfg.discovery.proposals[0];
+        assert.deepEqual(
+          body.preview_hit,
+          send.i === 0
+            ? { proposal_id: preview.proposal_id, revision: preview.revision }
+            : undefined,
+        );
+        assert.equal(Array.isArray(body.position), send.i === 0);
+        assert.deepEqual(
+          await page.evaluate(() => window.afterSendWitness.clicks),
+          Array.from({ length: send.i + 1 }, () => ["Send comment", true]),
+        );
+        const response = await route.fetch({ maxRetries: 0, maxRedirects: 0 });
+        if (response.status() !== 201) {
+          assert.fail(
+            `Disposable POST ${response.status()}: ${await response.text()}`,
+          );
+        }
+        const receipt = await response.json();
+        if (send.i === 0) pin = receipt.pin.id;
+        else assert.equal(receipt.pin.id, pin);
+        await phase(`held-201-${send.i}`);
+        // Preserve the authoritative commit even if a renderer error has
+        // already removed the canvas. The frame gates below still fail.
+        const heldFrame = await page.evaluate((selector) => {
+          const element = document.querySelector(selector);
+          const sample = window.afterSendWitness.latest.get(element);
+          return sample ? { ...sample, points: undefined } : null;
+        }, canvasSelector);
+        await report(`commit-${send.i}.json`, {
+          ...dispatchReceipt(path, body, response, send.revision),
+          receipt,
+          heldFrame,
+          ifMatch: headers["if-match"],
+        });
+        await waitForReader(send.i);
+        await completed();
+        send.before201Release = await frameStats();
+        await phase(`release-201-${send.i}`);
+        return route.fulfill({ response });
+      }
+      assert.ok(
+        !path.startsWith(`${api}/comment-pins/thread-receipts/`),
+        "Ordinary Send did not need receipt recovery",
+      );
+      if (path !== discovery || !send) return route.continue();
+      const response = await route.fetch({ maxRetries: 0, maxRedirects: 0 });
+      assert.equal(response.status(), 200);
+      const data = await response.json();
+      if (data.scene_revision === send.revision) {
+        // If a natural refresh supersedes a request, none of its successors
+        // may bypass this gate. A cancelled request is not a delivered result.
+        matching.set(request, { send, data });
+        send.held.resolve(data);
+        send.matches++;
+        await send.release.promise;
+      } else {
+        assert.ok(
+          data.scene_revision < send.revision,
+          "Unexpected scene revision in disposable project",
+        );
+      }
+      try {
+        await route.fulfill({ response });
+      } catch (error) {
+        if (request.failure()?.errorText !== "net::ERR_ABORTED") throw error;
+      }
+    }
+    const job = handle()
+      .catch(async (error) => {
+        if (!closing) faults.push(error.message);
+        await route.abort().catch(() => {});
+      })
+      .finally(() => inFlight.delete(job));
+    inFlight.add(job);
+    return job;
+  });
+
+  await page.goto(`${origin}/projects/${project}/comment/${source}`, {
+    waitUntil: "domcontentloaded",
+    timeout: 45_000,
+  });
+  await button("After").click();
+  await page.waitForFunction(
+    () => window.editor?.getStatus().state === "ready",
+  );
+  checks.framing = await canvas.evaluate(async (el) => {
+    const editor = window.editor;
+    editor.setCamera({
+      ...editor.getCamera(),
+      position: [-1.05, 0, 6],
+      target: [-1.05, 0, 0],
+      fov: 42,
+      zoom: 1,
+    });
+    const frame = await editor.waitForFrame();
+    return {
+      frame,
+      pose: editor.getCamera(),
+      bounds: el.getBoundingClientRect().toJSON(),
+      buffer: [el.width, el.height],
+    };
+  });
+  assert.equal(checks.framing.frame.renderer, "webgl");
+  assert.ok(
+    checks.framing.bounds.width >= 1000 && checks.framing.bounds.height >= 550,
+  );
+  const { position: pose } = checks.framing.pose;
+  assert.ok(Math.abs(pose[0] + 1.05) < 1e-6 && Math.abs(pose[2] - 6) < 1e-6);
+  assert.equal(await button("After").getAttribute("aria-pressed"), "true");
+  const after = await colors(true);
+  await button("Before").click();
+  assert.equal(await button("Before").getAttribute("aria-pressed"), "true");
+  const before = await colors(false, after);
+  await button("After").click();
+  await colors(true, before);
+  await button("Close comment").click();
+  await colors(true);
+  const point = await canvas.evaluate((el) => {
+    const { points } = window.afterSendWitness.latest.get(el);
+    const rect = el.getBoundingClientRect();
+    const grid = new Set(points.map(([x, y]) => `${x},${y}`));
+    const interior = points.flatMap(([u, v]) => {
+      if (
+        ![-1, 0, 1].every((dy) =>
+          [-1, 0, 1].every((dx) => grid.has(`${u + dx},${v + dy}`)),
+        )
+      )
+        return [];
+      const x = Math.round(rect.x + (rect.width * (u + 0.5)) / 80);
+      const y = Math.round(rect.y + (rect.height * (v + 0.5)) / 52);
+      return document.elementFromPoint(x, y) === el ? [{ x, y }] : [];
+    });
+    return interior[Math.floor(interior.length * 0.26)];
+  });
+  assert.ok(point, "No exposed interior After surface to click");
+  await page.keyboard.down("Control");
+  try {
+    await page.mouse.move(point.x, point.y);
+    await completed(2);
+    assert.ok(
+      await canvas.evaluate(
+        (el, { x, y }) => document.elementFromPoint(x, y) === el,
+        point,
+      ),
+    );
+    await page.mouse.click(point.x, point.y);
+  } finally {
+    await page.keyboard.up("Control");
+  }
+  await page
+    .getByRole("complementary", { name: "New comment", exact: true })
+    .waitFor();
+  assert.deepEqual(
+    await page.evaluate(() => window.afterSendWitness.placements),
+    [{ trusted: true, ...point }],
+  );
+  assert.deepEqual(
+    writes,
+    [],
+    "Trusted modifier click opened a draft, not a Send",
+  );
+  assert.equal(
+    await page.getByLabel("Annotation canvas", { exact: true }).count(),
+    0,
+  );
+  await completed();
+  const baseline = (checks.baseline = {
+    ...(await frameStats()),
+    binaryGets: binaryRequests.length,
+  });
+  assert.ok(
+    baseline.parses > 0 &&
+      binaryResponses.includes(200) &&
+      !unreadable(baseline.frame),
+  );
+
+  for (const [i, text] of texts.entries()) {
+    const path = i === 0 ? create : `${api}/comment-pins/${pin}/thread`;
+    await field.fill(text);
+    assert.equal(await field.inputValue(), text);
+    const send = (active = {
+      i,
+      path,
+      permit: true,
+      matches: 0,
+      cancelled: 0,
+      revision: Number(cfg.etag.slice(1, -1)) + i + 1,
+      held: Promise.withResolvers(),
+      release: Promise.withResolvers(),
+      delivered: Promise.withResolvers(),
+    });
+    await phase(`before-send-${i}`);
+    await completed(2);
+    const beforeSend = await frameStats();
+    assert.ok(
+      !unreadable(beforeSend.frame),
+      `No visible After before Send ${i + 1}`,
+    );
+    const received = page.waitForResponse(
+      (response) =>
+        response.url() === `${origin}${path}` &&
+        response.request().method() === "POST",
+      { timeout: 24_000 },
+    );
+    await Promise.all([
+      button("Send comment").click(),
+      received.then(async (response) => {
+        assert.equal(response.status(), 201);
+        assert.equal((await response.json()).pin.id, pin);
+      }),
+    ]);
+    const after201 = await frameStats();
+    const held = await within(
+      send.held.promise,
+      `No natural revision-${send.revision} discovery`,
+      8500,
+    );
+    const peers = [source, pin].sort();
+    assert.deepEqual(held, {
+      ...cfg.discovery,
+      scene_revision: send.revision,
+      proposals: [
+        { ...cfg.discovery.proposals[0], pin_id: peers[0], pin_ids: peers },
+      ],
+    });
+    await phase(`held-discovery-${i}`);
+    await completed();
+    const beforeDiscoveryRelease = await frameStats();
+    await phase(`release-discovery-${i}`);
+    send.release.resolve();
+    assert.deepEqual(
+      await within(
+        send.delivered.promise,
+        `Discovery ${send.revision} never completed in Chromium`,
+        8500,
+      ),
+      held,
+    );
+    await page.getByText(text, { exact: true }).waitFor();
+    await page.waitForURL(`${origin}/projects/${project}/comment/${pin}`);
+    await page.waitForFunction(
+      () =>
+        document.querySelector('button[aria-label="Send comment"]')?.disabled,
+    );
+    assert.equal(await field.inputValue(), "");
+    await completed();
+    const settled = await frameStats();
+    sends.push({
+      receiver: pin,
+      revision: send.revision,
+      matches: send.matches,
+      cancelled: send.cancelled,
+      beforeSend,
+      before201Release: send.before201Release,
+      after201,
+      beforeDiscoveryRelease,
+      settled,
+    });
+  }
+  await phase(null);
+  checks.end = { ...(await frameStats()), binaryGets: binaryRequests.length };
+  checks.frames = await page.evaluate(() => window.afterSendWitness.frames);
+  checks.dropouts = checks.frames.filter(unreadable);
+  for (const [i, send] of sends.entries()) {
+    for (const name of [
+      "before-send",
+      "held-201",
+      "held-discovery",
+      "release-discovery",
+    ]) {
+      assert.ok(
+        checks.frames.filter(({ phase }) => phase === `${name}-${i}`).length >=
+          2,
+        `Missing completed frames: ${name}-${i}`,
+      );
+    }
+    for (const checkpoint of [
+      send.beforeSend,
+      send.before201Release,
+      send.after201,
+      send.beforeDiscoveryRelease,
+      send.settled,
+    ]) {
+      assert.deepEqual(
+        checkpoint.pose,
+        baseline.pose,
+        `Camera moved during Send ${i + 1}`,
+      );
+    }
+  }
+  assert.deepEqual(
+    [...new Set(checks.frames.map(({ owner }) => owner))],
+    [baseline.frame.owner],
+  );
+  assert.equal(
+    checks.dropouts.length,
+    0,
+    "After or the saved control disappeared in completed Send/refresh frames",
+  );
+  assert.equal(
+    checks.end.parses,
+    baseline.parses,
+    "Unchanged After GLB parsed again",
+  );
+  assert.equal(
+    checks.end.binaryGets,
+    baseline.binaryGets,
+    "Unchanged After GLB fetched again",
+  );
+  assert.deepEqual(writes, [
+    ["POST", create],
+    ...texts.slice(1).map(() => ["POST", `${api}/comment-pins/${pin}/thread`]),
+  ]);
+  assert.deepEqual(faults, []);
+  console.log(
+    `After continuity: ${sends.length} real 201s, ${checks.frames.length} completed frames, no dropout/extra GLB parse/GET`,
+  );
+} catch (error) {
+  checks.failure = error.message;
+  if (page) {
+    checks.frames ??= await page
+      .evaluate(() => window.afterSendWitness?.frames)
+      .catch(() => undefined);
+    await page
+      .screenshot({ path: join(output, "failure.png"), timeout: 2500 })
+      .catch(() => {});
+  }
+  throw error;
+} finally {
+  closing = true;
+  active?.release.resolve();
+  await browser.close();
+  await within(
+    Promise.allSettled(inFlight),
+    "Outstanding browser routes at teardown",
+    2500,
+  ).catch(() => {});
+  await report("continuity.json", checks);
+}
