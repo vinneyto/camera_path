@@ -163,6 +163,10 @@ export function createPendingScenePreviewActions(
     ScenePresentation,
     Map<string, PublicScenePreviewAsset>
   >();
+  const leasedRenderLists = new WeakMap<
+    ScenePresentation,
+    ScenePresentation["objects"]
+  >();
 
   function retireCommentAfter() {
     clearTimeout(commentAfter?.timeout);
@@ -657,12 +661,15 @@ export function createPendingScenePreviewActions(
   }
 
   function withCurrentLeases(
-    { objects, recreatedIds }: ScenePresentation,
+    presentation: ScenePresentation,
     base: SceneReviewBase,
     assets: ReadonlyMap<string, ScenePreviewAsset>,
   ) {
+    const { objects, recreatedIds } = presentation;
+    const previous = leasedRenderLists.get(presentation) ?? objects;
     const saved = new Map(base.objects.map((object) => [object.id, object]));
-    return objects.map((object) => {
+    let next: SceneObject[] | undefined;
+    for (const [index, object] of objects.entries()) {
       const canonical = saved.get(object.id);
       const url =
         isSavedFile(canonical, object) &&
@@ -670,10 +677,20 @@ export function createPendingScenePreviewActions(
         canonical.download_url
           ? canonical.download_url
           : fileFor(assets, object)?.download_url;
-      return url && url !== object.download_url
-        ? { ...object, download_url: url }
-        : object;
-    });
+      const downloadUrl = url || object.download_url;
+      if (downloadUrl === previous[index]!.download_url) continue;
+      next ??= previous.slice();
+      next[index] =
+        downloadUrl === object.download_url
+          ? object
+          : { ...object, download_url: downloadUrl };
+    }
+    // Held After samples live leases on every render. Replacing an unchanged
+    // list would rebuild world matrices and feed its layout bounds back into
+    // that same render. Only share the list within the exact presentation.
+    if (!next) return previous;
+    leasedRenderLists.set(presentation, next);
+    return next;
   }
 
   function publish(

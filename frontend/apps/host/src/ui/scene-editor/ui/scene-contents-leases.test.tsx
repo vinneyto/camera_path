@@ -14,6 +14,8 @@ import {
   type listSceneObjectsResponseSuccess,
 } from "@camera-path/api/client/generated/client";
 import { AuthProvider } from "@camera-path/api/identity/auth-provider";
+import { resolveSceneObjectTransforms } from "@camera-path/feature-scene-models/scene/resolve-scene-object-transforms";
+import { useReportMeshBounds } from "@camera-path/feature-scene-models/scene/use-report-mesh-bounds";
 import {
   getProjectRevision,
   forgetProjectRevision,
@@ -22,6 +24,7 @@ import {
 import { useSubmitCommentThreadMessage } from "@camera-path/actions/mutations/comment-pins/use-submit-comment-thread-message";
 import { editorSessionQueryKey } from "@camera-path/api/identity/editor-session-query-key";
 import { useSceneServices } from "@camera-path/scene-runtime/viewport/scene-services-provider";
+import type { SceneSurfaceBounds } from "@camera-path/scene-runtime/surface";
 import { ViewportProvider } from "@camera-path/scene-runtime/viewport/viewport-provider";
 import { SlotProvider } from "@camera-path/slots";
 import { ResourceScopeProvider, createEditorStore } from "@camera-path/store";
@@ -39,7 +42,8 @@ import { afterEach, expect, it, vi } from "vitest";
 import { SceneContents } from "./scene-contents";
 import { readOrdinaryCommentScope } from "./read-ordinary-comment-scope";
 import { FrameTrajectoryContext } from "@camera-path/api/resources/use-displayed-trajectory";
-import { useContext } from "react";
+import { useContext, useMemo } from "react";
+import { Matrix4 } from "three";
 import { useSceneModelSources } from "@camera-path/scene-runtime/surface/ui/scene-surface-provider";
 import { sceneModelSourceKey } from "@camera-path/types/scene-model-source-key";
 
@@ -149,6 +153,47 @@ function RenderProbe() {
   );
 }
 
+const localMeshBounds: SceneSurfaceBounds = {
+  center: [0, 0, 0],
+  min: [-1, -1, -1],
+  max: [1, 1, 1],
+  radius: 1,
+};
+const identity = new Matrix4();
+
+// Match SceneModels → SceneClouds: derive matrices from the render-list
+// identity, then let the actual committed mesh reporter feed SceneContents.
+// This represents an already-loaded GLB, without a loader, RAF, or cleanup.
+function MeshBoundsProbe() {
+  const {
+    renderObjects,
+    reviewAfter,
+    meshBoundsBeforeFrame,
+    reportPresentationBounds,
+    renderedSurfaceBounds,
+  } = useSceneServices();
+  const model = useMemo(
+    () => resolveSceneObjectTransforms(renderObjects ?? []).get(shape.id),
+    [renderObjects],
+  );
+  useReportMeshBounds(reviewAfter && model ? localMeshBounds : null, {
+    id: shape.id,
+    worldMatrix: model?.matrix ?? identity,
+    effectiveVisible: model?.visible ?? false,
+    boundsSource: reviewAfter,
+    meshBoundsBeforeFrame,
+    onReady: ({ bounds }) => {
+      if (reviewAfter)
+        reportPresentationBounds?.(reviewAfter, shape.id, bounds);
+    },
+  });
+  return (
+    <output aria-label="Mesh bounds">
+      {renderedSurfaceBounds?.[shape.id]?.center[0]}
+    </output>
+  );
+}
+
 function ReplyProbe() {
   const actions = useEditorActions();
   const mutation = useSubmitCommentThreadMessage(actions);
@@ -188,6 +233,7 @@ it.each([
   ["custom", "held-clock", { background: { dark: "#39302b" } }],
   ["custom", "held-route", { background: { dark: "#39302b" } }],
   ["custom", "held-restamp", { background: { dark: "#39302b" } }],
+  ["mesh bounds", "held-restamp", undefined],
   ["custom", "held-camera-missing", { background: { dark: "#39302b" } }],
   ["custom", "held-camera-foreign", { background: { dark: "#39302b" } }],
   ["custom", "held-camera-old", { background: { dark: "#39302b" } }],
@@ -211,14 +257,23 @@ it.each([
   ["custom", "project", { background: { light: "#d8c8b7" } }],
 ] as const)(
   "renews the %s scene lease without republishing, then fences a changed %s owner",
-  async (_, ending, appearance) => {
+  async (mode, ending, appearance) => {
     const store = createEditorStore();
     const actions = createEditorActions(store);
     const settings = createUserSettingsStore();
     const client = new QueryClient({
       defaultOptions: { queries: { retry: false, staleTime: Infinity } },
     });
-    const features = [{ project: { scene: [RenderProbe, ReplyProbe] } }];
+    const withBounds = mode === "mesh bounds";
+    const features = [
+      {
+        project: {
+          scene: withBounds
+            ? [RenderProbe, ReplyProbe, MeshBoundsProbe]
+            : [RenderProbe, ReplyProbe],
+        },
+      },
+    ];
     const post = Promise.withResolvers<Response>();
     const refreshedDiscovery = Promise.withResolvers<Response>();
     const replacementDiscovery = Promise.withResolvers<Response>();
@@ -385,8 +440,10 @@ it.each([
         : null;
     const mounted = render(tree(id));
     try {
-      const output = screen.getByRole("status");
+      const output = screen.getByRole("status", { name: "" });
       await waitFor(() => expect(output.dataset.preview).toBe("#ff0000"));
+      if (withBounds)
+        expect(screen.getByLabelText("Mesh bounds").textContent).toBe("1");
       const source = output.dataset.source;
       const sourceKey = output.dataset.sourceKey;
       expect(source).toBeDefined();
@@ -400,7 +457,7 @@ it.each([
         actions.readPendingSceneRenderObjects(preview)[0]?.download_url,
       ).toBe("/lease-old");
       await waitFor(() => expect(output.textContent).toBe("/lease-fresh"));
-      expect(screen.getByRole("status")).toBe(output);
+      expect(screen.getByRole("status", { name: "" })).toBe(output);
       expect(store.getState().pendingScenePreview?.presentation).toBe(preview);
       expect(preview.objects[0]?.download_url).toBe("/lease-old");
       expect(output.dataset.file).toBe("file");
@@ -444,7 +501,16 @@ it.each([
         expect(output.textContent).toBe("/lease-fresh");
         expect(output.dataset.source).toBe(source);
         expect(output.dataset.sourceKey).toBe(sourceKey);
-        expect(screen.getByRole("status")).toBe(output);
+        expect(screen.getByRole("status", { name: "" })).toBe(output);
+        if (withBounds) {
+          expect(screen.getByLabelText("Mesh bounds").textContent).toBe("1");
+          expect(output.dataset.readOnly).toBe("true");
+          expect(
+            actions.readCommentPreviewHit(preview, shape.id),
+          ).toBeUndefined();
+          expect(actions.captureCommentSurface()()).toBe(false);
+          expect(actions.getPendingReviewedPair(preview, selected)).toBeNull();
+        }
         if (ending === "held-restamp") {
           act(() => putScene({ ...fresh, download_url: "/lease-fresher" }, 8));
           await waitFor(() =>
