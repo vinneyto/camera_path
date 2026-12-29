@@ -320,9 +320,28 @@ class DropInTrack(IntervalObjectEffectTrack):
         return self
 
 
+class GroupEffectTarget(VisibilityTarget):
+    kind: Literal["group"]
+
+
+class ExplodeKeyframe(SecondsKeyframe):
+    time_seconds: FiniteFloat = Field(ge=0, strict=True)
+    spread_metres: FiniteFloat = Field(ge=0, strict=True)
+    interpolation_to_next: Interpolation = "linear"
+
+
+class ExplodeTrack(ObjectEffectTrack):
+    """Animate the world-space radial spread of a saved scene group."""
+
+    kind: Literal["explode"]
+    target: GroupEffectTarget
+    keys: list[ExplodeKeyframe] = Field(max_length=4096)
+
+
+ExplodeTracks = Annotated[list[ExplodeTrack], Field(max_length=512)]
 DropInTracks = Annotated[list[DropInTrack], Field(max_length=512)]
 FadeInTracks = Annotated[list[FadeInTrack], Field(max_length=512)]
-OBJECT_EFFECT_FIELDS = ("fade_in_tracks", "drop_in_tracks")
+OBJECT_EFFECT_FIELDS = ("fade_in_tracks", "drop_in_tracks", "explode_tracks")
 
 
 class ProjectTimeline(BaseModel):
@@ -338,6 +357,9 @@ class ProjectTimeline(BaseModel):
         description="Visibility tracks for exact saved targets. Absent when there are none.",
     )
 
+    explode_tracks: ExplodeTracks = Field(
+        default_factory=list, exclude_if=lambda tracks: not tracks
+    )
     drop_in_tracks: DropInTracks = Field(default_factory=list, exclude_if=lambda tracks: not tracks)
     fade_in_tracks: FadeInTracks = Field(default_factory=list, exclude_if=lambda tracks: not tracks)
 
@@ -351,6 +373,7 @@ class ProjectTimeline(BaseModel):
             self.orientation,
             self.depth_of_field,
             *self.visibility_tracks,
+            *self.explode_tracks,
         ):
             if track is None or track == "legacy":
                 continue
@@ -370,7 +393,7 @@ class ProjectTimeline(BaseModel):
             if len({track.target.id for track in tracks}) != len(tracks):
                 raise ValueError(f"{field} requires unique targets")
             for track in tracks:
-                if (
+                if isinstance(track, IntervalObjectEffectTrack) and (
                     track.start_seconds + track.duration_seconds > self.duration_seconds
                     or track.start_seconds + track.duration_seconds <= track.start_seconds
                 ):
@@ -412,6 +435,10 @@ class StoredProjectTimeline(ProjectTimeline):
 @with_config(ConfigDict(extra="forbid", json_schema_extra={"minProperties": 1}))
 class ProjectTimelinePatch(TypedDict, total=False):
     duration_seconds: ProjectDuration
+    explode_tracks: Annotated[
+        ExplodeTracks,
+        Field(description="Replace Explode tracks; omit to keep them or send [] to clear."),
+    ]
     drop_in_tracks: Annotated[
         DropInTracks,
         Field(description="Replace all drop-in tracks; omit to keep them or send [] to clear."),
@@ -439,6 +466,11 @@ class CompiledSecondsDepthOfFieldTrack(SecondsDepthOfFieldTrack):
 
 class CompiledProjectTimeline(ProjectTimeline):
     depth_of_field: CompiledSecondsDepthOfFieldTrack | Literal["legacy"] = "legacy"
+    stale_explode_tracks: ExplodeTracks = Field(
+        default_factory=list,
+        exclude_if=lambda tracks: not tracks,
+        json_schema_extra={"readOnly": True},
+    )
     stale_drop_in_tracks: DropInTracks = Field(
         default_factory=list,
         exclude_if=lambda tracks: not tracks,
@@ -567,6 +599,7 @@ class ProjectTimelineCapability(BaseModel):
     visibility_tracks: Literal[True] = Field(description="Visibility authoring is supported.")
     fade_in_tracks: Literal[True]
     drop_in_tracks: Literal[True]
+    explode_tracks: Literal[True]
 
 
 class ProjectCreate(BaseModel):

@@ -4,6 +4,8 @@ import type { CompiledTrajectory } from "@camera-path/types/trajectory";
 import type { TimelineVisibilityTrack } from "@camera-path/trajectory-math/lib/sample-visibility-track";
 import type { ViewportTimelineSource } from "@camera-path/scene-runtime/viewport/viewport-timeline-frame";
 
+import type { SceneSurfaceBounds } from "@camera-path/scene-runtime/surface";
+import { readViewportExplodeTracks } from "./read-viewport-explode-tracks";
 import { readViewportDropTracks } from "./read-viewport-drop-tracks";
 import { readViewportFadeTracks } from "./read-viewport-fade-tracks";
 
@@ -15,6 +17,7 @@ export function readViewportTimelineVisibility({
   displayed,
   presentation,
   trajectory,
+  bounds,
   onMalformed,
 }: {
   projectId: string;
@@ -23,6 +26,7 @@ export function readViewportTimelineVisibility({
   displayed?: readonly SceneObject[];
   presentation?: ScenePresentation;
   trajectory?: Pick<CompiledTrajectory, "project_id" | "revision" | "timeline">;
+  bounds?: Readonly<Record<string, SceneSurfaceBounds>>;
   /** Distinguish invalid admitted tracks from a legitimately empty source. */
   onMalformed?: () => void;
 }): ViewportTimelineSource | undefined {
@@ -45,7 +49,8 @@ export function readViewportTimelineVisibility({
   if (
     !authored.length &&
     !timeline.fade_in_tracks?.length &&
-    !timeline.drop_in_tracks?.length
+    !timeline.drop_in_tracks?.length &&
+    !timeline.explode_tracks?.length
   )
     return;
   const savedById = new Map(saved.map((object) => [object.id, object]));
@@ -122,12 +127,33 @@ export function readViewportTimelineVisibility({
     timeline.duration_seconds,
     presentation,
   );
-  if (!tracks.length && !fadeTracks.length && !dropTracks.length) return;
+  const explode = readViewportExplodeTracks(
+    timeline.explode_tracks ?? [],
+    savedById,
+    displayedById,
+    projectId,
+    timeline.duration_seconds,
+    bounds,
+    presentation,
+  );
+  if (
+    !tracks.length &&
+    !fadeTracks.length &&
+    !dropTracks.length &&
+    !explode.tracks.length
+  )
+    return;
   return Object.freeze({
     revision: trajectory.revision,
     tracks: Object.freeze(tracks),
     ...(fadeTracks.length ? { fadeTracks } : {}),
     ...(dropTracks.length ? { dropTracks } : {}),
+    ...(explode.tracks.length
+      ? {
+          explodeTracks: explode.tracks,
+          radialDirections: explode.radialDirections,
+        }
+      : {}),
     objects: Object.freeze(
       displayed.map(
         ({ id, parent_id, visible, group, primitive, format, light, skybox }) =>

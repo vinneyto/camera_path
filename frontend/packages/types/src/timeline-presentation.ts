@@ -28,7 +28,7 @@ type PresentationChannel<P extends Property, Body> = Readonly<{
 }> &
   Body;
 
-/** Extension contract only. This revision accepts no object-effect writers. */
+/** Keyed presentation channels. Interval effects supply their typed inputs separately. */
 export type TimelinePresentationTrack = {
   [P in Property]: PresentationChannel<
     P,

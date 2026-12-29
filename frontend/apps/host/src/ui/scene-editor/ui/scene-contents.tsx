@@ -182,12 +182,16 @@ export function SceneContents({
     [replacement, readPendingSceneRenderObjects, canonicalBase],
   );
   // The held display and the hidden incoming owners have distinct receipts.
+  const [bounds, setBounds] = useState<
+    Record<string, SceneSurfaceReady["bounds"]>
+  >({});
   const [assetBounds, setAssetBounds] = useState(
     new Map<ScenePresentation, Record<string, SceneSurfaceReady["bounds"]>>(),
   );
   const [panoramas, setPanoramas] = useState(
     new Map<ScenePresentation, { owner: string }>(),
   );
+  const successorBounds = successor && assetBounds.get(successor);
   const successorPanorama = successor
     ? readScenePanorama(replacementObjects, successor, canonicalObjects)
     : undefined;
@@ -205,6 +209,7 @@ export function SceneContents({
             displayed: replacementObjects,
             presentation: successor,
             trajectory: authoritativeTrajectory,
+            bounds: successorBounds,
             onMalformed: () => {
               malformed = true;
             },
@@ -218,6 +223,7 @@ export function SceneContents({
     projectId,
     replacementObjects,
     successor,
+    successorBounds,
   ]);
   const tracksStagedVisibility = !!successorVisibilitySource;
   // Only a staged timeline candidate needs React to follow seeks. The drawn
@@ -318,6 +324,7 @@ export function SceneContents({
   // The pending geometry can reparent or remove a saved target, but cannot
   // replace the visibility payload with the camera proposal's stored copy.
   // Keep the pairing stable through ordinary pose/store updates.
+  const timelineBounds = presented ? assetBounds.get(presented) : bounds;
   const liveVisibilitySource = useMemo(() => {
     if (showingSuccessor) return successorVisibilitySource;
     return !heldDisplay && !review && visibilityBase?.etag === displayEtag
@@ -328,6 +335,7 @@ export function SceneContents({
           displayed: renderObjects,
           presentation: presented,
           trajectory: visibilityTrajectory,
+          bounds: timelineBounds,
         })
       : undefined;
   }, [
@@ -335,6 +343,7 @@ export function SceneContents({
     renderObjects,
     visibilityBase,
     visibilityTrajectory,
+    timelineBounds,
     displayEtag,
     projectId,
     presented,
@@ -424,9 +433,6 @@ export function SceneContents({
     return unsubscribe;
   }, [frameCapture, store, suspendPendingSceneFrameForCapture]);
   const [orbitTarget, setOrbitTarget] = useState<Vec3>([0, 0, 0]);
-  const [bounds, setBounds] = useState<
-    Record<string, SceneSurfaceReady["bounds"]>
-  >({});
   if (
     [...assetBounds.keys()].some(
       (stamp) => stamp !== presented && stamp !== successor,
@@ -568,6 +574,9 @@ export function SceneContents({
   if (visibilitySource && !timelineEnabled) setTimelineEnabled(true);
   const canonicalVisibilityMayAffectCapture =
     savedTrajectory.data?.data.timeline?.visibility_tracks?.some(
+      (track) => track.enabled !== false && track.keys.length > 0,
+    ) === true ||
+    savedTrajectory.data?.data.timeline?.explode_tracks?.some(
       (track) => track.enabled !== false && track.keys.length > 0,
     ) === true ||
     savedTrajectory.data?.data.timeline?.drop_in_tracks?.some(

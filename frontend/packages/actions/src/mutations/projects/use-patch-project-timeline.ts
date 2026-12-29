@@ -73,7 +73,11 @@ export function usePatchProjectTimeline() {
           "This API does not support seconds timeline authoring.",
         );
       }
-      for (const field of ["fade_in_tracks", "drop_in_tracks"] as const) {
+      for (const field of [
+        "fade_in_tracks",
+        "drop_in_tracks",
+        "explode_tracks",
+      ] as const) {
         if (!(field in patch)) continue;
         const effectSupported = await readProjectTimelineCapability(
           undefined,

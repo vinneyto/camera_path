@@ -539,3 +539,80 @@ it("draws group drop at the playhead and retains only the admitted world transfo
   expect(world(mesh).x).toBe(2);
   expect(mesh.matrixWorldAutoUpdate).toBe(true);
 });
+
+it("combines fade, group drop and nested subgroup spread at the same exact second", () => {
+  const { mesh, child, scene, owner, submit } = fixture();
+  mesh.position.set(-1, 0, 0);
+  child.position.set(1, 0, 0);
+  child.visible = true;
+  const material = new MeshBasicMaterial({ opacity: 0.8 });
+  const geometry = new BoxGeometry();
+  const body = new Mesh(geometry, material);
+  mesh.add(body);
+  const target = { kind: "group", id: "parent" } as const;
+  const animated: ViewportTimelineSource = {
+    revision: 31,
+    tracks: [],
+    objects: [
+      { id: "parent", parent_id: null, group: true, visible: true },
+      { id: "sub", parent_id: "parent", group: true, visible: true },
+      { id: "mesh", parent_id: "parent", mesh: true, visible: true },
+      { id: "child", parent_id: "sub", mesh: true, visible: true },
+    ],
+    fadeTracks: [
+      { kind: "fade_in", target, start_seconds: 0, duration_seconds: 2 },
+    ],
+    dropTracks: [
+      {
+        kind: "drop_in",
+        target,
+        start_seconds: 0,
+        duration_seconds: 2,
+        distance_metres: 4,
+      },
+    ],
+    explodeTracks: [
+      {
+        kind: "explode",
+        target,
+        keys: [
+          { id: "begin", time_seconds: 0, spread_metres: 0 },
+          { id: "spread", time_seconds: 2, spread_metres: 4 },
+          { id: "end", time_seconds: 4, spread_metres: 0 },
+        ],
+      },
+    ],
+    radialDirections: new Map([
+      [
+        "parent",
+        new Map([
+          ["mesh", [-1, 0, 0] as const],
+          ["child", [1, 0, 0] as const],
+        ]),
+      ],
+    ]),
+  };
+  const seek = (time: number, x: number, y: number, opacity: number) => {
+    const draw = vi.fn(() => {
+      expect(mesh.matrixWorld.elements.slice(12, 15)).toEqual([-x, y, 0]);
+      expect(child.matrixWorld.elements.slice(12, 15)).toEqual([x, y, 0]);
+      if (opacity) expect(body.material.opacity).toBe(opacity);
+      else expect(mesh.visible).toBe(false);
+    });
+    expect(submit(time, { draw, source: animated })).toBe(true);
+    expect(draw).toHaveBeenCalledOnce();
+    expect(body.material).toBe(material);
+    expect(readViewportPickPresentation(scene)?.isCurrent()).toBe(true);
+    expect(owner.readPresented()?.elapsedSeconds).toBe(time);
+  };
+  seek(0, 1, 4, 0);
+  seek(1, 3, 2, 0.4);
+  seek(2, 5, 0, 0.8);
+  seek(4, 1, 0, 0.8);
+  seek(1, 3, 2, 0.4);
+  expect(mesh.position.toArray()).toEqual([-1, 0, 0]);
+  expect(child.position.toArray()).toEqual([1, 0, 0]);
+  owner.reset();
+  material.dispose();
+  geometry.dispose();
+});

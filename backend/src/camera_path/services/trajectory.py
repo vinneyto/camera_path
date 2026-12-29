@@ -162,8 +162,12 @@ class TrajectoryService(ServiceBase):
     ) -> None:
         before = {track.target.id: track for track in getattr(previous, field)}
         after = {track.target.id: track for track in getattr(updated, field)}
-        if before.keys() - after.keys():
-            require_destructive_permission(destructive)
+        for id_, track in before.items():
+            if id_ not in after or (
+                field == "explode_tracks"
+                and not {key.id for key in track.keys}.issubset(key.id for key in after[id_].keys)
+            ):
+                require_destructive_permission(destructive)
         retired = previous.stale_effect_targets(field, project.effect_target_kinds)
         project.effect_target_kinds.update(
             await SceneObjectRepository.effect_target_kinds(session, project.id, after.keys())

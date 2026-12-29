@@ -8,6 +8,7 @@
 import type { CameraProgressTrack } from './cameraProgressTrack';
 import type { CompiledSecondsDepthOfFieldTrack } from './compiledSecondsDepthOfFieldTrack';
 import type { DropInTrack } from './dropInTrack';
+import type { ExplodeTrack } from './explodeTrack';
 import type { FadeInTrack } from './fadeInTrack';
 import type { SecondsOrientationTrack } from './secondsOrientationTrack';
 import type { VisibilityTrack } from './visibilityTrack';
@@ -20,10 +21,14 @@ export interface CompiledProjectTimeline {
   /** @exclusiveMinimum 0 */
   duration_seconds: number;
   /** @maxItems 512 */
+  explode_tracks?: ExplodeTrack[];
+  /** @maxItems 512 */
   fade_in_tracks?: FadeInTrack[];
   orientation?: SecondsOrientationTrack | 'legacy';
   /** @maxItems 512 */
   readonly stale_drop_in_tracks?: readonly DropInTrack[];
+  /** @maxItems 512 */
+  readonly stale_explode_tracks?: readonly ExplodeTrack[];
   /** @maxItems 512 */
   readonly stale_fade_in_tracks?: readonly FadeInTrack[];
   /**
