@@ -13,8 +13,12 @@ import {
   EditorActionsProvider,
 } from "@camera-path/actions";
 import { slots as playback } from "@camera-path/feature-playback";
+import { slots as lidar } from "@camera-path/feature-lidar";
+import { slots as orientation } from "@camera-path/feature-camera-orientation";
+import { slots as speed } from "@camera-path/feature-speed-track";
 import { Slot, SlotProvider } from "@camera-path/slots";
 import { createEditorStore, EditorStoreProvider } from "@camera-path/store";
+import { getProjectClock } from "@camera-path/trajectory-math";
 import type {
   CompiledProjectTimeline,
   LidarTimeline,
@@ -113,7 +117,7 @@ function mount(
   const scene = () => (
     <EditorStoreProvider store={store}>
       <EditorActionsProvider actions={actions}>
-        <SlotProvider features={[playback]}>
+        <SlotProvider features={[playback, speed, orientation, lidar]}>
           <Slot name="project.root" />
           <ProjectScene
             rendererBackend="webgl"
@@ -430,6 +434,104 @@ it("keeps nearby and co-located seconds markers individually seekable", () => {
     fireEvent.click(marker);
     expect(store.getState().playback.elapsed).toBe(time);
   }
+});
+
+it("gives implicit camera progress a rail and seeks legacy and seconds keys on the same axis", () => {
+  const route: CompiledTrajectory = {
+    ...emptyTrajectory,
+    total_length: 10,
+    duration_seconds: 8,
+    position_segments: [
+      {
+        source_segment_id: "route",
+        p0: [0, 0, 0],
+        p1: [1, 0, 0],
+        p2: [9, 0, 0],
+        p3: [10, 0, 0],
+        length: 10,
+      },
+    ],
+  };
+  display.trajectory = route;
+  const { store, refresh, actions } = mount((actions) =>
+    actions.selectObject({ id: "mesh" }),
+  );
+  click("Expand timeline");
+  const lane = (name: string) => screen.getByRole("region", { name });
+  expect(lane("Camera progress track").querySelector("svg line")).toBeTruthy();
+  expect(screen.getAllByRole("region")).toEqual([
+    lane("Camera progress track"),
+  ]);
+
+  const varying: CompiledTrajectory = {
+    ...route,
+    motion_profile: {
+      default_speed: 1,
+      keyframes: [
+        {
+          id: "slow",
+          path_position: 0,
+          speed: 1,
+          interpolation_to_next: "hold",
+        },
+        {
+          id: "fast",
+          path_position: 0.5,
+          speed: 4,
+          interpolation_to_next: "hold",
+        },
+      ],
+    },
+    camera_track: {
+      ...route.camera_track,
+      orientation_keyframes: [
+        {
+          id: "turn",
+          path_position: 0.5,
+          orientation: { yaw_deg: 30, pitch_deg: 0, roll_deg: 0 },
+          interpolation_to_next: "hold",
+        },
+      ],
+    },
+  };
+  const seconds = getProjectClock(varying).secondsAtLegacyProgress(0.5);
+  expect(seconds / varying.duration_seconds).toBeGreaterThan(0.75);
+  display.trajectory = {
+    ...varying,
+    timeline: {
+      duration_seconds: 8,
+      depth_of_field: {
+        kind: "depth_of_field",
+        keys: [{ id: "focus", time_seconds: seconds, bokeh_scale: 8 }],
+      },
+    },
+  };
+  display.saved = { id: "lidar-static" };
+  refresh();
+
+  const marker = (id: string) =>
+    panel()!.querySelector<HTMLButtonElement>(`[data-keyframe-id="${id}"]`)!;
+  const modern = marker("focus");
+  for (const id of ["fast", "turn", "focus"]) {
+    const key = marker(id);
+    expect(key.style.left).toBe(modern.style.left);
+    expect(key.hasAttribute("aria-pressed")).toBe(false);
+    act(() => actions.setPlaybackFrame({ elapsed: 0, pathPosition: 0 }));
+    fireEvent.click(key);
+    expect(store.getState().playback.elapsed).toBe(seconds);
+    expect(store.getState().playback.pathPosition).toBe(0.5);
+  }
+  expect(panel()!.querySelectorAll("[data-seconds-playhead]")).toHaveLength(1);
+  fireEvent.click(button("LiDAR present from start"));
+  expect(store.getState().playback.elapsed).toBe(0);
+  expect(store.getState().sceneInteraction.selectedTarget).toEqual({
+    kind: "object",
+    id: "mesh",
+  });
+
+  display.etag = '"0"';
+  refresh();
+  expect(screen.queryByRole("region", { name: "LiDAR track" })).toBeNull();
 });
 
 it("updates the workspace and viewport insets from the same resized panel", () => {

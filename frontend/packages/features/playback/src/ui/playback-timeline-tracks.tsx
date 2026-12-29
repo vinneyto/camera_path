@@ -1,24 +1,38 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import {
+  type PointerEvent,
+  type ReactNode,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 
-import type { CompiledProjectTimeline } from "@camera-path/types/api";
+import { getProjectClock } from "@camera-path/trajectory-math";
+import type { PlaybackTrajectory } from "@camera-path/types/timeline-views";
 import { KeyLaneTrack } from "@camera-path/ui-kit/timeline/key-lane-track";
+import { LegacyTimelinePlayback } from "@camera-path/ui-kit/timeline/legacy-timeline-playback";
 import styles from "./playback-timeline.module.css";
 
-export function SecondsTimelineTracks({
-  timeline,
-  duration,
+export function PlaybackTimelineTracks({
+  trajectory,
+  implicitProgress,
   elapsed,
   onSeek,
+  readOnly,
+  children,
 }: {
-  timeline: CompiledProjectTimeline;
-  duration: number;
+  trajectory: PlaybackTrajectory;
+  implicitProgress: boolean;
   elapsed: number;
   onSeek: (seconds: number) => void;
+  readOnly: boolean;
+  children: ReactNode;
 }) {
   const axis = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
-  const { camera_progress, orientation, depth_of_field } = timeline;
-  const visibilityTracks = timeline.visibility_tracks ?? [];
+  const { timeline } = trajectory;
+  const { duration, secondsAtLegacyProgress } = getProjectClock(trajectory);
+  const { camera_progress, orientation, depth_of_field } = timeline ?? {};
+  const visibilityTracks = timeline?.visibility_tracks ?? [];
   const tracks = [
     camera_progress &&
       camera_progress !== "legacy" && {
@@ -71,7 +85,6 @@ export function SecondsTimelineTracks({
       })),
     })),
   ].filter((track) => !!track);
-  const hasTracks = tracks.length > 0;
   useLayoutEffect(() => {
     const node = axis.current;
     if (!node) return;
@@ -80,15 +93,61 @@ export function SecondsTimelineTracks({
     const observer = new ResizeObserver(measure);
     observer.observe(node);
     return () => observer.disconnect();
-  }, [hasTracks]);
-  if (!hasTracks) return null;
+  }, []);
 
   const position = (seconds: number) =>
     duration > 0 ? Math.min(1, Math.max(0, seconds / duration)) : 0;
+  const seek = {
+    className: `${styles.axisGrid} ${styles.lane} py-1`,
+    width,
+  };
+  const scrub = (clientX: number) => {
+    const bounds = axis.current?.getBoundingClientRect();
+    if (bounds?.width)
+      onSeek(((clientX - bounds.left) / bounds.width) * duration);
+  };
+  const startScrub = (event: PointerEvent<HTMLDivElement>) => {
+    // Touch scrolling stays native, and actual markers own their activation.
+    if (
+      event.pointerType === "touch" ||
+      event.button !== 0 ||
+      (event.target as Element).closest("button")
+    )
+      return;
+    const bounds = axis.current?.getBoundingClientRect();
+    if (!bounds || event.clientX < bounds.left || event.clientX > bounds.right)
+      return;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    scrub(event.clientX);
+  };
   return (
     <div
-      className={`${styles.scrollAligned} max-h-36 overflow-y-auto border-t bg-card`}
+      aria-label="Trajectory keyframe timelines"
+      className={`${styles.scrollAligned} max-h-36 overflow-y-auto border-t bg-card outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring`}
+      onKeyDown={(event) => {
+        if (
+          event.target !== event.currentTarget ||
+          (event.key !== "ArrowLeft" && event.key !== "ArrowRight")
+        )
+          return;
+        event.preventDefault();
+        onSeek(
+          elapsed + (event.key === "ArrowLeft" ? -duration : duration) / 100,
+        );
+      }}
+      onPointerDown={startScrub}
+      onPointerMove={(event) => {
+        if (event.currentTarget.hasPointerCapture(event.pointerId))
+          scrub(event.clientX);
+      }}
+      role="group"
+      tabIndex={0}
     >
+      {readOnly && (
+        <p className="px-3 pt-1 text-[10px] text-muted-foreground">
+          Read-only comparison
+        </p>
+      )}
       <div className="relative">
         <div
           aria-hidden="true"
@@ -102,6 +161,27 @@ export function SecondsTimelineTracks({
             />
           </div>
         </div>
+        {implicitProgress && (
+          <section
+            aria-label="Camera progress track"
+            className="border-b last:border-b-0"
+          >
+            <KeyLaneTrack
+              seek={{ ...seek, onKey: () => {} }}
+              track={{
+                id: "legacy-camera-progress",
+                title: "Camera progress",
+                color: "var(--chart-speed)",
+                height: 24,
+                lineY: 12,
+                keyframes: [],
+                renderMarker: () => null,
+                summary: "Follows route",
+                emptyState: null,
+              }}
+            />
+          </section>
+        )}
         {tracks.map(({ id, title, disabled, color, keys }) => (
           <section
             aria-label={`${title} track`}
@@ -110,12 +190,11 @@ export function SecondsTimelineTracks({
           >
             <KeyLaneTrack
               seek={{
-                className: `${styles.axisGrid} ${styles.lane} py-1`,
+                ...seek,
                 onKey: (id) => {
                   const key = keys.find((key) => key.id === id);
                   if (key) onSeek(key.time_seconds);
                 },
-                width,
               }}
               track={{
                 id,
@@ -148,6 +227,16 @@ export function SecondsTimelineTracks({
             />
           </section>
         ))}
+        <LegacyTimelinePlayback.Provider
+          value={{
+            ...seek,
+            secondsAtProgress: secondsAtLegacyProgress,
+            position,
+            onSeek,
+          }}
+        >
+          {children}
+        </LegacyTimelinePlayback.Provider>
       </div>
     </div>
   );

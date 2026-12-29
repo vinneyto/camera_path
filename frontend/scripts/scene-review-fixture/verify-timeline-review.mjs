@@ -393,15 +393,19 @@ export async function verifyTimelineReview({ browser, origin, token, config }) {
       );
     }, direction);
     if (side !== "reloaded") await captureFrame(`${side}-camera`);
-    // The expanded track panel also scrubs the same active trajectory.
+    // The expanded track panel scrubs by one percent of elapsed duration.
+    const expected =
+      (await frame()).playback.elapsed -
+      Number(await scrub.getAttribute("max")) / 100;
     await stack.press("ArrowLeft");
-    await page.waitForFunction(() => {
+    await page.waitForFunction((elapsed) => {
       const f = window.readReviewFrame?.();
       return (
-        Math.abs(f.playback.pathPosition - 0.74) < 1e-6 &&
-        Math.abs(f.camera[0] - 1.44) < 0.03
+        f.playback.elapsed === elapsed &&
+        f.playback.pathPosition < 0.75 &&
+        f.camera[0] < 1.5
       );
-    });
+    }, expected);
   }
   try {
     await page.addInitScript(() =>

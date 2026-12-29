@@ -13855,7 +13855,7 @@
         "packages/features/playback/src/ui/controls.tsx",
         "packages/features/playback/src/ui/playback-controls.tsx",
         "packages/features/playback/src/ui/playback-loop.tsx",
-        "packages/features/playback/src/ui/seconds-timeline-tracks.tsx",
+        "packages/features/playback/src/ui/playback-timeline-tracks.tsx",
         "packages/features/playback/src/ui/trajectory-playback-loop.tsx"
       ],
       "slots": {
@@ -13977,8 +13977,8 @@
           "usages": [
             {
               "file": "packages/features/playback/src/ui/controls.tsx",
-              "line": 11,
-              "column": 40,
+              "line": 12,
+              "column": 5,
               "expression": "useDisplayedTimeline"
             },
             {
@@ -15675,7 +15675,7 @@
             {
               "name": "SpeedTimeline",
               "file": "packages/features/speed-track/src/timeline/timeline.tsx",
-              "line": 7,
+              "line": 10,
               "column": 1
             }
           ]
@@ -15695,7 +15695,7 @@
           "usages": [
             {
               "file": "packages/features/speed-track/src/timeline/timeline.tsx",
-              "line": 8,
+              "line": 11,
               "column": 33,
               "expression": "useDisplayedTrajectory()"
             }
@@ -15714,7 +15714,7 @@
           "usages": [
             {
               "file": "packages/features/speed-track/src/timeline/timeline.tsx",
-              "line": 9,
+              "line": 12,
               "column": 28,
               "expression": "usePlaybackState()"
             }
@@ -16895,12 +16895,6 @@
               "line": 19,
               "column": 28,
               "expression": "useDisplayedTimeline"
-            },
-            {
-              "file": "apps/host/src/ui/project-workspace/ui/trajectory-panel-slot.tsx",
-              "line": 13,
-              "column": 54,
-              "expression": "useDisplayedTimeline"
             }
           ]
         },
@@ -16967,24 +16961,6 @@
               "line": 37,
               "column": 19,
               "expression": "useEditorActions"
-            }
-          ]
-        },
-        {
-          "name": "useSeekPlayback",
-          "kind": "hook",
-          "package": "@camera-path/actions",
-          "definition": {
-            "file": "packages/actions/src/use-seek-playback.ts",
-            "line": 6,
-            "column": 1
-          },
-          "usages": [
-            {
-              "file": "apps/host/src/ui/project-workspace/ui/trajectory-panel-slot.tsx",
-              "line": 15,
-              "column": 16,
-              "expression": "useSeekPlayback"
             }
           ]
         }
@@ -17504,12 +17480,6 @@
           },
           "statePaths": ["playback"],
           "usages": [
-            {
-              "file": "apps/host/src/ui/project-workspace/ui/trajectory-panel-slot.tsx",
-              "line": 14,
-              "column": 20,
-              "expression": "usePlaybackState()"
-            },
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-review-controls.tsx",
               "line": 47,
@@ -19225,6 +19195,7 @@
         "packages/ui-kit/src/timeline/graph-layout.ts",
         "packages/ui-kit/src/timeline/key-lane-track.tsx",
         "packages/ui-kit/src/timeline/keyframe-timeline.tsx",
+        "packages/ui-kit/src/timeline/legacy-timeline-playback.ts",
         "packages/ui-kit/src/timeline/path-position-from-client-x.ts",
         "packages/ui-kit/src/timeline/timeline-lane.tsx",
         "packages/ui-kit/src/timeline/timeline-panel-disclosure.ts",

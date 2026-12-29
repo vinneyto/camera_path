@@ -203,6 +203,123 @@ export async function verifyPlaybackOnly({
         ),
       ),
     );
+  async function verifySharedAxis() {
+    await patch({ camera_progress: "legacy" });
+    await present();
+    await press(button("Expand timeline"));
+    const stack = panel.locator('[aria-label="Trajectory keyframe timelines"]');
+    const progress = stack.getByRole("region", {
+      name: "Camera progress track",
+    });
+    await progress.getByText("Follows route").waitFor();
+    assert.deepEqual(
+      await stack
+        .locator("[data-timeline-track]")
+        .evaluateAll((lanes) =>
+          lanes.map((lane) => lane.dataset.timelineTrack),
+        ),
+      ["legacy-camera-progress"],
+    );
+    assert.ok((await progress.locator("svg line").boundingBox()).width > 0);
+
+    await change(
+      "POST",
+      "/motion/keyframes",
+      {
+        path_position: 0,
+        speed: 1,
+        interpolation_to_next: "hold",
+      },
+      201,
+    );
+    await change(
+      "POST",
+      "/motion/keyframes",
+      {
+        path_position: 0.5,
+        speed: 4,
+        interpolation_to_next: "hold",
+      },
+      201,
+    );
+    const varying = await change(
+      "POST",
+      "/camera/keyframes",
+      {
+        path_position: 0.5,
+        aim: { kind: "follow_path", direction: "backward" },
+      },
+      201,
+    );
+    const seconds = await page.evaluate(async (trajectory) => {
+      const { getProjectClock } =
+        await import("/packages/trajectory-math/src/lib/get-project-clock.ts");
+      return getProjectClock(trajectory).secondsAtLegacyProgress(0.5);
+    }, varying);
+    const duration = varying.duration_seconds;
+    assert.ok(
+      seconds / duration > 0.75,
+      "half of the route must not be half of its elapsed time",
+    );
+    const modernId = "same-time-as-legacy";
+    await patch({
+      duration_seconds: duration,
+      orientation: {
+        kind: "camera_orientation",
+        keys: [
+          { id: modernId, time_seconds: seconds, orientation: { yaw_deg: 15 } },
+        ],
+      },
+    });
+    const marker = (id) => stack.locator(`[data-keyframe-id="${id}"]`);
+    const aimId = varying.camera_track.keyframes[0].id;
+    const speedId = varying.motion_profile.keyframes.find(
+      (key) => key.speed === 4,
+    ).id;
+    const range = await scrub.boundingBox();
+    const expectedX = range.x + 12 + ((range.width - 24) * seconds) / duration;
+    const before = await frame();
+    for (const id of [aimId, modernId, speedId]) {
+      const key = marker(id);
+      await key.scrollIntoViewIfNeeded();
+      const { x, width } = await key.boundingBox();
+      assert.ok(
+        Math.abs(x + width / 2 - expectedX) < 1,
+        `${id} must share the elapsed x-coordinate`,
+      );
+      assert.equal(await key.getAttribute("aria-pressed"), null);
+      await seek(0);
+      if (!mobile && id === speedId) {
+        await key.press("Enter");
+      } else {
+        await press(key);
+      }
+      const after = await frame();
+      assert.equal(after.playback.elapsed, seconds);
+      assert.equal(after.playback.pathPosition, 0.5);
+      assert.equal(after.selectedTrajectory, before.selectedTrajectory);
+      assert.equal(after.cameraMode, before.cameraMode);
+      const playhead = await stack
+        .locator("[data-seconds-playhead]")
+        .boundingBox();
+      assert.ok(Math.abs(playhead.x - (x + width / 2)) < 1);
+    }
+    if (!mobile) {
+      await stack.press("ArrowLeft");
+      assert.equal((await frame()).playback.elapsed, seconds - duration / 100);
+      await progress.scrollIntoViewIfNeeded();
+      const { y, height } = await progress.locator("svg").boundingBox();
+      const x = range.x + 12 + (range.width - 24) / 4;
+      await page.mouse.click(x, y + height / 2);
+      assert.ok(
+        Math.abs((await frame()).playback.elapsed - duration / 4) < 0.01,
+      );
+      await press(marker(modernId));
+    }
+    console.log(
+      `CP510_SHARED_AXIS=${JSON.stringify({ layout, seconds, duration, expectedX, implicitLane: true })}`,
+    );
+  }
   let phase = "duration only";
   try {
     await Promise.all([
@@ -953,6 +1070,8 @@ export async function verifyPlaybackOnly({
     assert.deepEqual(lastRemoved.position_segments, routed.position_segments);
     await panel.waitFor({ state: "detached" });
     await absent("last track removed with route selected and panel expanded");
+    phase = "shared elapsed axis for implicit, legacy and seconds tracks";
+    await verifySharedAxis();
     assert.equal(await page.evaluate(() => window.playbackOnlyDocument), true);
     assert.deepEqual(writes, []);
     assert.deepEqual(errors, []);

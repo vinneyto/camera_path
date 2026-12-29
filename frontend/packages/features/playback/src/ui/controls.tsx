@@ -6,9 +6,10 @@ import { Pause } from "lucide-react";
 import { useContext } from "react";
 import { useTrajectoryPlayback } from "../model/use-trajectory-playback";
 import { PlaybackControls as PlaybackControlsView } from "./playback-controls";
-import { SecondsTimelineTracks } from "./seconds-timeline-tracks";
+import { PlaybackTimelineTracks } from "./playback-timeline-tracks";
 export function PlaybackControls() {
-  const { trajectory, availability } = useDisplayedTimeline();
+  const { trajectory, availability, keyframe, readOnly, tracks } =
+    useDisplayedTimeline();
   const disclosure = useContext(TimelinePanelDisclosure);
   const expanded = disclosure?.expanded ?? false;
   const playback = useTrajectoryPlayback(trajectory ?? null, availability);
@@ -37,13 +38,16 @@ export function PlaybackControls() {
         onToggle={playback.toggle}
         onToggleExpanded={disclosure?.toggle}
       />
-      {expanded && trajectory?.timeline && (
-        <SecondsTimelineTracks
-          timeline={trajectory.timeline}
-          duration={playback.duration}
+      {expanded && trajectory && (
+        <PlaybackTimelineTracks
+          trajectory={trajectory}
+          implicitProgress={tracks.legacyCameraProgress}
           elapsed={playback.elapsed}
           onSeek={playback.seek}
-        />
+          readOnly={readOnly}
+        >
+          {(keyframe || tracks.hasLegacyLanes) && disclosure?.legacyTracks}
+        </PlaybackTimelineTracks>
       )}
     </>
   );
