@@ -7,9 +7,8 @@ import { TimelineStack } from "@camera-path/ui-kit/timeline/timeline-stack";
 describe("TimelineStack", () => {
   it("renders any number of descriptors with one aligned playhead and independent tooltips", () => {
     const common = {
-      deleteLabel: "Delete keyframe",
       height: 40,
-      onDeleteKeyframe: () => undefined,
+
       renderMarker: () => <span data-marker />,
       summary: "1 key",
     };

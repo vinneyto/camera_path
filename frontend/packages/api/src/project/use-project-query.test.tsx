@@ -5,6 +5,17 @@ import { useProjectQuery } from "./use-project-query";
 vi.mock("@tanstack/react-query", () => ({
   useQueryClient: () => ({ invalidateQueries: vi.fn() }),
 }));
+vi.mock("@camera-path/api/resources/use-lidar-timeline-query", () => ({
+  useLidarTimelineQuery: () => ({
+    data: {
+      status: 200,
+      data: { lidar_keyframe: null },
+      headers: new Headers(),
+    },
+    isPending: false,
+    error: null,
+  }),
+}));
 vi.mock("@camera-path/api/client/generated/client", async (importOriginal) => {
   const original =
     await importOriginal<
@@ -35,7 +46,6 @@ vi.mock("@camera-path/api/client/generated/client", async (importOriginal) => {
       }),
     useGetDepthOfFieldTimeline: () =>
       query({ keyframes: { dof: { id: "dof" } } }),
-    useGetLidarTimeline: () => query({ lidar_keyframe: null }),
     useListChatMessages: () => query([]),
   };
 });

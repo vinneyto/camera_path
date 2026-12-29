@@ -26,13 +26,14 @@ export function useProjectUpdates(projectId: string, enabled: boolean) {
       projectKeys.scenePoints(projectId),
       projectKeys.segments(projectId),
       projectKeys.trajectory(projectId),
-      projectKeys.lidar(projectId),
     ];
+    const lidarQuery = projectKeys.lidar(projectId);
     let source: EventSource;
     let retry: ReturnType<typeof setTimeout> | undefined;
     let requestedRevision = -1;
     let disposed = false;
     let retryRevision = false;
+    let lidarAttemptedRevision = -1;
 
     function cachedRevision(queryKey: QueryKey) {
       const cached = client.getQueryData<{ headers?: Headers }>(queryKey);
@@ -93,11 +94,19 @@ export function useProjectUpdates(projectId: string, enabled: boolean) {
       if (
         typeof revision !== "number" ||
         !Number.isSafeInteger(revision) ||
-        revision < requestedRevision ||
-        (revision === requestedRevision && !retryRevision)
+        revision < requestedRevision
       ) {
         return;
       }
+      // Playback requires LiDAR's own matching response, even if the scene is
+      // already current. Try this revision once per connection, not on duplicates
+      // after a failed/stale follow-up.
+      const refreshLidar =
+        lidarAttemptedRevision < revision &&
+        cachedRevision(lidarQuery) < revision;
+      if (revision === requestedRevision && !retryRevision && !refreshLidar)
+        return;
+      if (refreshLidar) lidarAttemptedRevision = revision;
 
       // Compare with the live cache so reconnects and local edits can share the
       // same stream without making an extra request for a revision already loaded.
@@ -120,6 +129,7 @@ export function useProjectUpdates(projectId: string, enabled: boolean) {
         ...(refreshScene ? sceneQueries : []).map((queryKey) =>
           client.invalidateQueries({ queryKey }, { throwOnError: true }),
         ),
+        ...(refreshLidar ? [catchUpQuery(lidarQuery, revision)] : []),
         ...viewportLists
           .filter((queryKey) => cachedRevision(queryKey) < revision)
           .map((queryKey) => catchUpQuery(queryKey, revision)),
@@ -140,15 +150,21 @@ export function useProjectUpdates(projectId: string, enabled: boolean) {
       });
     }
 
+    function reopened() {
+      lidarAttemptedRevision = -1;
+    }
+
     function connect() {
       if (disposed) return;
       retry = undefined;
       source?.removeEventListener("project-revision", refresh);
+      source?.removeEventListener("open", reopened);
       const stream = new EventSource(
         `${API_URL}/api/v1/projects/${encodeURIComponent(projectId)}/events`,
       );
       source = stream;
       stream.addEventListener("project-revision", refresh);
+      stream.addEventListener("open", reopened);
       stream.onerror = () => {
         // EventSource retries interruptions. HTTP errors such as a temporary
         // server limit can permanently close the stream.
@@ -167,6 +183,7 @@ export function useProjectUpdates(projectId: string, enabled: boolean) {
       disposed = true;
       clearTimeout(retry);
       source.removeEventListener("project-revision", refresh);
+      source.removeEventListener("open", reopened);
       source.close();
     };
   }, [client, enabled, projectId]);

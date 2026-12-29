@@ -38,7 +38,6 @@ describe("createDepthOfFieldTrack", () => {
     } as unknown as CompiledTrajectory;
 
     const track = createDepthOfFieldTrack({
-      onDeleteKeyframe: () => undefined,
       project,
       trajectory,
     });
