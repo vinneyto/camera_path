@@ -20,23 +20,18 @@ export function DistanceMeasurementsScene() {
         key={id}
         id={timelineTargetKey("distance_measurement", id)}
       >
-        {(badgeRef) => (
-          <>
-            <DistanceSegment
-              timelineTargetId={timelineTargetKey("distance_measurement", id)}
-              start={start}
-              end={end}
-              tint={color}
-            />
-            <MeasurementLabel
-              badgeRef={badgeRef}
-              anchor={midpoint}
-              value={distance_m}
-              unit="m"
-              tint={color}
-            />
-          </>
-        )}
+        <DistanceSegment
+          timelineTargetId={timelineTargetKey("distance_measurement", id)}
+          start={start}
+          end={end}
+          tint={color}
+        />
+        <MeasurementLabel
+          anchor={midpoint}
+          value={distance_m}
+          unit="m"
+          tint={color}
+        />
       </TimelineVisibilityGroup>
     );
   });

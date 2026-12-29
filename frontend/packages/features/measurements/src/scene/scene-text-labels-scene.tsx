@@ -14,7 +14,7 @@ export function SceneTextLabelsScene() {
       key={label.id}
       id={timelineTargetKey("text_label", label.id)}
     >
-      {(badgeRef) => <SceneTextLabel label={label} badgeRef={badgeRef} />}
+      <SceneTextLabel label={label} />
     </TimelineVisibilityGroup>
   ));
 }

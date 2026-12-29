@@ -20,24 +20,19 @@ export function AreaMeasurementsScene() {
         key={id}
         id={timelineTargetKey("area_measurement", id)}
       >
-        {(badgeRef) => (
-          <>
-            <AreaSurface
-              timelineTargetId={timelineTargetKey("area_measurement", id)}
-              vertices={vertices}
-              triangles={triangles}
-              tint={color}
-            />
-            <MeasurementLabel
-              badgeRef={badgeRef}
-              anchor={anchor}
-              value={area_m2}
-              unit="m²"
-              tint={color}
-              placement="center"
-            />
-          </>
-        )}
+        <AreaSurface
+          timelineTargetId={timelineTargetKey("area_measurement", id)}
+          vertices={vertices}
+          triangles={triangles}
+          tint={color}
+        />
+        <MeasurementLabel
+          anchor={anchor}
+          value={area_m2}
+          unit="m²"
+          tint={color}
+          placement="center"
+        />
       </TimelineVisibilityGroup>
     );
   });
