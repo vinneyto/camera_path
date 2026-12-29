@@ -7,6 +7,7 @@
  */
 import type { CameraProgressTrack } from './cameraProgressTrack';
 import type { DropInTrack } from './dropInTrack';
+import type { ExplodeTrack } from './explodeTrack';
 import type { FadeInTrack } from './fadeInTrack';
 import type { SecondsDepthOfFieldTrack } from './secondsDepthOfFieldTrack';
 import type { SecondsOrientationTrack } from './secondsOrientationTrack';
@@ -22,6 +23,11 @@ export interface ProjectTimelinePatch {
   drop_in_tracks?: DropInTrack[];
   /** @exclusiveMinimum 0 */
   duration_seconds?: number;
+  /**
+     * Replace Explode tracks; omit to keep them or send [] to clear.
+     * @maxItems 512
+     */
+  explode_tracks?: ExplodeTrack[];
   /**
      * Replace all fade-in tracks; omit to keep them or send [] to clear.
      * @maxItems 512

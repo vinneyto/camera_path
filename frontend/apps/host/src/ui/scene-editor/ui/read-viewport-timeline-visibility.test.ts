@@ -1,3 +1,6 @@
+import { ViewportTimelineFrame } from "@camera-path/scene-runtime/viewport/viewport-timeline-frame";
+import { viewportTimelinePlacements } from "@camera-path/scene-runtime/viewport/viewport-timeline-placements";
+import { Group, PerspectiveCamera, Scene } from "three";
 import { describe, expect, it, vi } from "vitest";
 import type { SceneObject, VisibilityTrack } from "@camera-path/types/api";
 import { readViewportTimelineVisibility } from "./read-viewport-timeline-visibility";
@@ -165,4 +168,116 @@ describe("revision-paired viewport visibility", () => {
       ).toBeUndefined();
     }
   });
+});
+
+it("spreads mounted members when a key shows an authored-hidden group", () => {
+  const hiddenGroup = { ...group, visible: false };
+  const left = { ...placement, id: "left", parent_id: group.id };
+  const right = { ...placement, id: "right", parent_id: group.id };
+  const hidden = {
+    ...placement,
+    id: "hidden",
+    parent_id: group.id,
+    visible: false,
+  };
+  const objects = [hiddenGroup, left, right, hidden];
+  const source = readViewportTimelineVisibility({
+    ...scope,
+    saved: objects,
+    displayed: objects,
+    trajectory: {
+      ...scope.trajectory,
+      timeline: {
+        duration_seconds: 3,
+        visibility_tracks: [
+          {
+            ...groupTrack,
+            keys: [{ id: "show", time_seconds: 1, value: true }],
+          },
+        ],
+        explode_tracks: [
+          {
+            kind: "explode",
+            target: { kind: "group", id: group.id },
+            keys: [
+              { id: "assembled", time_seconds: 0, spread_metres: 0 },
+              { id: "spread", time_seconds: 1, spread_metres: 2 },
+            ],
+          },
+        ],
+      },
+    },
+    bounds: {
+      left: { center: [-1, 0, 0], radius: 0.5 },
+      right: { center: [1, 0, 0], radius: 0.5 },
+      hidden: { center: [0, 0, 0], radius: 0.5 },
+    },
+  });
+  expect(source?.radialDirections?.get(group.id)?.get(left.id)).toEqual([
+    -1, 0, 0,
+  ]);
+
+  const scene = new Scene();
+  const camera = new PerspectiveCamera();
+  const mount = (id: string, x: number, visible: boolean) => {
+    const object = new Group();
+    object.position.x = x;
+    object.visible = visible;
+    viewportTimelinePlacements.set(object, id);
+    scene.add(object);
+    return object;
+  };
+  const a = mount(left.id, -1, false);
+  const b = mount(right.id, 1, false);
+  const control = mount(hidden.id, 0, false);
+  const owner = new ViewportTimelineFrame(scene, {
+    container: null,
+    createCloud: () => {
+      throw new Error("No cloud in this test");
+    },
+    createHighlightVolume: () => {
+      throw new Error("No highlight in this test");
+    },
+    dispose: vi.fn(),
+    invalidate: vi.fn(),
+  });
+  const seek = (elapsedSeconds: number, draw: () => void) => {
+    const render = vi.fn(draw);
+    expect(
+      owner.submit({
+        source,
+        elapsedSeconds,
+        camera,
+        draw: render,
+        canDraw: () => true,
+        capture: false,
+      }),
+    ).toBe(true);
+    expect(render).toHaveBeenCalledOnce();
+  };
+  seek(0, () =>
+    expect([a.visible, b.visible, control.visible]).toEqual([
+      false,
+      false,
+      false,
+    ]),
+  );
+  seek(1, () => {
+    expect([a.visible, b.visible, control.visible]).toEqual([
+      true,
+      true,
+      false,
+    ]);
+    expect([a.matrixWorld.elements[12], b.matrixWorld.elements[12]]).toEqual([
+      -3, 3,
+    ]);
+  });
+  seek(0, () =>
+    expect([a.visible, b.visible, control.visible]).toEqual([
+      false,
+      false,
+      false,
+    ]),
+  );
+  owner.reset();
 });

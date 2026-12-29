@@ -7,8 +7,10 @@ import { createTimelineFrameRuntime } from "@camera-path/trajectory-math";
 import { evaluateTimelineVisibility } from "@camera-path/trajectory-math/lib/evaluate-timeline-visibility";
 import { sampleMeshGroupFadeIn } from "@camera-path/trajectory-math/lib/sample-mesh-group-fade-in";
 import { sampleDirectionalDrop } from "@camera-path/trajectory-math/lib/sample-directional-drop";
+import { evaluateGroupExplode } from "@camera-path/trajectory-math/lib/evaluate-group-explode";
 import type {
   DropInTrack,
+  ExplodeTrack,
   FadeInTrack,
   SceneObject,
 } from "@camera-path/types/api";
@@ -29,12 +31,28 @@ import { withViewportTimelineVisibilityDependents } from "./with-viewport-timeli
 import { resolveViewportTimelineVisibility } from "./resolve-viewport-timeline-visibility";
 
 import { resolveViewportOpacity } from "./resolve-viewport-opacity";
-import { resolveViewportOffsets } from "./resolve-viewport-offsets";
+import {
+  resolveViewportOffsets,
+  type RadialDirections,
+} from "./resolve-viewport-offsets";
 import { ViewportObjectOffsets } from "./viewport-object-offsets";
 import { ViewportMeshFade } from "./viewport-mesh-fade";
 
 const evaluators = {
   visible: evaluateTimelineVisibility,
+  radialSpreadMetres: (source: ViewportTimelineSource, seconds: number) =>
+    source.explodeTracks?.flatMap((track) => {
+      const sample = evaluateGroupExplode(track, seconds);
+      return sample
+        ? [
+            {
+              target: track.target,
+              property: "radialSpreadMetres" as const,
+              value: sample.spreadMetres,
+            },
+          ]
+        : [];
+    }),
   worldOffset: (source: ViewportTimelineSource, seconds: number) =>
     source.dropTracks?.flatMap((track) => {
       const sample = sampleDirectionalDrop(
@@ -59,6 +77,8 @@ export type ViewportTimelineSource = TimelinePresentationSource &
   Readonly<{
     fadeTracks?: readonly FadeInTrack[];
     dropTracks?: readonly DropInTrack[];
+    explodeTracks?: readonly ExplodeTrack[];
+    radialDirections?: RadialDirections;
     durationSeconds?: number;
     objects: readonly Readonly<
       Pick<SceneObject, "id" | "parent_id" | "visible" | "group"> & {
@@ -178,7 +198,9 @@ export class ViewportTimelineFrame {
     const visibility =
       source && resolveViewportTimelineVisibility(source.objects, frame);
     const opacity =
-      source && frame && resolveViewportOpacity(source.objects, frame);
+      source?.fadeTracks?.length && frame
+        ? resolveViewportOpacity(source.objects, frame)
+        : undefined;
     for (const [id, factor] of opacity ?? []) {
       if (factor === 0) visibility?.set(id, false);
     }
@@ -195,7 +217,9 @@ export class ViewportTimelineFrame {
     const applied = new Map<Object3D, boolean>();
     const original = new Map<Object3D, boolean>();
     const offsets =
-      source && frame && resolveViewportOffsets(source.objects, frame);
+      frame && (source?.dropTracks?.length || source?.explodeTracks?.length)
+        ? resolveViewportOffsets(source.objects, frame, source.radialDirections)
+        : undefined;
     const motion = this.objectOffsets.prepare(offsets);
     let retainMotion = false;
     try {

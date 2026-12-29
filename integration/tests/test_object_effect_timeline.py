@@ -61,6 +61,62 @@ def test_drop_track_defaults_and_independently_preserves_fade(editor):
     assert project.get("/scene-objects").json() == [mesh]
 
 
+def test_group_explode_has_independent_keys_and_requires_destructive_grant(editor):
+    project = editor.project("Independent group effects")
+    objects = [
+        project.mutate(
+            "POST",
+            "/scene-objects",
+            201,
+            json={"primitive": '{"type":"cube"}', "position": [x, 0, 0]},
+        ).json()
+        for x in (-1, 1)
+    ]
+    group = project.mutate(
+        "POST", "/scene-objects/group", 201, json={"object_ids": [o["id"] for o in objects]}
+    ).json()
+    canonical = project.get("/scene-objects").json()
+    target = {"kind": "group", "id": group["id"]}
+    explode = {
+        "kind": "explode",
+        "target": target,
+        "keys": [
+            {"id": "zero", "time_seconds": 0, "spread_metres": 0},
+            {"id": "expanded", "time_seconds": 2, "spread_metres": 1},
+            {"id": "again", "time_seconds": 4, "spread_metres": 0},
+        ],
+    }
+    common = {"target": target, "start_seconds": 0, "duration_seconds": 2}
+    saved = project.mutate(
+        "PATCH",
+        "/timeline",
+        json={
+            "fade_in_tracks": [{"kind": "fade_in", **common}],
+            "drop_in_tracks": [{"kind": "drop_in", "distance_metres": 2, **common}],
+            "explode_tracks": [explode],
+        },
+    )
+    compiled = saved.json()
+    assert compiled["total_length"] == 0
+    assert len(compiled["timeline"]["explode_tracks"][0]["keys"]) == 3
+    assert compiled["timeline"]["explode_tracks"][0]["keys"][0]["interpolation_to_next"] == "linear"
+    assert compiled == project.get("/trajectory/compiled").json()
+
+    without_key = {**explode, "keys": explode["keys"][:1]}
+    _, agent = issue(editor, "agent", allow_destructive=False)
+    editor.request(
+        "PATCH",
+        project.path + "/timeline",
+        403,
+        headers={**agent, "If-Match": saved.headers["etag"]},
+        json={"explode_tracks": [without_key]},
+    )
+    updated = project.mutate("PATCH", "/timeline", json={"explode_tracks": [without_key]}).json()
+    for field in ("fade_in_tracks", "drop_in_tracks"):
+        assert updated["timeline"][field] == compiled["timeline"][field]
+    assert project.get("/scene-objects").json() == canonical
+
+
 def test_fade_interval_can_end_at_the_exact_decimal_clock_endpoint(editor):
     project = editor.project("Decimal fade")
     mesh = project.mutate(
