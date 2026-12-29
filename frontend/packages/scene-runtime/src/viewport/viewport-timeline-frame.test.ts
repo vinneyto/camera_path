@@ -607,7 +607,10 @@ it("combines fade, group drop and nested subgroup spread at the same exact secon
   };
   seek(0, 1, 4, 0);
   seek(1, 3, 2, 0.4);
+  const oldHit = owner.captureHit(mesh);
+  expect(oldHit?.()).toBe(true);
   seek(2, 5, 0, 0.8);
+  expect(oldHit?.()).toBe(false);
   seek(4, 1, 0, 0.8);
   seek(1, 3, 2, 0.4);
   expect(mesh.position.toArray()).toEqual([-1, 0, 0]);

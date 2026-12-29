@@ -336,7 +336,10 @@ export class ViewportTimelineFrame {
         if (visible)
           leases.set(
             object,
-            (source === this.hitSource && this.hitLeases.get(object)) || {},
+            (!motion.changed &&
+              source === this.hitSource &&
+              this.hitLeases.get(object)) ||
+              {},
           );
       }
       this.hitLeases = leases;
