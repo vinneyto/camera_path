@@ -89,6 +89,10 @@ class SceneObjectRepository:
         if record is None:
             return
         timeline = StoredProjectTimeline.model_validate(record.data)
+        if timeline.model_extra:
+            raise ReferenceConflictError(
+                "This timeline requires a newer Camera Path API to remove scene targets"
+            )
         retired = set(timeline.retired_visibility_target_ids)
         retired.update(
             track.target.id

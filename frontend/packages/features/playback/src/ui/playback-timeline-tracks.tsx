@@ -87,7 +87,10 @@ export function PlaybackTimelineTracks({
         },
         {
           id: "end",
-          time_seconds: track.start_seconds + track.duration_seconds,
+          time_seconds: Math.min(
+            duration,
+            track.start_seconds + track.duration_seconds,
+          ),
           label: "Saved position",
         },
       ],
@@ -105,7 +108,10 @@ export function PlaybackTimelineTracks({
         },
         {
           id: "end",
-          time_seconds: track.start_seconds + track.duration_seconds,
+          time_seconds: Math.min(
+            duration,
+            track.start_seconds + track.duration_seconds,
+          ),
           label: "Authored opacity",
         },
       ],
