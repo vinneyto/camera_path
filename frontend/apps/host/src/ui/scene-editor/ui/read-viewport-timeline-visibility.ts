@@ -145,6 +145,9 @@ export function readViewportTimelineVisibility({
     return;
   return Object.freeze({
     revision: trajectory.revision,
+    ...(fadeTracks.length || dropTracks.length
+      ? { durationSeconds: timeline.duration_seconds }
+      : {}),
     tracks: Object.freeze(tracks),
     ...(fadeTracks.length ? { fadeTracks } : {}),
     ...(dropTracks.length ? { dropTracks } : {}),

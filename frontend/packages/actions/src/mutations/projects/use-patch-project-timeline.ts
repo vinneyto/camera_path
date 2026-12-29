@@ -73,20 +73,6 @@ export function usePatchProjectTimeline() {
           "This API does not support seconds timeline authoring.",
         );
       }
-      for (const field of [
-        "fade_in_tracks",
-        "drop_in_tracks",
-        "explode_tracks",
-      ] as const) {
-        if (!(field in patch)) continue;
-        const effectSupported = await readProjectTimelineCapability(
-          undefined,
-          field,
-        );
-        assertCurrent();
-        if (!effectSupported)
-          throw new Error(`This API does not support ${field} authoring.`);
-      }
       // The HttpOnly cookie can be replaced in another tab without updating
       // this tab's auth cache. Read its current server-validated identity.
       const session = await getEditorSession();

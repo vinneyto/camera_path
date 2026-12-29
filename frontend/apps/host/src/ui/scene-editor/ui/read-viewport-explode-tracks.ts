@@ -2,7 +2,6 @@ import type { ScenePresentation } from "@camera-path/store/editor-store";
 import type { ExplodeTrack, SceneObject } from "@camera-path/types/api";
 import type { SceneSurfaceBounds } from "@camera-path/scene-runtime/surface";
 import { resolveGroupRadialLayout } from "@camera-path/scene-runtime/viewport/resolve-group-radial-layout";
-import { resolveViewportTimelineVisibility } from "@camera-path/scene-runtime/viewport/resolve-viewport-timeline-visibility";
 import type { ViewportOffsets } from "@camera-path/scene-runtime/viewport/resolve-viewport-offsets";
 import type { TimelinePresentationProperties } from "@camera-path/types/timeline-presentation";
 
@@ -19,7 +18,6 @@ export function readViewportExplodeTracks(
   const radialDirections = new Map<string, ViewportOffsets>();
   if (!authored.length) return { tracks, radialDirections };
   const objects = [...displayed.values()];
-  const visible = resolveViewportTimelineVisibility(objects);
   const seen = new Set<string>();
   for (const track of authored) {
     const { target, keys } = track;
@@ -66,7 +64,8 @@ export function readViewportExplodeTracks(
       }),
     );
 
-    if (!bounds || !visible.get(target.id)) continue;
+    // Use assembled geometry even when a visibility key is needed to show it.
+    if (!bounds) continue;
     const layout = resolveGroupRadialLayout(
       objects,
       (id) => {
@@ -80,7 +79,7 @@ export function readViewportExplodeTracks(
         return null;
       },
       bounds,
-      (id) => visible.get(id) === true,
+      () => true,
     );
     if (!layout.center) continue;
     const directions = new Map<

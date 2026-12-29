@@ -55,12 +55,20 @@ const evaluators = {
     }),
   worldOffset: (source: ViewportTimelineSource, seconds: number) =>
     source.dropTracks?.flatMap((track) => {
-      const sample = sampleDirectionalDrop(track, seconds);
+      const sample = sampleDirectionalDrop(
+        track,
+        seconds,
+        source.durationSeconds,
+      );
       return sample ? [sample] : [];
     }),
   opacityFactor: (source: ViewportTimelineSource, seconds: number) =>
     source.fadeTracks?.flatMap((track) => {
-      const sample = sampleMeshGroupFadeIn(track, seconds);
+      const sample = sampleMeshGroupFadeIn(
+        track,
+        seconds,
+        source.durationSeconds,
+      );
       return sample ? [sample] : [];
     }),
 };
@@ -71,6 +79,7 @@ export type ViewportTimelineSource = TimelinePresentationSource &
     dropTracks?: readonly DropInTrack[];
     explodeTracks?: readonly ExplodeTrack[];
     radialDirections?: RadialDirections;
+    durationSeconds?: number;
     objects: readonly Readonly<
       Pick<SceneObject, "id" | "parent_id" | "visible" | "group"> & {
         mesh?: boolean;
@@ -86,7 +95,7 @@ const NATIVE_PREPARE_TIMEOUT_MS = 4000;
 /** A successful canvas submission is the only publisher of this viewport's effect sample. */
 export class ViewportTimelineFrame {
   private runtime = createTimelineFrameRuntime(evaluators);
-  private readonly meshFade = new ViewportMeshFade();
+  private readonly meshFade: ViewportMeshFade;
   private readonly objectOffsets: ViewportObjectOffsets;
   private native?: NativeVisibilityGate;
   private engaged = false;
@@ -111,6 +120,7 @@ export class ViewportTimelineFrame {
     private readonly backend: GaussianRenderingBackend,
   ) {
     this.objectOffsets = new ViewportObjectOffsets(scene);
+    this.meshFade = new ViewportMeshFade(backend);
   }
 
   readPresented = () => this.runtime.readPresented();
@@ -133,10 +143,13 @@ export class ViewportTimelineFrame {
     const placement = root;
     const lease = this.hitLeases.get(placement);
     if (!lease) return;
-    return () =>
-      this.pickCurrent() &&
-      this.hitLeases.get(placement) === lease &&
-      isViewportPickVisible(this.scene, object);
+    return Object.assign(
+      () =>
+        this.pickCurrent() &&
+        this.hitLeases.get(placement) === lease &&
+        isViewportPickVisible(this.scene, object),
+      { toAssembled: this.pickGeometry.assembledTransform(placement) },
+    );
   };
 
   submit({
@@ -221,7 +234,7 @@ export class ViewportTimelineFrame {
       });
       // Before a key actually changes native visibility, preserve ordinary
       // renderer warmup and async asset attachment behavior.
-      if (original.size && !this.native)
+      if ((original.size || offsets?.size) && !this.native)
         this.native = this.backend.beginViewportVisibility?.();
       if (
         this.pending?.source !== source ||
@@ -238,6 +251,7 @@ export class ViewportTimelineFrame {
             camera,
             retiring || !sameGeometry,
             !expired || retiring,
+            Boolean(offsets?.size),
           ) ?? true;
       } catch {
         this.status(
@@ -302,7 +316,7 @@ export class ViewportTimelineFrame {
         this.backend.invalidate();
       const drawWithDependents = () =>
         withViewportTimelineVisibilityDependents(this.scene, visibility, () =>
-          this.meshFade.draw(this.scene, opacity, draw),
+          this.meshFade.draw(this.scene, camera, opacity, draw),
         );
       if (this.native) this.native.draw(drawWithDependents);
       else drawWithDependents();

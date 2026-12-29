@@ -1,6 +1,8 @@
 import type { ScenePresentation } from "@camera-path/store/editor-store";
 import type { DropInTrack, SceneObject } from "@camera-path/types/api";
 
+import { timelineIntervalEnd } from "@camera-path/trajectory-math/lib/timeline-interval-end";
+
 export function readViewportDropTracks(
   authored: readonly DropInTrack[],
   saved: ReadonlyMap<string, SceneObject>,
@@ -36,14 +38,10 @@ export function readViewportDropTracks(
       )
     )
       continue;
-    const end = start_seconds + duration_seconds;
     if (
       seen.has(target.id) ||
-      !Number.isFinite(start_seconds) ||
-      !Number.isFinite(duration_seconds) ||
-      start_seconds < 0 ||
-      end <= start_seconds ||
-      end > duration ||
+      timelineIntervalEnd(start_seconds, duration_seconds, duration) ===
+        undefined ||
       !Number.isFinite(distance_metres) ||
       distance_metres < 0 ||
       (direction &&

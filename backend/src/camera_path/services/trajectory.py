@@ -69,6 +69,8 @@ class TrajectoryService(ServiceBase):
                 )
             else:
                 previous = project.timeline
+            if previous.model_extra:
+                raise GeometryError("This timeline requires a newer Camera Path API to edit")
             try:
                 updated = StoredProjectTimeline.model_validate({**previous.model_dump(), **patch})
             except ValidationError as error:

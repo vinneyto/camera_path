@@ -25,7 +25,7 @@ export function resolveGroupRadialLayout(
     const surface = bounds[object.id];
     if (!visible(object.id) || !surface || object.group) continue;
     // Assets don't carry physical mass. Approximate the center by the union of
-    // ready, visible, assembled world-space geometry bounds (sphere extents
+    // ready, eligible, assembled world-space geometry bounds (sphere extents
     // when an adapter has no box). Never use exploded bounds or group pivots.
     const min = surface.min
       ? new Vector3(...surface.min)

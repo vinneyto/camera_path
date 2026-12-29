@@ -1,4 +1,11 @@
-import { Matrix4, Object3D, type BufferGeometry, type Material } from "three";
+import type { Vec3 } from "@camera-path/types/project";
+import {
+  Matrix4,
+  Vector3,
+  Object3D,
+  type BufferGeometry,
+  type Material,
+} from "three";
 import {
   viewportTimelineContactBases,
   viewportTimelinePlacements,
@@ -64,6 +71,15 @@ export function captureViewportPickGeometry(scene: Object3D) {
   }
   return {
     matches: (object: Object3D) => matchesPath(object),
+    assembledTransform(placement: Object3D) {
+      const binding = nodes.get(placement);
+      if (!binding?.contactBasis || !binding.matrix.determinant()) return;
+      const transform = binding.contactBasis
+        .clone()
+        .multiply(binding.matrix.clone().invert());
+      return (point: Vec3): Vec3 =>
+        new Vector3(...point).applyMatrix4(transform).toArray();
+    },
     // Do not ray through missing/moved old foreground to another live part.
     // Without the old geometry it is unsafe to infer which pixels it occluded.
     paintedModelsCurrent() {

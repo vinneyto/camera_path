@@ -410,6 +410,7 @@ describe("viewport timeline admission", () => {
         expect.anything(),
         false,
         false,
+        false,
       );
       expect(report).toHaveBeenCalledWith(
         expect.stringContaining("last frame"),
@@ -487,7 +488,11 @@ it("draws group fade against each authored material without touching shared user
 });
 
 it("draws group drop at the playhead and retains only the admitted world transform", () => {
-  const { scene, mesh, child, submit } = fixture();
+  const { scene, mesh, child, owner, submit } = fixture();
+  viewportTimelineContactBases.set(
+    mesh,
+    new Matrix4().makeTranslation(2, 0, 0).scale(new Vector3(2, 1, 1)),
+  );
   child.position.set(-1, 3, 0);
   mesh.scale.set(2, 1, 1);
   const animated: ViewportTimelineSource = {
@@ -530,12 +535,16 @@ it("draws group drop at the playhead and retains only the admitted world transfo
   }
 
   expect(submit(2, { source: animated })).toBe(true);
+  const contact = owner.captureHit(mesh);
+  expect(contact?.()).toBe(true);
+  expect(contact?.toAssembled?.([10, 0, 0])).toEqual([2, 0, 0]);
   let checks = 0;
   expect(submit(4, { source: animated, canDraw: () => ++checks === 1 })).toBe(
     false,
   );
   expect(world(mesh).x).toBe(10);
   expect(submit(4, { source: undefined })).toBe(true);
+  expect(contact?.()).toBe(false);
   expect(world(mesh).x).toBe(2);
   expect(mesh.matrixWorldAutoUpdate).toBe(true);
 });
@@ -543,6 +552,10 @@ it("draws group drop at the playhead and retains only the admitted world transfo
 it("combines fade, group drop and nested subgroup spread at the same exact second", () => {
   const { mesh, child, scene, owner, submit } = fixture();
   mesh.position.set(-1, 0, 0);
+  viewportTimelineContactBases.set(
+    mesh,
+    new Matrix4().makeTranslation(-1, 0, 0),
+  );
   child.position.set(1, 0, 0);
   child.visible = true;
   const material = new MeshBasicMaterial({ opacity: 0.8 });
@@ -609,6 +622,7 @@ it("combines fade, group drop and nested subgroup spread at the same exact secon
   seek(1, 3, 2, 0.4);
   const oldHit = owner.captureHit(mesh);
   expect(oldHit?.()).toBe(true);
+  expect(oldHit?.toAssembled?.([-3, 2, 0])).toEqual([-1, 0, 0]);
   seek(2, 5, 0, 0.8);
   expect(oldHit?.()).toBe(false);
   seek(4, 1, 0, 0.8);

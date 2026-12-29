@@ -7,7 +7,13 @@ from typing import Any
 
 ROOT = Path(__file__).resolve().parent.parent
 DESTINATION = ROOT / "cli/src/camera_path_cli/agent_operations.json"
-CLIENT_RESOURCES = ("/projects", "/jobs", "/library", "/profile/settings")
+CLIENT_RESOURCES = (
+    "/projects",
+    "/jobs",
+    "/library",
+    "/profile/settings",
+    "/capabilities/project-timeline",
+)
 APPROVED_LOCAL_AGENT = "approved-local-agent"
 LOCAL_AGENT_401 = "Valid editor session or operator-approved local agent API key required."
 LOCAL_COMMENT_CLIENT = "self-issued-local-client"

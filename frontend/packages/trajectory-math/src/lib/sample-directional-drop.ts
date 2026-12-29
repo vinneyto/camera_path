@@ -1,18 +1,27 @@
 import type { DropInTrack } from "@camera-path/types/api";
 import type { TimelinePresentationSample } from "@camera-path/types/timeline-presentation";
 
+import { timelineIntervalEnd } from "./timeline-interval-end";
+
 /** The start is displaced. At the end the authored transform owns the placement again. */
 export function sampleDirectionalDrop(
   track: DropInTrack,
   seconds: number,
+  projectDuration = Infinity,
 ):
   Extract<TimelinePresentationSample, { property: "worldOffset" }> | undefined {
-  const { start_seconds: start, duration_seconds: duration } = track;
+  const { start_seconds: start } = track;
+  const end = timelineIntervalEnd(
+    start,
+    track.duration_seconds,
+    projectDuration,
+  );
   if (
+    end === undefined ||
     track.enabled === false ||
     !Number.isFinite(seconds) ||
     seconds < start ||
-    seconds >= start + duration
+    seconds >= end
   )
     return;
   const [x, y, z] = track.direction ?? [0, 1, 0];
@@ -23,7 +32,7 @@ export function sampleDirectionalDrop(
   const nx = x / magnitude;
   const ny = y / magnitude;
   const nz = z / magnitude;
-  const t = (seconds - start) / duration;
+  const t = (seconds - start) / (end - start);
   const distance = track.distance_metres * ((1 - t) ** 2 * (1 + 2 * t));
   const length = Math.hypot(nx, ny, nz);
   return {
