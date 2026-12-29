@@ -199,12 +199,15 @@ it("keeps a visibility-only timeline compact until expanded, with one continuous
     act(() => callbacks.forEach((callback) => callback(now)));
   };
   const visibilityOnly: CompiledProjectTimeline = {
-    duration_seconds: 10,
+    duration_seconds: 30,
     camera_progress: null,
     visibility_tracks: [
       {
         property: "visible",
-        target: { kind: "group", id: "assembly" },
+        target: {
+          kind: "placement",
+          id: "66fb0470-5ef5-4efe-a580-6dc4a5b052d6",
+        },
         keys: [
           { id: "hide", time_seconds: 2, value: false },
           { id: "show", time_seconds: 6, value: true },
@@ -225,7 +228,7 @@ it("keeps a visibility-only timeline compact until expanded, with one continuous
   expect(measure.mock.lastCall?.[0]).toBe(timeline);
   const rows = () =>
     within(timeline).queryByRole("region", {
-      name: "Visibility · group assembly track",
+      name: "Visibility track",
     });
   expect(
     rows(),
@@ -237,7 +240,7 @@ it("keeps a visibility-only timeline compact until expanded, with one continuous
   ]);
   const toggle = button("Expand timeline");
   expect(toggle.getAttribute("aria-expanded")).toBe("false");
-  expect(screen.getByText("0.0 / 10.0 s")).toBeTruthy();
+  expect(screen.getByText("0.0 / 30.0 s")).toBeTruthy();
   const scrubber = screen.getByRole<HTMLInputElement>("slider", {
     name: "Playback position",
   });
@@ -249,15 +252,29 @@ it("keeps a visibility-only timeline compact until expanded, with one continuous
   expect(toggle.getAttribute("aria-expanded")).toBe("true");
   expect(rows()).not.toBeNull();
   expect(store.getState().playback.elapsed).toBe(3.25);
+  const rail = rows()!.querySelector("svg line");
+  expect(rail?.getAttribute("x1")).toBe("0");
+  expect(rail?.getAttribute("y1")).toBe(rail?.getAttribute("y2"));
+  expect(timeline.textContent).not.toContain(
+    visibilityOnly.visibility_tracks![0].target.id,
+  );
   expect(
-    screen.queryByRole("button", { name: /add|remove|save|settings/i }),
+    screen.queryByRole("button", { name: /add|remove|save|settings|restart/i }),
   ).toBeNull();
   expect(screen.queryByRole("spinbutton")).toBeNull();
-  click("6 s · Show");
+  const show = button("Visibility: Show at 6 s");
+  const hide = button("Visibility: Hide at 2 s");
+  expect(parseFloat(show.style.left)).toBeCloseTo((6 / 30) * 100);
+  expect(parseFloat(hide.style.left)).toBeCloseTo((2 / 30) * 100);
+  fireEvent.click(show);
   expect(store.getState().playback.elapsed).toBe(6);
-  click("2 s · Hide");
+  expect(
+    timeline.querySelector<HTMLElement>("[data-seconds-playhead]")?.style.left,
+  ).toBe(show.style.left);
+  expect(show.hasAttribute("aria-pressed")).toBe(false);
+  fireEvent.click(hide);
   expect(store.getState().playback.elapsed).toBe(2);
-  click("Restart");
+  fireEvent.change(scrubber, { target: { value: "0" } });
   expect(store.getState().playback.elapsed).toBe(0);
   click("Play");
   expect(store.getState().sceneInteraction.selectedTarget).toEqual({
@@ -340,7 +357,13 @@ it("keeps timeline disclosure independent of route selection", () => {
     kind: "object",
     id: "mesh",
   });
-  click("4 s · 0.6");
+  const progress = screen.getByRole("region", {
+    name: "Camera progress track",
+  });
+  expect(progress.querySelector("svg line")).not.toBeNull();
+  const motion = button("Camera progress: 0.6 at 4 s");
+  expect(parseFloat(motion.style.left)).toBe(40);
+  fireEvent.click(motion);
   expect(store.getState().playback.elapsed).toBe(4);
 
   act(() => actions.selectObject({ id: trajectoryObjectId }));
@@ -359,6 +382,56 @@ it("keeps timeline disclosure independent of route selection", () => {
   expect(store.getState()).toBe(selected);
 });
 
+it("keeps nearby and co-located seconds markers individually seekable", () => {
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
+    () => new DOMRect(0, 0, 240, 40),
+  );
+  display.trajectory = {
+    ...emptyTrajectory,
+    timeline: {
+      duration_seconds: 30,
+      camera_progress: null,
+      orientation: {
+        kind: "camera_orientation",
+        keys: [
+          { id: "first", time_seconds: 2, orientation: { yaw_deg: 15 } },
+          { id: "same", time_seconds: 2, orientation: { yaw_deg: 25 } },
+          { id: "near", time_seconds: 2.05, orientation: { yaw_deg: 35 } },
+          { id: "later", time_seconds: 6, orientation: { yaw_deg: 45 } },
+        ],
+      },
+      depth_of_field: {
+        kind: "depth_of_field",
+        keys: [{ id: "focus", time_seconds: 2.05, bokeh_scale: 8 }],
+      },
+    },
+  };
+  const { store } = mount();
+  click("Expand timeline");
+  const [first, same, near, later] = [15, 25, 35, 45].map((yaw, index) =>
+    button(
+      `Camera orientation: Yaw ${yaw}° · Pitch 0° · Roll 0° at ${[2, 2, 2.05, 6][index]} s`,
+    ),
+  );
+  const focus = button("Depth of field: Bokeh 8 at 2.05 s · Center-weighted");
+  expect(same.style.left).toBe(first.style.left);
+  expect(focus.style.left).toBe(near.style.left);
+  expect(later.style.top).toBe(first.style.top);
+  expect(new Set([first.style.top, same.style.top, near.style.top]).size).toBe(
+    3,
+  );
+  for (const [marker, time] of [
+    [same, 2],
+    [near, 2.05],
+    [first, 2],
+    [focus, 2.05],
+    [later, 6],
+  ] as const) {
+    fireEvent.click(marker);
+    expect(store.getState().playback.elapsed).toBe(time);
+  }
+});
+
 it("updates the workspace and viewport insets from the same resized panel", () => {
   const store = createEditorStore();
   const actions = createEditorActions(store);
@@ -367,10 +440,10 @@ it("updates the workspace and viewport insets from the same resized panel", () =
   vi.stubGlobal(
     "ResizeObserver",
     class {
-      constructor(notify: () => void) {
-        resize = notify;
+      constructor(private readonly notify: () => void) {}
+      observe(element: Element) {
+        if (element.hasAttribute("data-project-timeline")) resize = this.notify;
       }
-      observe() {}
       disconnect() {}
     },
   );

@@ -362,10 +362,15 @@ export async function verifyTrajectoryReview({
         frames.beforeOrbitPlay = await frame();
         await button("Pause").tap();
         await sheet.waitFor();
-        assert.equal(await restart.count(), 0, "Restart is expanded-only");
+        assert.equal(await restart.count(), 0);
         await expand.tap();
         assert.equal(await collapse.getAttribute("aria-expanded"), "true");
-        await restart.tap();
+        assert.equal(await restart.count(), 0);
+        const range = await scrub.boundingBox();
+        await scrub.tap({ position: { x: 2, y: range.height / 2 } });
+        await page.waitForFunction(
+          () => window.readReviewFrame().playback.elapsed === 0,
+        );
         // Restore the compact bar for the inherited Camera View gestures.
         await collapse.tap();
         assert.equal(await expand.getAttribute("aria-expanded"), "false");

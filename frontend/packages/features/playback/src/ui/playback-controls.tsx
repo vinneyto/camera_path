@@ -1,7 +1,8 @@
 "use client";
-import { ChevronDown, ChevronUp, Pause, Play, RotateCcw } from "lucide-react";
+import { ChevronDown, ChevronUp, Pause, Play } from "lucide-react";
 
 import { Button } from "@camera-path/ui-kit";
+import styles from "./playback-timeline.module.css";
 
 interface PlaybackControlsProps {
   duration: number;
@@ -24,7 +25,9 @@ export function PlaybackControls({
 }: PlaybackControlsProps) {
   const disclosureLabel = expanded ? "Collapse timeline" : "Expand timeline";
   return (
-    <div className="flex h-10 items-center gap-2 px-3">
+    <div
+      className={`${styles.axisGrid} ${styles.scrollAligned} h-10 items-center overflow-hidden`}
+    >
       <Button
         aria-label={playing ? "Pause" : "Play"}
         className="shrink-0"
@@ -38,21 +41,10 @@ export function PlaybackControls({
           <Play className="size-3.5" />
         )}
       </Button>
-      {expanded && (
-        <Button
-          aria-label="Restart"
-          className="shrink-0"
-          onClick={() => onSeek(0)}
-          size="icon"
-          variant="ghost"
-        >
-          <RotateCcw className="size-3.5" />
-        </Button>
-      )}
       <input
         aria-label="Playback position"
         aria-valuetext={`${elapsed} seconds`}
-        className="h-1 min-w-0 flex-1 cursor-pointer accent-orange-500"
+        className={styles.scrubber}
         max={duration}
         min={0}
         onChange={(event) => onSeek(Number(event.target.value))}

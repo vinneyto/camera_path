@@ -22,7 +22,7 @@ export function TrajectoryPanelSlot() {
       >
         <Slot name="timeline.controls" />
       </TimelinePanelDisclosure.Provider>
-      {expanded && (route || showLegacyLanes) && (
+      {expanded && (showLegacyLanes || (route && readOnly)) && (
         <section className="border-t bg-muted/35 p-2">
           <div className="flex items-center gap-2 px-0.5">
             <h2 className="text-xs font-semibold">

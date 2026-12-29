@@ -562,8 +562,12 @@ export async function verifyPlaybackOnly({
     const { id: visibilityTarget } = await target.json();
     const expandedToggle = button("Collapse timeline");
     const expandToggle = button("Expand timeline");
-    const hide = button("2 s · Hide");
-    const show = button("6 s · Show");
+    const lane = panel.getByRole("region", { name: "Visibility track" });
+    const hide = lane.getByRole("button", { name: "Visibility: Hide at 2 s" });
+    const nearby = lane.getByRole("button", {
+      name: "Visibility: Show at 2.05 s",
+    });
+    const show = lane.getByRole("button", { name: "Visibility: Show at 6 s" });
     const visibility = await patch({
       duration_seconds: 30,
       visibility_tracks: [
@@ -572,6 +576,7 @@ export async function verifyPlaybackOnly({
           target: { kind: "placement", id: visibilityTarget },
           keys: [
             { id: "hide", time_seconds: 2, value: false },
+            { id: "nearby", time_seconds: 2.05, value: true },
             { id: "show", time_seconds: 6, value: true },
           ],
         },
@@ -581,6 +586,7 @@ export async function verifyPlaybackOnly({
     await present();
     assert.equal(await show.count(), 0);
     assert.equal(await hide.count(), 0);
+    assert.equal(await lane.count(), 0);
     assert.equal(await button("Restart").count(), 0);
     assert.equal(await expandToggle.getAttribute("aria-expanded"), "false");
     const compact = await layoutState();
@@ -596,12 +602,41 @@ export async function verifyPlaybackOnly({
       );
     }, parseFloat(compact.overlay));
     assert.notEqual((await layoutState()).inset, compact.inset);
+    assert.equal(await button("Restart").count(), 0);
+    assert.ok(!(await panel.innerText()).includes(visibilityTarget));
+    const rail = await lane.locator("svg line").evaluate((line) => {
+      const { x, y, width, height } = line.getBoundingClientRect();
+      return { x, y, width, height };
+    });
+    const range = await scrub.boundingBox();
+    assert.ok(rail.width > 0);
+    assert.ok(rail.height < 1);
+    assert.ok(Math.abs(rail.x - range.x - 12) < 1);
+    assert.ok(Math.abs(rail.width - (range.width - 24)) < 1);
     for (const [key, time] of [
       [show, 6],
+      [nearby, 2.05],
       [hide, 2],
     ]) {
+      const { x, width } = await key.boundingBox();
+      assert.ok(
+        Math.abs(x + width / 2 - (rail.x + (rail.width * time) / 30)) < 1,
+      );
       await press(key);
       assert.equal((await frame()).playback.elapsed, time);
+      const playhead = await panel
+        .locator("[data-seconds-playhead]")
+        .boundingBox();
+      assert.ok(Math.abs(playhead.x - (x + width / 2)) < 1);
+    }
+    assert.ok((await nearby.boundingBox()).y > (await hide.boundingBox()).y);
+    if (!mobile) {
+      await show.focus();
+      await show.press("Enter");
+      assert.equal((await frame()).playback.elapsed, 6);
+      await hide.focus();
+      await hide.press("Space");
+      assert.equal((await frame()).playback.elapsed, 2);
     }
     await press(button("Play"));
     await page.waitForFunction(
@@ -620,6 +655,7 @@ export async function verifyPlaybackOnly({
     assert.deepEqual(await layoutState(), compact);
     assert.equal(await hide.count(), 0);
     assert.equal(await show.count(), 0);
+    assert.equal(await lane.count(), 0);
     await page.waitForFunction((previous) => {
       const { playback, cameraMode } = window.readReviewFrame();
       return (
@@ -659,7 +695,12 @@ export async function verifyPlaybackOnly({
     assert.equal(keyed.timeline.depth_of_field.keys[0].bokeh_scale, 8);
     assert.equal(await scrub.getAttribute("max"), "8");
     await press(expandToggle);
-    await panel.getByText("Scene point", { exact: true }).waitFor();
+    const dof = panel.getByRole("region", { name: "Depth of field track" });
+    await dof
+      .getByRole("button", {
+        name: "Depth of field: Bokeh 8 at 2 s · Scene point",
+      })
+      .waitFor();
     const retired = await change(
       "DELETE",
       `/scene-points/${focusId}`,
@@ -674,10 +715,19 @@ export async function verifyPlaybackOnly({
       retired.timeline.depth_of_field.keys[0].focus_position ?? null,
       null,
     );
-    await panel
-      .getByText("Missing target · center fallback", { exact: true })
-      .waitFor();
-    const key = page.getByRole("button", { name: /2 s · bokeh 8/ });
+    const key = dof.getByRole("button", {
+      name: "Depth of field: Bokeh 8 at 2 s · Missing target · center fallback",
+    });
+    await key.waitFor();
+    const dofRail = await dof.locator("svg line").evaluate((line) => {
+      const { x, width } = line.getBoundingClientRect();
+      return { x, width };
+    });
+    const dofKey = await key.boundingBox();
+    assert.ok(
+      Math.abs(dofKey.x + dofKey.width / 2 - (dofRail.x + dofRail.width / 4)) <
+        1,
+    );
     await press(key);
     await page.waitForFunction(
       () => window.readReviewFrame().playback.elapsed === 2,
@@ -692,10 +742,8 @@ export async function verifyPlaybackOnly({
       () => !window.readReviewFrame().playback.playing,
     );
     assert.ok((await frame()).playback.elapsed > 4);
-    await press(button("Restart"));
-    await page.waitForFunction(
-      () => window.readReviewFrame().playback.elapsed === 0,
-    );
+    assert.equal(await button("Restart").count(), 0);
+    await seek(0);
     phase = "retire the last track while playing in orbit";
     const longClock = await patch({ duration_seconds: 120 });
     assert.deepEqual(longClock.position_segments, []);

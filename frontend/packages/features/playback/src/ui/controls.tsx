@@ -40,6 +40,8 @@ export function PlaybackControls() {
       {expanded && trajectory?.timeline && (
         <SecondsTimelineTracks
           timeline={trajectory.timeline}
+          duration={playback.duration}
+          elapsed={playback.elapsed}
           onSeek={playback.seek}
         />
       )}
