@@ -1,7 +1,11 @@
+// @vitest-environment happy-dom
+import { fireEvent, render } from "@testing-library/react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
 import type { KeyframeTrackDescriptor } from "@camera-path/types/timeline-track";
+import { graphLeft } from "@camera-path/ui-kit/timeline/graph-layout";
+import { TimelineLane } from "@camera-path/ui-kit/timeline/timeline-lane";
 import { TimelineStack } from "@camera-path/ui-kit/timeline/timeline-stack";
 
 describe("TimelineStack", () => {
@@ -76,3 +80,38 @@ describe("TimelineStack", () => {
 vi.mock("@camera-path/feature-identity", () => ({
   EditorOnly: ({ children }: { children: React.ReactNode }) => children,
 }));
+
+it("keeps route coordinates and local selection outside the playback rails", () => {
+  const scrub = vi.fn();
+  const view = render(
+    <TimelineStack pathPosition={0} onScrub={scrub}>
+      <TimelineLane
+        track={{
+          id: "route-lane",
+          title: "Route lane",
+          color: "red",
+          summary: "One key",
+          emptyState: null,
+          height: 24,
+          lineY: 10,
+          renderMarker: () => null,
+          keyframes: [
+            {
+              id: "original",
+              ariaLabel: "Original",
+              pathPosition: 0.25,
+              tooltip: "Original",
+            },
+          ],
+        }}
+      />
+    </TimelineStack>,
+  );
+  const key = view.getByRole("button", { name: "Original" });
+  expect(key.style.left).toBe(graphLeft(0.25));
+  expect(key.getAttribute("aria-pressed")).toBe("false");
+  fireEvent.click(key);
+  expect(key.getAttribute("aria-pressed")).toBe("true");
+  expect(scrub).not.toHaveBeenCalled();
+  view.unmount();
+});

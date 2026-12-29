@@ -293,6 +293,10 @@ def test_timeline_proposal_browser(editor, mode):
     capture = os.environ.get("CP_TIMELINE_CAPTURE_DIR") if mode == "editor" else None
     browser_token = editor.token
     concurrent_token = editor.login() if lidar_successor else ""
+    shared_lanes = {
+        "legacy-camera-progress": [],
+        "speed": [key["id"] for key in before.json()["motion_profile"]["keyframes"]],
+    }
     config = {
         "project": project.id,
         "backend": editor.url,
@@ -314,6 +318,7 @@ def test_timeline_proposal_browser(editor, mode):
         "anchorLabel": anchor["label"],
         "lanes": {
             "before": {
+                **shared_lanes,
                 "camera-aim": [keep, remove],
                 "depth-of-field": [
                     key["id"] for key in before.json()["camera_track"]["depth_of_field_keyframes"]
@@ -321,6 +326,7 @@ def test_timeline_proposal_browser(editor, mode):
                 "lidar": [lidar_id],
             },
             "after": {
+                **shared_lanes,
                 "camera-aim": [keep],
                 "camera-orientation": [ops[0]["timeline"]["id"], ops[1]["keyframe"]["id"]],
             },

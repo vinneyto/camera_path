@@ -311,6 +311,9 @@ export async function verifyTrajectoryReview({
       );
       const sheet = page.locator(".mobile-point-sheet");
       const scrub = page.getByRole("slider", { name: "Playback position" });
+      const expand = button("Expand timeline");
+      const collapse = button("Collapse timeline");
+      const restart = button("Restart");
       await waitRoute(true);
       await page.evaluate(async () => {
         await window.editor.ready();
@@ -359,7 +362,19 @@ export async function verifyTrajectoryReview({
         frames.beforeOrbitPlay = await frame();
         await button("Pause").tap();
         await sheet.waitFor();
-        await button("Restart").tap();
+        assert.equal(await restart.count(), 0);
+        await expand.tap();
+        assert.equal(await collapse.getAttribute("aria-expanded"), "true");
+        assert.equal(await restart.count(), 0);
+        const range = await scrub.boundingBox();
+        await scrub.tap({ position: { x: 2, y: range.height / 2 } });
+        await page.waitForFunction(
+          () => window.readReviewFrame().playback.elapsed === 0,
+        );
+        // Restore the compact bar for the inherited Camera View gestures.
+        await collapse.tap();
+        assert.equal(await expand.getAttribute("aria-expanded"), "false");
+        await verifySelection();
         await toggle.tap();
         await sheet.waitFor({ state: "hidden" });
         await checkPose(4, -3.1, -2.9);
@@ -401,8 +416,11 @@ export async function verifyTrajectoryReview({
         await checkPose(0, -3.1, -2.9);
       }
       await pressed("After").waitFor();
-      await button("Expand trajectory controls").tap();
+      await expand.tap();
+      assert.equal(await collapse.getAttribute("aria-expanded"), "true");
       await page.getByText("Read-only comparison", { exact: true }).waitFor();
+      assert.equal(await orbit.isEnabled(), true);
+      await verifySelection();
       assert.equal(await apply.count(), 0);
       frames.afterCamera = await frame();
       await screenshot("after-camera-view");
@@ -898,13 +916,17 @@ export async function verifyTrajectoryReview({
       "route point must be visibly clickable on the canvas",
     );
     await page.mouse.click(hit.x, hit.y);
-    await page.getByText("Read-only comparison", { exact: true }).waitFor();
-    assert.equal((await frame()).selectedTrajectory, true);
+    await page.waitForFunction(
+      () => window.readReviewFrame().selectedTrajectory,
+    );
     await page.mouse.click(hit.x, hit.y, { button: "right" });
     assert.equal(
       await page.getByText("Delete trajectory", { exact: true }).count(),
       0,
     );
+    await button("Expand timeline").click();
+    await page.getByText("Read-only comparison", { exact: true }).waitFor();
+    assert.equal((await frame()).selectedTrajectory, true);
     assert.equal(
       await pressed("After").count(),
       1,

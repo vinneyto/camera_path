@@ -256,8 +256,13 @@ it("keeps empty Before idle with no panel despite saved tracks, and restores dis
   });
   expect(button("View from trajectory camera").disabled).toBe(false);
   expect(button("Play").disabled).toBe(false);
-  tap("Expand trajectory controls");
+  tap("Expand timeline");
   expect(screen.getByText("Read-only comparison")).toBeTruthy();
+  expect(inspect()).toMatchObject({
+    selection,
+    camera: "orbit",
+    playing: false,
+  });
   expect(fetch).not.toHaveBeenCalled();
 });
 
