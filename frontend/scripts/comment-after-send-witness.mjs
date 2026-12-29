@@ -102,37 +102,50 @@ export function installAfterSettlement(discovery) {
   const nativeJson = Response.prototype.json;
   const generations = new WeakMap();
   const responses = new WeakMap();
-  const confirmations = new Map();
   const attempts = [];
   let generation = 0;
+  let currentProducer;
+  let confirmedBody;
+  let contentEpoch = 0;
   window.fetch = function (url, options) {
     const result = nativeFetch.apply(this, arguments);
     const signal = options?.signal;
     if (
       !signal ||
+      signal.aborted ||
       (options.method ?? "GET") !== "GET" ||
       typeof url !== "string" ||
       !URL.canParse(url, location.href)
     )
       return result;
     const target = new URL(url, location.href);
-    if (target.origin !== location.origin || target.pathname !== discovery)
-      return result;
+    if (target.origin !== location.origin) return result;
     let producer = generations.get(signal);
-    if (!producer) {
-      producer = { generation: ++generation, attempts: [] };
-      generations.set(signal, producer);
+    let attempt;
+    if (target.pathname === discovery) {
+      if (!producer) {
+        producer = { generation: ++generation, signal, attempts: [] };
+        generations.set(signal, producer);
+        currentProducer = producer;
+      }
+      attempt = {
+        id: attempts.length + 1,
+        generation: producer.generation,
+        signal,
+      };
+      attempts.push(attempt);
+      producer.attempts.push(attempt);
+    } else if (
+      producer !== currentProducer ||
+      !producer?.asset ||
+      producer.attempts.length !== 1 ||
+      target.pathname !== `/api/v1/library/${producer.asset.asset_id}`
+    ) {
+      return result;
     }
-    const attempt = {
-      id: attempts.length + 1,
-      generation: producer.generation,
-      signal,
-    };
-    attempts.push(attempt);
-    producer.attempts.push(attempt);
     void result.then(
       (response) => {
-        attempt.status = response.status;
+        if (attempt) attempt.status = response.status;
         if (response.status === 200)
           responses.set(response, { producer, attempt });
       },
@@ -148,16 +161,54 @@ export function installAfterSettlement(discovery) {
       void result
         .then((data) => {
           const { producer, attempt } = observed;
+          const current =
+            producer === currentProducer && !producer.signal.aborted;
+          if (!attempt) {
+            if (!current || producer.attempts.length !== 1) return;
+            const { asset_id, file_id } = producer.asset;
+            // This fixture has one ready GLB. Match its stable Library file,
+            // format and availability, not the renewable download URL.
+            const file = Array.isArray(data?.files)
+              ? data.files.find(({ id }) => id === file_id)
+              : null;
+            producer.hasFile = !!(
+              data?.id === asset_id &&
+              data.status === "ready" &&
+              file?.format === "glb" &&
+              file.download_url
+            );
+            return;
+          }
           attempt.revision = data?.scene_revision;
           attempt.at = performance.now();
-          if (attempt.signal.aborted || !Number.isSafeInteger(attempt.revision))
-            return;
+          if (!current || !Number.isSafeInteger(attempt.revision)) return;
           attempt.identity = JSON.stringify(data);
           const [first, second] = producer.attempts;
           // The natural producer reuses one signal for discover -> assets ->
           // confirm. A second generation's initial read is not confirmation.
-          if (attempt === second && first.identity === second.identity) {
-            confirmations.set(attempt.revision, { first, second });
+          if (attempt === first) {
+            const op = data.proposals?.[0]?.operations?.[0];
+            if (op?.op === "create_model") producer.asset = op.data?.asset;
+            // Incompatible discovery/lease breaks the acknowledged content
+            // lifetime; a later return to equal bytes cannot resurrect it.
+            if (confirmedBody !== first.identity) confirmedBody = undefined;
+          } else if (attempt === second) {
+            if (first.identity !== second.identity || !producer.hasFile) {
+              confirmedBody = undefined;
+              return;
+            }
+            if (confirmedBody !== first.identity) {
+              confirmedBody = first.identity;
+              contentEpoch++;
+            }
+            producer.confirmation = {
+              generation: second.generation,
+              first: first.id,
+              second: second.id,
+              at: second.at,
+              revision: second.revision,
+              contentEpoch,
+            };
           }
         })
         .catch(() => {});
@@ -213,15 +264,10 @@ export function installAfterSettlement(discovery) {
     const stamp = preview?.presentation;
     if (stamp && !ids.has(stamp)) ids.set(stamp, ++presentationId);
     const revision = Number(/^"(\d+)"$/.exec(preview?.etag)?.[1]);
-    const pair = confirmations.get(revision);
+    const pair = currentProducer?.confirmation;
     const confirmation =
-      pair && !pair.second.signal.aborted
-        ? {
-            generation: pair.second.generation,
-            first: pair.first.id,
-            second: pair.second.id,
-            at: pair.second.at,
-          }
+      pair && pair.revision === revision && !currentProducer.signal.aborted
+        ? pair
         : null;
     const comparison = canvas
       .closest("[data-project-scene]")
@@ -291,7 +337,10 @@ export function installAfterSettlement(discovery) {
       seen.confirmation.at < frame.started &&
       ack?.presentation === seen.presentation &&
       ack.renderer === seen.renderer &&
-      ack.confirmation.second === seen.confirmation.second &&
+      // The exact stamp's original native ack is not a request lease. An
+      // unchanged producer refresh still needs its own post-confirmation
+      // native repaint (below), but not a second rendered false→true edge.
+      ack.confirmation.contentEpoch === seen.confirmation.contentEpoch &&
       ack.sequence > expected.afterNative &&
       ack.sequence <= seen.sequence &&
       frame.number > expected.afterSample &&
