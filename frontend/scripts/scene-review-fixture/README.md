@@ -47,13 +47,14 @@ Use `npm ci` and `uv sync --locked` for the test dependencies. On a host lacking
 the default browser, set `CP_EDITOR_CHROMIUM_PATH` to an explicitly installed
 Chromium executable and record its version with the result.
 
-For project seconds playback, run `CP_TEST_TRAJECTORY_PREVIEW=1
-backend/.venv/bin/pytest -x -s integration/tests/test_project_timeline.py -k browser`
-from the repository root. The desktop and touch-emulated cases forward real
-revision-guarded editor writes through the disposable FastAPI fixture. They check
-the mounted seconds slider and native WebGL camera without capturing PNGs.
-They also check target creation, replacement, clearing, and repair of a retained
-missing scene point. WebGL checks authoring and the camera pose, not DOF pixels.
+For playback-only seconds timelines, run `CP_TEST_TRAJECTORY_PREVIEW=1
+backend/.venv/bin/pytest -x -s integration/tests/test_playback_only_timeline.py`
+from the repository root. The desktop and touch-emulated cases mount the timeline
+and native WebGL camera against disposable FastAPI/SQLite. Only the test's API
+client authors tracks; the browser can play, restart and seek but cannot author.
+The focused HTTP cases in `test_project_timeline.py` independently cover target
+creation, replacement, clearing, and repair of retained missing scene points.
+The WebGL fixture checks the fallback lane and camera poses, not DOF pixels.
 
 For the mixed-version rehearsal, set `CP_TIMELINE_PREDECESSOR` to a disposable
 source archive of the exact old revision (`810431e816107d1702df2dd554ae5651591bb7e0`

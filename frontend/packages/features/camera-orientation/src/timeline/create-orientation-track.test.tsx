@@ -20,7 +20,6 @@ describe("createOrientationTrack", () => {
     } as CompiledTrajectory;
 
     const track = createOrientationTrack({
-      onDeleteKeyframe: () => undefined,
       trajectory,
     });
 

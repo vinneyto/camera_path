@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 // A fresh mounted editor reads the specific save from disposable HTTP/SQLite.
 // This lane never supplies tracks, poses, pick results, or pixels to the app.
 export async function verifyPersistedVisibility(page, origin, config) {
-  const { backend, project, group, target, control, etag, authoredTime } =
+  const { backend, project, group, target, control, etag, hideTime, showTime } =
     config;
   assert.equal(new URL(backend).hostname, "127.0.0.1");
   const token = process.env.CP_VISIBILITY_BROWSER_TOKEN;
@@ -92,9 +92,12 @@ export async function verifyPersistedVisibility(page, origin, config) {
       console.error("Viewport bootstrap reads:", reads);
       throw error;
     });
-  const before = await seek(authoredTime - timeTolerance, true);
-  const hidden = await seek(authoredTime, false);
-  const backward = await seek(authoredTime - timeTolerance, true);
+  const before = await seek(hideTime - timeTolerance, true);
+  const hidden = await seek(hideTime, false);
+  const beforeShow = await seek(showTime - timeTolerance, false);
+  const shown = await seek(showTime, true);
+  const backwardHidden = await seek(hideTime, false);
+  const backward = await seek(hideTime - timeTolerance, true);
   await page.waitForFunction(
     () => window.editor?.getStatus().state === "ready",
   );
@@ -106,12 +109,17 @@ export async function verifyPersistedVisibility(page, origin, config) {
   );
   assert.match(canonicalError, /canonical capture is unavailable/i);
   assert.deepEqual(backward, before);
+  assert.deepEqual(backwardHidden, hidden);
   assert.equal(before.group, null);
   assert.equal(hidden.group, false);
+  assert.equal(beforeShow.group, false);
+  assert.equal(shown.group, true);
   assert.ok(before.pixels.target[0] > before.pixels.target[2] + 30);
   assert.ok(before.pixels.control[2] > before.pixels.control[0] + 30);
   assert.deepEqual(hidden.pixels.target, before.pixels.child);
   assert.deepEqual(hidden.pixels.control, before.pixels.control);
+  assert.deepEqual(beforeShow.pixels, hidden.pixels);
+  assert.deepEqual(shown.pixels, before.pixels);
   for (const path of [root, scenePath, compiledPath])
     assert.ok(
       reads.some(
@@ -128,7 +136,10 @@ export async function verifyPersistedVisibility(page, origin, config) {
       (track) =>
         track?.target.kind === "group" &&
         track.keys.some(
-          (key) => key.time_seconds === authoredTime && key.value === false,
+          (key) => key.time_seconds === hideTime && key.value === false,
+        ) &&
+        track.keys.some(
+          (key) => key.time_seconds === showTime && key.value === true,
         ),
     ),
   );
@@ -137,6 +148,9 @@ export async function verifyPersistedVisibility(page, origin, config) {
     etag,
     before,
     hidden,
+    beforeShow,
+    shown,
+    backwardHidden,
     backward,
     canonicalError,
     writes: unexpected.length,

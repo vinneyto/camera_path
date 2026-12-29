@@ -6,15 +6,11 @@ import { AimKeyframeMarker } from "@camera-path/feature-camera-aim/timeline/aim-
 import type { KeyframeTrackDescriptor } from "@camera-path/types/timeline-track";
 
 interface CreateAimTrackOptions {
-  deletingKeyframeId?: string;
-  onDeleteKeyframe: (keyframeId: string) => void;
   project: AimTimelineInput["project"];
   trajectory: AimTimelineInput["trajectory"];
 }
 
 export function createAimTrack({
-  deletingKeyframeId,
-  onDeleteKeyframe,
   project,
   trajectory,
 }: CreateAimTrackOptions): KeyframeTrackDescriptor {
@@ -30,8 +26,6 @@ export function createAimTrack({
 
   return {
     color: "var(--chart-aim)",
-    deleteLabel: "Delete camera aim keyframe",
-    deletingKeyframeId,
     emptyState:
       keyframes.length === 0
         ? `${getAimLabel(trajectory.camera_track.default_aim, project)} across the whole trajectory`
@@ -40,7 +34,6 @@ export function createAimTrack({
     id: "camera-aim",
     keyframes,
     lineY: 10,
-    onDeleteKeyframe,
     renderMarker: () => <AimKeyframeMarker />,
     summary: keyframes.length
       ? `${keyframes.length} key${keyframes.length === 1 ? "" : "s"}`

@@ -24,6 +24,7 @@ import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { useCanonicalViewportFrame } from "./use-canonical-viewport-frame";
+import { AuthProvider } from "@camera-path/api/identity/auth-provider";
 
 vi.mock("@camera-path/store", async (load) => ({
   ...(await load<typeof import("@camera-path/store")>()),
@@ -84,7 +85,9 @@ function setup(
     ...renderHook(useCanonicalViewportFrame, {
       initialProps,
       wrapper: ({ children }: { children: ReactNode }) => (
-        <QueryClientProvider client={client}>{children}</QueryClientProvider>
+        <QueryClientProvider client={client}>
+          <AuthProvider>{children}</AuthProvider>
+        </QueryClientProvider>
       ),
     }),
   };
@@ -240,7 +243,7 @@ it("keeps a mixed Apply held until the latest anchor list matches the scene and 
   await waitFor(() => expect(result.current.successorCurrent).toBe(false));
 });
 
-it("pins the exact LiDAR snapshot for a granular successor, including explicit absence", async () => {
+it("keeps paired visibility while fencing a granular successor on the exact LiDAR snapshot", async () => {
   const { result, initialProps, rerender } = setup();
   const lidarKey = getGetLidarTimelineQueryKey(projectId);
   const lidar = (
@@ -257,8 +260,27 @@ it("pins the exact LiDAR snapshot for a granular successor, including explicit a
     vertical_resolution: 8,
     vertical_fov_deg: 42,
   });
-  const legacy = route(13).data;
-  const heldTrajectory = { ...legacy, lidar_timeline: readded.data };
+  const saved = route(13, true);
+  saved.data.timeline = {
+    duration_seconds: 10,
+    camera_progress: null,
+    visibility_tracks: [
+      {
+        property: "visible",
+        target: { kind: "group", id: "assembly" },
+        keys: [{ id: "hide", time_seconds: 2, value: false }],
+      },
+    ],
+  };
+  act(() => {
+    client.setQueryData(sceneKey, scene(13));
+    client.setQueryData(routeKey, saved);
+    client.setQueryData(projectKey, metadata(13));
+  });
+  await waitFor(() =>
+    expect(result.current.lastPairedTrajectory).toBe(saved.data),
+  );
+  const heldTrajectory = { ...saved.data, lidar_timeline: readded.data };
   const successor = { objects: [] };
   rememberAnnouncedProjectRevision(projectId, 15);
   act(() => {
@@ -286,6 +308,7 @@ it("pins the exact LiDAR snapshot for a granular successor, including explicit a
   rerender(props);
   expect(result.current.successorCurrent).toBe(false);
   expect(result.current.authoritativeLidar).toBeUndefined();
+  expect(result.current.lastPairedTrajectory).toBe(saved.data);
   act(() => client.setQueryData(lidarKey, lidar(15, undefined)));
   expect(result.current.successorCurrent).toBe(false);
   act(() => client.setQueryData(lidarKey, readded));
@@ -294,6 +317,8 @@ it("pins the exact LiDAR snapshot for a granular successor, including explicit a
   await waitFor(() => expect(result.current.successorCurrent).toBe(true));
   expect(result.current.authoritativeLidar).toBe(client.getQueryData(lidarKey));
   expect(result.current.authoritativeLidar?.data).toEqual(readded.data);
+  expect(result.current.authoritativeTrajectory?.revision).toBe(15);
+  expect(result.current.lastPairedTrajectory).toBe(saved.data);
   const committed = result.current.evidenceCurrent;
   expect(committed()).toBe(true);
   // Change only the LiDAR cache after React committed, but before submission.
@@ -320,12 +345,19 @@ it("pins the exact LiDAR snapshot for a granular successor, including explicit a
     ...props,
     handoff: {
       ...props.handoff,
-      held: { objects: [], trajectory: legacy },
-      heldTrajectory: legacy,
+      held: { objects: [], trajectory: saved.data },
+      heldTrajectory: saved.data,
     },
   });
   expect(result.current.successorCurrent).toBe(true);
   expect(result.current.authoritativeLidar).toBeUndefined();
+  rerender({ ...initialProps, handoff: null, pending: null });
+  await waitFor(() =>
+    expect(result.current.lastPairedTrajectory?.revision).toBe(15),
+  );
+  expect(
+    result.current.lastPairedTrajectory?.timeline?.visibility_tracks,
+  ).toBeUndefined();
 });
 
 it("distinguishes an empty saved route from pending and failed data", async () => {

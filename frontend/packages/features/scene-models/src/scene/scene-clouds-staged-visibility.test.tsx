@@ -91,7 +91,7 @@ it("keeps a hidden late failure out of the shared retry and reconsiders only the
   let show = false;
   let automaticAvailable = true;
   const automatic = vi.fn();
-  const publishFailure = vi.fn((id: string, _error: Error) => {
+  const publishFailure = vi.fn<(id: string, error: Error) => void>((id) => {
     if (automaticAvailable) {
       automaticAvailable = false;
       automatic(id);

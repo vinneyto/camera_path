@@ -31,7 +31,12 @@ export function ProjectWorkspace({
   const { webGpuTileRenderer, ready: settingsReady } = useUserSettings();
   const projectQuery = useProjectQuery(projectId);
   const trajectoryQuery = useCompiledTrajectoryQuery(projectId);
-  const project = projectQuery.data;
+  // The LiDAR exception applies only while the independently loaded compiled
+  // trajectory is healthy as well.
+  const project =
+    projectQuery.lidarUnavailable && trajectoryQuery.error
+      ? undefined
+      : projectQuery.data;
   useProjectUpdates(projectId, project !== undefined);
   useCommentUpdates(
     project?.id === projectId ? project.id : undefined,

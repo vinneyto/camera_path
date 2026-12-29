@@ -290,7 +290,9 @@ def test_ungroup_and_asset_removal_retire_only_their_own_visibility_targets(edit
     ]
 
 
-@pytest.mark.skipif(not PREDECESSOR, reason="requires exact #484 backend source archive")
+@pytest.mark.skipif(
+    not PREDECESSOR, reason="requires exact playback-only predecessor source archive"
+)
 def test_visibility_exact_predecessor_cannot_be_a_writable_rollback(editor):
     predecessor = Path(PREDECESSOR).resolve()
     project = editor.project()

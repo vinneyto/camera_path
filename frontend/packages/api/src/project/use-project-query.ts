@@ -2,7 +2,6 @@
 import {
   useGetAimTimeline,
   useGetDepthOfFieldTimeline,
-  useGetLidarTimeline,
   useGetOrientationTimeline,
   useGetProject,
   useGetSpeedTimeline,
@@ -11,8 +10,12 @@ import {
   useListChatMessages,
   useListScenePoints,
 } from "@camera-path/api/client/generated/client";
-import { rememberProjectRevision } from "@camera-path/api/client/orval-fetch";
+import {
+  ApiError,
+  rememberProjectRevision,
+} from "@camera-path/api/client/orval-fetch";
 import { projectKeys } from "@camera-path/api/project/project-keys";
+import { useLidarTimelineQuery } from "@camera-path/api/resources/use-lidar-timeline-query";
 import type { Project } from "@camera-path/types/project";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
@@ -27,7 +30,7 @@ export function useProjectQuery(projectId: string) {
   const aim = useGetAimTimeline(projectId);
   const orientation = useGetOrientationTimeline(projectId);
   const depthOfField = useGetDepthOfFieldTimeline(projectId);
-  const lidar = useGetLidarTimeline(projectId);
+  const lidar = useLidarTimelineQuery(projectId, { establishWorkspace: true });
   const chat = useListChatMessages(projectId);
   const queries = [
     metadata,
@@ -70,9 +73,23 @@ export function useProjectQuery(projectId: string) {
     });
   }, [revisionSignature, projectId, queryClient]);
   const pending = queries.some((query) => query.isPending);
-  const error = queries.find((query) => query.error)?.error ?? null;
+  // An isolated LiDAR outage must not tear down the established workspace or
+  // its revision stream. The displayed timeline still requires a matching ETag.
+  const lidarUnavailable =
+    lidar.readableInScope &&
+    lidar.isRefetchError &&
+    lidar.error instanceof ApiError &&
+    lidar.error.status === 503 &&
+    lidar.data.status === 200 &&
+    metadata.data?.status === 200 &&
+    metadata.data.data.id === projectId;
+  const error =
+    queries.find((query) => query !== lidar && query.error)?.error ??
+    lidar.denied ??
+    (lidarUnavailable ? null : lidar.error);
+  const isPending = pending || (!error && lidar.isConfirmingWorkspaceRead);
   const data =
-    !pending && !error
+    !isPending && !error
       ? (() => {
           const project = metadata.data!.data as {
             id: string;
@@ -117,14 +134,13 @@ export function useProjectQuery(projectId: string) {
                     .data as import("@camera-path/types/api").DepthOfFieldTimeline
                 ).keyframes ?? {},
               lidar_keyframe:
-                (
-                  lidar.data!
-                    .data as import("@camera-path/types/api").LidarTimeline
-                ).lidar_keyframe ?? null,
+                (!lidarUnavailable && lidar.data?.status === 200
+                  ? lidar.data.data.lidar_keyframe
+                  : null) ?? null,
             },
             chat_history: chat.data!.data,
           } as Project;
         })()
       : undefined;
-  return { data, isPending: pending, error };
+  return { data, isPending, error, lidarUnavailable };
 }

@@ -13,18 +13,9 @@ import {
 import type { CompiledTrajectory } from "@camera-path/types/trajectory";
 import { PATCH, GET } from "@/app/api/v1/[...path]/route";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import {
-  act,
-  cleanup,
-  fireEvent,
-  render,
-  renderHook,
-  screen,
-  waitFor,
-} from "@testing-library/react";
+import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { NextRequest } from "next/server";
 import { afterEach, expect, it, vi } from "vitest";
-import { ProjectTimelineEditor } from "../../../../packages/features/playback/src/ui/project-timeline-editor";
 
 const origin = "https://timeline.test";
 const backend = process.env.CP_TIMELINE_SAVE_BACKEND ?? "http://127.0.0.1:8000";
@@ -259,26 +250,11 @@ function setup() {
       tag: response.headers.get("ETag")!,
     };
   };
-  const independent = async (patch: object) => {
-    const { tag } = await read();
-    const response = await upstream(new URL(timelinePath, backend), {
-      method: "PATCH",
-      headers: {
-        Authorization: `Bearer ${token.B}`,
-        "If-Match": tag,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify(patch),
-    });
-    expect(response.status).toBe(200);
-    return read();
-  };
   return {
     Providers,
     store,
     client,
     read,
-    independent,
     browserWrites,
     forwarded,
     requested,
@@ -387,171 +363,3 @@ it.each([
       expect(result.current.auth.canEdit).toBe(true);
   }
 });
-
-it("retains the range draft when an independently saved bokeh arrives", async () => {
-  const fixture = setup();
-  const { Providers, browserWrites, forwarded } = fixture;
-  const original = await fixture.read();
-  const focus = original.data.timeline!.depth_of_field;
-  if (!focus || focus === "legacy") throw new Error("Focus track required");
-  const editor = (trajectory: CompiledTrajectory) => (
-    <Providers>
-      <ProjectTimelineEditor
-        trajectory={trajectory}
-        duration={10}
-        onSeek={() => {}}
-      />
-    </Providers>
-  );
-  const view = render(editor(original.data));
-  await waitFor(() =>
-    expect(fixture.client.getQueryData(editorSessionQueryKey)).toMatchObject({
-      username: expect.any(String),
-    }),
-  );
-  fireEvent.click(screen.getByText("Timeline settings"));
-  fireEvent.click(screen.getByRole("button", { name: "3 s · bokeh 6" }));
-  const range = () => screen.getByLabelText("Focus range") as HTMLInputElement;
-  const save = () =>
-    screen.getByRole("button", { name: "Save depth of field key" });
-  fireEvent.change(range(), { target: { value: "0.5" } });
-  const concurrent = await fixture.independent({
-    depth_of_field: {
-      ...focus,
-      keys: focus.keys.map(({ focus_position: _position, ...key }) =>
-        key.id === "focus" ? { ...key, bokeh_scale: 12 } : key,
-      ),
-    },
-  });
-  view.rerender(editor(concurrent.data));
-  screen.getByRole("button", { name: "3 s · bokeh 12" });
-  await act(async () => {
-    fireEvent.click(save());
-  });
-  await waitFor(() => expect(save().closest("fieldset")?.disabled).toBe(false));
-  const blocked = await fixture.read();
-  console.info(
-    JSON.stringify({
-      scenario: "focus refresh",
-      original: original.tag,
-      concurrent: concurrent.tag,
-      blocked: blocked.tag,
-      browserWrites,
-      forwarded,
-      depth: blocked.data.timeline?.depth_of_field,
-    }),
-  );
-  expect(blocked).toEqual(concurrent);
-  expect(browserWrites).toEqual([]);
-  expect(range().value).toBe("0.5");
-  expect(screen.getByRole("status").textContent).toMatch(/changed/i);
-  fireEvent.click(screen.getByRole("button", { name: "Rebase draft" }));
-  expect(browserWrites).toEqual([]);
-  expect(range().value).toBe("0.5");
-  expect((screen.getByLabelText("Bokeh") as HTMLInputElement).value).toBe("12");
-  await act(async () => {
-    fireEvent.click(save());
-  });
-  await waitFor(() => {
-    expect(screen.queryByRole("alert")).toBeNull();
-    expect(browserWrites).toEqual([{ match: concurrent.tag, editor: "A" }]);
-    expect(save().closest("fieldset")?.disabled).toBe(false);
-  });
-  const expected = {
-    ...focus,
-    keys: focus.keys.map((key) =>
-      key.id === "focus"
-        ? { ...key, bokeh_scale: 12, focus_range_scale: 0.5 }
-        : key,
-    ),
-  };
-  await waitFor(async () =>
-    expect((await fixture.read()).data.timeline!.depth_of_field).toEqual(
-      expected,
-    ),
-  );
-});
-
-it.each([
-  [
-    "orientation removed",
-    "Orientation time (s)",
-    "Yaw (°)",
-    "42",
-    "Save orientation key",
-  ],
-  [
-    "progress replaced",
-    "Time (s)",
-    "Progress (0–1)",
-    "0.8",
-    "Save progress key",
-  ],
-  [
-    "focus replaced",
-    "Focus time (s)",
-    "Focus range",
-    "0.5",
-    "Save depth of field key",
-  ],
-] as const)(
-  "does not repurpose the draft after %s",
-  async (scenario, time, field, value, submit) => {
-    const fixture = setup();
-    const { Providers } = fixture;
-    const original = await fixture.read();
-    const editor = (trajectory: CompiledTrajectory) => (
-      <Providers>
-        <ProjectTimelineEditor
-          trajectory={trajectory}
-          duration={10}
-          onSeek={() => {}}
-        />
-      </Providers>
-    );
-    const view = render(editor(original.data));
-    fireEvent.click(screen.getByText("Timeline settings"));
-    fireEvent.change(screen.getByLabelText(time, { exact: true }), {
-      target: { value: "3" },
-    });
-    fireEvent.change(screen.getByLabelText(field, { exact: true }), {
-      target: { value },
-    });
-    const change =
-      scenario === "orientation removed"
-        ? { orientation: { kind: "camera_orientation", keys: [] } }
-        : scenario === "progress replaced"
-          ? {
-              camera_progress: {
-                kind: "camera_progress",
-                keys: [{ id: "new", time_seconds: 3, progress: 0.4 }],
-              },
-            }
-          : {
-              depth_of_field: {
-                kind: "depth_of_field",
-                keys: [{ id: "new", time_seconds: 3, bokeh_scale: 19 }],
-              },
-            };
-    const concurrent = await fixture.independent(change);
-    view.rerender(editor(concurrent.data));
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: submit }));
-    });
-    await waitFor(() =>
-      expect(
-        screen.getByRole("button", { name: submit }).closest("fieldset")
-          ?.disabled,
-      ).toBe(false),
-    );
-    const after = await fixture.read();
-    expect(fixture.browserWrites).toEqual([]);
-    expect(after).toEqual(concurrent);
-    expect(
-      (screen.getByLabelText(field, { exact: true }) as HTMLInputElement).value,
-    ).toBe(value);
-    expect(screen.queryByRole("button", { name: "Rebase draft" })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Discard draft" }));
-    expect(fixture.browserWrites).toEqual([]);
-  },
-);

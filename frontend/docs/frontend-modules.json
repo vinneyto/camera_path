@@ -61,7 +61,6 @@
         "packages/actions/src/mutations/lidar/use-lidar-timeline.ts",
         "packages/actions/src/mutations/projects/use-create-project.ts",
         "packages/actions/src/mutations/projects/use-patch-project-timeline.ts",
-        "packages/actions/src/mutations/projects/use-save-visibility-tracks.ts",
         "packages/actions/src/mutations/projects/use-set-project-cover.ts",
         "packages/actions/src/mutations/scene-models/matches-scene-object-transform.ts",
         "packages/actions/src/mutations/scene-models/use-scene-group-mutation.ts",
@@ -81,6 +80,7 @@
         "packages/actions/src/update-comment-preview-surfaces.ts",
         "packages/actions/src/use-cloud-placement.ts",
         "packages/actions/src/use-comment-scene-review.ts",
+        "packages/actions/src/use-displayed-timeline.ts",
         "packages/actions/src/use-on-scene-write-retirement.ts",
         "packages/actions/src/use-scene-write-guard.ts",
         "packages/actions/src/use-scene-write-mutation.ts",
@@ -586,24 +586,6 @@
           "kind": "action",
           "package": "@camera-path/actions",
           "definition": {
-            "file": "packages/actions/src/mutations/projects/use-save-visibility-tracks.ts",
-            "line": 66,
-            "column": 7
-          },
-          "usages": [
-            {
-              "file": "packages/actions/src/mutations/projects/use-save-visibility-tracks.ts",
-              "line": 74,
-              "column": 9,
-              "expression": "assertAllowed"
-            }
-          ]
-        },
-        {
-          "name": "assertAllowed",
-          "kind": "action",
-          "package": "@camera-path/actions",
-          "definition": {
             "file": "packages/actions/src/use-scene-write-mutation.ts",
             "line": 56,
             "column": 7
@@ -674,36 +656,6 @@
               "line": 72,
               "column": 9,
               "expression": "review.assertCurrent"
-            }
-          ]
-        },
-        {
-          "name": "assertReviewed",
-          "kind": "action",
-          "package": "@camera-path/actions",
-          "definition": {
-            "file": "packages/actions/src/mutations/projects/use-save-visibility-tracks.ts",
-            "line": 73,
-            "column": 7
-          },
-          "usages": [
-            {
-              "file": "packages/actions/src/mutations/projects/use-save-visibility-tracks.ts",
-              "line": 99,
-              "column": 7,
-              "expression": "assertReviewed"
-            },
-            {
-              "file": "packages/actions/src/mutations/projects/use-save-visibility-tracks.ts",
-              "line": 104,
-              "column": 7,
-              "expression": "assertReviewed"
-            },
-            {
-              "file": "packages/actions/src/mutations/projects/use-save-visibility-tracks.ts",
-              "line": 123,
-              "column": 7,
-              "expression": "assertReviewed"
             }
           ]
         },
@@ -5238,42 +5190,6 @@
           ]
         },
         {
-          "name": "readCapability",
-          "kind": "action",
-          "package": "@camera-path/actions",
-          "definition": {
-            "file": "packages/actions/src/mutations/projects/use-save-visibility-tracks.ts",
-            "line": 40,
-            "column": 9
-          },
-          "usages": [
-            {
-              "file": "packages/actions/src/mutations/projects/use-save-visibility-tracks.ts",
-              "line": 100,
-              "column": 11,
-              "expression": "readCapability"
-            },
-            {
-              "file": "packages/actions/src/mutations/projects/use-save-visibility-tracks.ts",
-              "line": 107,
-              "column": 11,
-              "expression": "readCapability"
-            },
-            {
-              "file": "packages/actions/src/mutations/projects/use-save-visibility-tracks.ts",
-              "line": 124,
-              "column": 11,
-              "expression": "readCapability"
-            },
-            {
-              "file": "packages/actions/src/mutations/projects/use-save-visibility-tracks.ts",
-              "line": 165,
-              "column": 24,
-              "expression": "readCapability"
-            }
-          ]
-        },
-        {
           "name": "readEditorSettings",
           "kind": "action",
           "package": "@camera-path/actions",
@@ -6055,36 +5971,6 @@
               "file": "packages/actions/src/mutations/projects/use-patch-project-timeline.ts",
               "line": 86,
               "column": 15,
-              "expression": "retired"
-            }
-          ]
-        },
-        {
-          "name": "retired",
-          "kind": "action",
-          "package": "@camera-path/actions",
-          "definition": {
-            "file": "packages/actions/src/mutations/projects/use-save-visibility-tracks.ts",
-            "line": 69,
-            "column": 13
-          },
-          "usages": [
-            {
-              "file": "packages/actions/src/mutations/projects/use-save-visibility-tracks.ts",
-              "line": 76,
-              "column": 17,
-              "expression": "retired"
-            },
-            {
-              "file": "packages/actions/src/mutations/projects/use-save-visibility-tracks.ts",
-              "line": 118,
-              "column": 17,
-              "expression": "retired"
-            },
-            {
-              "file": "packages/actions/src/mutations/projects/use-save-visibility-tracks.ts",
-              "line": 120,
-              "column": 70,
               "expression": "retired"
             }
           ]
@@ -7792,12 +7678,6 @@
               "expression": "useSceneWriteMutation"
             },
             {
-              "file": "packages/actions/src/mutations/projects/use-save-visibility-tracks.ts",
-              "line": 52,
-              "column": 20,
-              "expression": "useSceneWriteMutation"
-            },
-            {
               "file": "packages/actions/src/mutations/scene-models/use-scene-group-mutation.ts",
               "line": 51,
               "column": 20,
@@ -7836,12 +7716,6 @@
               "expression": "useAuth()"
             },
             {
-              "file": "packages/actions/src/mutations/projects/use-save-visibility-tracks.ts",
-              "line": 38,
-              "column": 34,
-              "expression": "useAuth()"
-            },
-            {
               "file": "packages/actions/src/mutations/scene-models/use-scene-group-mutation.ts",
               "line": 27,
               "column": 43,
@@ -7852,6 +7726,24 @@
               "line": 39,
               "column": 31,
               "expression": "useAuth()"
+            }
+          ]
+        },
+        {
+          "name": "useDisplayedLidarTimeline",
+          "kind": "api-hook",
+          "package": "@camera-path/api",
+          "definition": {
+            "file": "packages/api/src/resources/use-displayed-lidar-timeline.ts",
+            "line": 6,
+            "column": 1
+          },
+          "usages": [
+            {
+              "file": "packages/actions/src/use-displayed-timeline.ts",
+              "line": 11,
+              "column": 5,
+              "expression": "useDisplayedLidarTimeline()"
             }
           ]
         },
@@ -9654,13 +9546,11 @@
         "packages/api/src/project/project-keys.ts",
         "packages/api/src/project/project-queries.ts",
         "packages/api/src/project/read-project-timeline-capability.ts",
-        "packages/api/src/project/read-visibility-track-capability.ts",
         "packages/api/src/project/use-compiled-trajectory-query.ts",
         "packages/api/src/project/use-project-query.ts",
         "packages/api/src/project/use-project-timeline-capability.ts",
         "packages/api/src/project/use-project-updates.ts",
         "packages/api/src/project/use-projects-query.ts",
-        "packages/api/src/project/use-visibility-track-capability.ts",
         "packages/api/src/resources/assert-review-panorama.ts",
         "packages/api/src/resources/index.ts",
         "packages/api/src/resources/parse-comment-event.ts",
@@ -9684,6 +9574,7 @@
         "packages/api/src/resources/use-jobs-catalog.ts",
         "packages/api/src/resources/use-library-asset-resource.ts",
         "packages/api/src/resources/use-library-catalog.ts",
+        "packages/api/src/resources/use-lidar-timeline-query.ts",
         "packages/api/src/resources/use-lidar-timeline-resource.ts",
         "packages/api/src/resources/use-orientation-timeline.ts",
         "packages/api/src/resources/use-project-generation-jobs.ts",
@@ -9733,6 +9624,12 @@
               "line": 8,
               "column": 33,
               "expression": "useAuth()"
+            },
+            {
+              "file": "packages/api/src/resources/use-lidar-timeline-query.ts",
+              "line": 89,
+              "column": 43,
+              "expression": "useAuth()"
             }
           ]
         },
@@ -9766,8 +9663,8 @@
           "usages": [
             {
               "file": "packages/api/src/resources/use-displayed-lidar-timeline.ts",
-              "line": 8,
-              "column": 51,
+              "line": 9,
+              "column": 5,
               "expression": "useDisplayedTrajectory()"
             }
           ]
@@ -9784,7 +9681,7 @@
           "usages": [
             {
               "file": "packages/api/src/project/use-project-query.ts",
-              "line": 27,
+              "line": 30,
               "column": 15,
               "expression": "useGetAimTimeline(projectId)"
             },
@@ -9850,7 +9747,7 @@
           "usages": [
             {
               "file": "packages/api/src/project/use-project-query.ts",
-              "line": 29,
+              "line": 32,
               "column": 24,
               "expression": "useGetDepthOfFieldTimeline(projectId)"
             },
@@ -9909,16 +9806,10 @@
           },
           "usages": [
             {
-              "file": "packages/api/src/project/use-project-query.ts",
-              "line": 30,
+              "file": "packages/api/src/resources/use-lidar-timeline-query.ts",
+              "line": 96,
               "column": 17,
-              "expression": "useGetLidarTimeline(projectId)"
-            },
-            {
-              "file": "packages/api/src/resources/use-lidar-timeline-resource.ts",
-              "line": 5,
-              "column": 17,
-              "expression": "useGetLidarTimeline(useProjectId(id))"
+              "expression": "useGetLidarTimeline<Response, ApiError>(projectId, {\n    query: {\n      ...options,\n      behavior: {\n        onFetch(fetch, owner) {\n          // Bind the initiating scope before TanStack can pause an offline\n          // cycle. queryFn runs only on transport and may see a replacement.\n          rememberPublicStartup(owner, fetch, {\n            owner: session,\n            scope: session.read(),\n          });\n        },\n      },\n      async queryFn({ signal, client: fetchClient, queryKey }) {\n        const owner = fetchClient\n          .getQueryCache()\n          .find({ queryKey, exact: true });\n        const startingScope = session.read();\n        try {\n          const response = await getLidarTimeline(projectId, { signal });\n          const currentScope = session.read();\n          const startup = publicStartupReads.get(signal);\n          if (\n            owner &&\n            !signal.aborted &&\n            isReadInScope(startingScope, currentScope) &&\n            (isSettled(startingScope) ||\n              (startup?.owner === session &&\n                isReadInScope(startup.scope, startingScope) &&\n                isReadInScope(startup.scope, currentScope) &&\n                !evidence.has(owner))) &&\n            response.status === 200\n          )\n            evidence.set(owner, { owner: session, scope: startingScope });\n          return response;\n        } catch (error) {\n          if (\n            owner &&\n            !signal.aborted &&\n            error instanceof ApiError &&\n            [401, 403, 404].includes(error.status)\n          ) {\n            // Record the denial at the first response, not the last retry's error.\n            // A 401 expires the session in transport before reaching this catch.\n            // It must still revoke the previous success for this query.\n            const previous = evidence.get(owner);\n            evidence.set(owner, {\n              denial:\n                previous && \"denial\" in previous ? previous.denial : error,\n            });\n          }\n          throw error;\n        }\n      },\n    },\n  })"
             }
           ]
         },
@@ -9934,7 +9825,7 @@
           "usages": [
             {
               "file": "packages/api/src/project/use-project-query.ts",
-              "line": 28,
+              "line": 31,
               "column": 23,
               "expression": "useGetOrientationTimeline(projectId)"
             },
@@ -9958,7 +9849,7 @@
           "usages": [
             {
               "file": "packages/api/src/project/use-project-query.ts",
-              "line": 22,
+              "line": 25,
               "column": 20,
               "expression": "useGetProject(projectId)"
             }
@@ -9994,7 +9885,7 @@
           "usages": [
             {
               "file": "packages/api/src/project/use-project-query.ts",
-              "line": 26,
+              "line": 29,
               "column": 17,
               "expression": "useGetSpeedTimeline(projectId)"
             },
@@ -10018,7 +9909,7 @@
           "usages": [
             {
               "file": "packages/api/src/project/use-project-query.ts",
-              "line": 25,
+              "line": 28,
               "column": 22,
               "expression": "useGetTrajectory(projectId)"
             },
@@ -10027,6 +9918,30 @@
               "line": 5,
               "column": 17,
               "expression": "useGetTrajectory(useProjectId(id))"
+            }
+          ]
+        },
+        {
+          "name": "useLidarTimelineQuery",
+          "kind": "api-hook",
+          "package": "@camera-path/api",
+          "definition": {
+            "file": "packages/api/src/resources/use-lidar-timeline-query.ts",
+            "line": 81,
+            "column": 1
+          },
+          "usages": [
+            {
+              "file": "packages/api/src/project/use-project-query.ts",
+              "line": 33,
+              "column": 17,
+              "expression": "useLidarTimelineQuery(projectId, { establishWorkspace: true })"
+            },
+            {
+              "file": "packages/api/src/resources/use-lidar-timeline-resource.ts",
+              "line": 6,
+              "column": 17,
+              "expression": "useLidarTimelineQuery(projectId)"
             }
           ]
         },
@@ -10060,7 +9975,7 @@
           "usages": [
             {
               "file": "packages/api/src/project/use-project-query.ts",
-              "line": 23,
+              "line": 26,
               "column": 19,
               "expression": "useListAnchors(projectId)"
             },
@@ -10102,7 +10017,7 @@
           "usages": [
             {
               "file": "packages/api/src/project/use-project-query.ts",
-              "line": 31,
+              "line": 34,
               "column": 16,
               "expression": "useListChatMessages(projectId)"
             },
@@ -10258,7 +10173,7 @@
           "usages": [
             {
               "file": "packages/api/src/project/use-project-query.ts",
-              "line": 24,
+              "line": 27,
               "column": 18,
               "expression": "useListScenePoints(projectId)"
             },
@@ -10419,7 +10334,7 @@
             {
               "file": "packages/api/src/resources/use-lidar-timeline-resource.ts",
               "line": 5,
-              "column": 37,
+              "column": 21,
               "expression": "useProjectId(id)"
             },
             {
@@ -12319,115 +12234,25 @@
       "root": "packages/features/camera-aim",
       "entrypoint": "packages/features/camera-aim/src/index.ts",
       "files": [
-        "packages/features/camera-aim/src/commands/remove-aim-command.tsx",
         "packages/features/camera-aim/src/index.ts",
         "packages/features/camera-aim/src/timeline/aim-keyframe-marker.tsx",
         "packages/features/camera-aim/src/timeline/create-aim-track.tsx",
         "packages/features/camera-aim/src/timeline/timeline.tsx"
       ],
       "slots": {
-        "project": {
-          "commands": [
-            {
-              "name": "RemoveAimCommand",
-              "file": "packages/features/camera-aim/src/commands/remove-aim-command.tsx",
-              "line": 7,
-              "column": 1
-            }
-          ]
-        },
         "timeline": {
           "tracks": [
             {
               "name": "CameraAimTimeline",
               "file": "packages/features/camera-aim/src/timeline/timeline.tsx",
-              "line": 11,
+              "line": 10,
               "column": 1
             }
           ]
         }
       },
-      "actions": [
-        {
-          "name": "useDeleteAimTimelineMutation",
-          "kind": "hook",
-          "package": "@camera-path/actions",
-          "definition": {
-            "file": "packages/actions/src/mutations/camera-aim/use-delete-aim-timeline.ts",
-            "line": 8,
-            "column": 1
-          },
-          "usages": [
-            {
-              "file": "packages/features/camera-aim/src/commands/remove-aim-command.tsx",
-              "line": 10,
-              "column": 20,
-              "expression": "useDeleteAimTimelineMutation"
-            }
-          ]
-        },
-        {
-          "name": "useDeleteCameraKeyframeMutation",
-          "kind": "hook",
-          "package": "@camera-path/actions",
-          "definition": {
-            "file": "packages/actions/src/deletions/api/use-delete-camera-keyframe.ts",
-            "line": 9,
-            "column": 1
-          },
-          "usages": [
-            {
-              "file": "packages/features/camera-aim/src/timeline/timeline.tsx",
-              "line": 14,
-              "column": 20,
-              "expression": "useDeleteCameraKeyframeMutation"
-            }
-          ]
-        }
-      ],
+      "actions": [],
       "selectors": [
-        {
-          "name": "useAimTimeline",
-          "kind": "api-hook",
-          "package": "@camera-path/api",
-          "definition": {
-            "file": "packages/api/src/resources/use-aim-timeline.ts",
-            "line": 4,
-            "column": 1
-          },
-          "usages": [
-            {
-              "file": "packages/features/camera-aim/src/commands/remove-aim-command.tsx",
-              "line": 8,
-              "column": 20,
-              "expression": "useAimTimeline()"
-            }
-          ]
-        },
-        {
-          "name": "useAuth",
-          "kind": "api-hook",
-          "package": "@camera-path/api",
-          "definition": {
-            "file": "packages/api/src/identity/auth-provider.tsx",
-            "line": 250,
-            "column": 1
-          },
-          "usages": [
-            {
-              "file": "packages/features/camera-aim/src/commands/remove-aim-command.tsx",
-              "line": 9,
-              "column": 19,
-              "expression": "useAuth()"
-            },
-            {
-              "file": "packages/features/camera-aim/src/timeline/timeline.tsx",
-              "line": 13,
-              "column": 19,
-              "expression": "useAuth()"
-            }
-          ]
-        },
         {
           "name": "useDisplayedTrajectory",
           "kind": "api-hook",
@@ -12440,8 +12265,8 @@
           "usages": [
             {
               "file": "packages/features/camera-aim/src/timeline/timeline.tsx",
-              "line": 12,
-              "column": 53,
+              "line": 11,
+              "column": 33,
               "expression": "useDisplayedTrajectory()"
             }
           ]
@@ -12458,7 +12283,7 @@
           "usages": [
             {
               "file": "packages/features/camera-aim/src/timeline/timeline.tsx",
-              "line": 15,
+              "line": 12,
               "column": 18,
               "expression": "useScenePoints()"
             }
@@ -12472,96 +12297,24 @@
       "root": "packages/features/camera-orientation",
       "entrypoint": "packages/features/camera-orientation/src/index.ts",
       "files": [
-        "packages/features/camera-orientation/src/commands/remove-orientation-command.tsx",
         "packages/features/camera-orientation/src/index.ts",
         "packages/features/camera-orientation/src/timeline/create-orientation-track.tsx",
         "packages/features/camera-orientation/src/timeline/timeline.tsx"
       ],
       "slots": {
-        "project": {
-          "commands": [
-            {
-              "name": "RemoveOrientationCommand",
-              "file": "packages/features/camera-orientation/src/commands/remove-orientation-command.tsx",
-              "line": 7,
-              "column": 1
-            }
-          ]
-        },
         "timeline": {
           "tracks": [
             {
               "name": "CameraOrientationTimeline",
               "file": "packages/features/camera-orientation/src/timeline/timeline.tsx",
-              "line": 8,
+              "line": 7,
               "column": 1
             }
           ]
         }
       },
-      "actions": [
-        {
-          "name": "useDeleteCameraOrientationKeyframeMutation",
-          "kind": "hook",
-          "package": "@camera-path/actions",
-          "definition": {
-            "file": "packages/actions/src/deletions/api/use-delete-camera-orientation-keyframe.ts",
-            "line": 9,
-            "column": 1
-          },
-          "usages": [
-            {
-              "file": "packages/features/camera-orientation/src/timeline/timeline.tsx",
-              "line": 11,
-              "column": 20,
-              "expression": "useDeleteCameraOrientationKeyframeMutation"
-            }
-          ]
-        },
-        {
-          "name": "useDeleteOrientationTimelineMutation",
-          "kind": "hook",
-          "package": "@camera-path/actions",
-          "definition": {
-            "file": "packages/actions/src/mutations/camera-orientation/use-delete-orientation-timeline.ts",
-            "line": 8,
-            "column": 1
-          },
-          "usages": [
-            {
-              "file": "packages/features/camera-orientation/src/commands/remove-orientation-command.tsx",
-              "line": 10,
-              "column": 20,
-              "expression": "useDeleteOrientationTimelineMutation"
-            }
-          ]
-        }
-      ],
+      "actions": [],
       "selectors": [
-        {
-          "name": "useAuth",
-          "kind": "api-hook",
-          "package": "@camera-path/api",
-          "definition": {
-            "file": "packages/api/src/identity/auth-provider.tsx",
-            "line": 250,
-            "column": 1
-          },
-          "usages": [
-            {
-              "file": "packages/features/camera-orientation/src/commands/remove-orientation-command.tsx",
-              "line": 9,
-              "column": 19,
-              "expression": "useAuth()"
-            },
-            {
-              "file": "packages/features/camera-orientation/src/timeline/timeline.tsx",
-              "line": 10,
-              "column": 19,
-              "expression": "useAuth()"
-            }
-          ]
-        },
         {
           "name": "useDisplayedTrajectory",
           "kind": "api-hook",
@@ -12574,27 +12327,9 @@
           "usages": [
             {
               "file": "packages/features/camera-orientation/src/timeline/timeline.tsx",
-              "line": 9,
-              "column": 53,
-              "expression": "useDisplayedTrajectory()"
-            }
-          ]
-        },
-        {
-          "name": "useOrientationTimeline",
-          "kind": "api-hook",
-          "package": "@camera-path/api",
-          "definition": {
-            "file": "packages/api/src/resources/use-orientation-timeline.ts",
-            "line": 4,
-            "column": 1
-          },
-          "usages": [
-            {
-              "file": "packages/features/camera-orientation/src/commands/remove-orientation-command.tsx",
               "line": 8,
-              "column": 20,
-              "expression": "useOrientationTimeline()"
+              "column": 33,
+              "expression": "useDisplayedTrajectory()"
             }
           ]
         }
@@ -13298,8 +13033,6 @@
       "root": "packages/features/depth-of-field",
       "entrypoint": "packages/features/depth-of-field/src/index.ts",
       "files": [
-        "packages/features/depth-of-field/src/commands/add-depth-of-field-command.tsx",
-        "packages/features/depth-of-field/src/commands/remove-depth-of-field-command.tsx",
         "packages/features/depth-of-field/src/index.ts",
         "packages/features/depth-of-field/src/scene/depth-of-field-focus-helper.tsx",
         "packages/features/depth-of-field/src/scene/depth-of-field.tsx",
@@ -13309,20 +13042,6 @@
       ],
       "slots": {
         "project": {
-          "commands": [
-            {
-              "name": "AddDepthOfFieldCommand",
-              "file": "packages/features/depth-of-field/src/commands/add-depth-of-field-command.tsx",
-              "line": 12,
-              "column": 1
-            },
-            {
-              "name": "RemoveDepthOfFieldCommand",
-              "file": "packages/features/depth-of-field/src/commands/remove-depth-of-field-command.tsx",
-              "line": 7,
-              "column": 1
-            }
-          ],
           "scene": [
             {
               "name": "DepthOfFieldScene",
@@ -13337,123 +13056,14 @@
             {
               "name": "DepthOfFieldTimeline",
               "file": "packages/features/depth-of-field/src/timeline/timeline.tsx",
-              "line": 11,
+              "line": 10,
               "column": 1
             }
           ]
         }
       },
-      "actions": [
-        {
-          "name": "useCreateDepthOfFieldTimelineMutation",
-          "kind": "hook",
-          "package": "@camera-path/actions",
-          "definition": {
-            "file": "packages/actions/src/mutations/depth-of-field/use-create-depth-of-field-timeline.ts",
-            "line": 8,
-            "column": 1
-          },
-          "usages": [
-            {
-              "file": "packages/features/depth-of-field/src/commands/add-depth-of-field-command.tsx",
-              "line": 17,
-              "column": 20,
-              "expression": "useCreateDepthOfFieldTimelineMutation"
-            }
-          ]
-        },
-        {
-          "name": "useDeleteDepthOfFieldKeyframeMutation",
-          "kind": "hook",
-          "package": "@camera-path/actions",
-          "definition": {
-            "file": "packages/actions/src/deletions/api/use-delete-depth-of-field-keyframe.ts",
-            "line": 9,
-            "column": 1
-          },
-          "usages": [
-            {
-              "file": "packages/features/depth-of-field/src/timeline/timeline.tsx",
-              "line": 14,
-              "column": 20,
-              "expression": "useDeleteDepthOfFieldKeyframeMutation"
-            }
-          ]
-        },
-        {
-          "name": "useDeleteDepthOfFieldTimelineMutation",
-          "kind": "hook",
-          "package": "@camera-path/actions",
-          "definition": {
-            "file": "packages/actions/src/mutations/depth-of-field/use-delete-depth-of-field-timeline.ts",
-            "line": 8,
-            "column": 1
-          },
-          "usages": [
-            {
-              "file": "packages/features/depth-of-field/src/commands/remove-depth-of-field-command.tsx",
-              "line": 10,
-              "column": 20,
-              "expression": "useDeleteDepthOfFieldTimelineMutation"
-            }
-          ]
-        }
-      ],
+      "actions": [],
       "selectors": [
-        {
-          "name": "useAuth",
-          "kind": "api-hook",
-          "package": "@camera-path/api",
-          "definition": {
-            "file": "packages/api/src/identity/auth-provider.tsx",
-            "line": 250,
-            "column": 1
-          },
-          "usages": [
-            {
-              "file": "packages/features/depth-of-field/src/commands/add-depth-of-field-command.tsx",
-              "line": 16,
-              "column": 19,
-              "expression": "useAuth()"
-            },
-            {
-              "file": "packages/features/depth-of-field/src/commands/remove-depth-of-field-command.tsx",
-              "line": 9,
-              "column": 19,
-              "expression": "useAuth()"
-            },
-            {
-              "file": "packages/features/depth-of-field/src/timeline/timeline.tsx",
-              "line": 13,
-              "column": 19,
-              "expression": "useAuth()"
-            }
-          ]
-        },
-        {
-          "name": "useDepthOfFieldTimeline",
-          "kind": "api-hook",
-          "package": "@camera-path/api",
-          "definition": {
-            "file": "packages/api/src/resources/use-depth-of-field-timeline.ts",
-            "line": 4,
-            "column": 1
-          },
-          "usages": [
-            {
-              "file": "packages/features/depth-of-field/src/commands/add-depth-of-field-command.tsx",
-              "line": 13,
-              "column": 20,
-              "expression": "useDepthOfFieldTimeline()"
-            },
-            {
-              "file": "packages/features/depth-of-field/src/commands/remove-depth-of-field-command.tsx",
-              "line": 8,
-              "column": 20,
-              "expression": "useDepthOfFieldTimeline()"
-            }
-          ]
-        },
         {
           "name": "useDisplayedTrajectory",
           "kind": "api-hook",
@@ -13472,8 +13082,8 @@
             },
             {
               "file": "packages/features/depth-of-field/src/timeline/timeline.tsx",
-              "line": 12,
-              "column": 53,
+              "line": 11,
+              "column": 33,
               "expression": "useDisplayedTrajectory()"
             }
           ]
@@ -13490,27 +13100,9 @@
           "usages": [
             {
               "file": "packages/features/depth-of-field/src/timeline/timeline.tsx",
-              "line": 15,
+              "line": 12,
               "column": 18,
               "expression": "useScenePoints()"
-            }
-          ]
-        },
-        {
-          "name": "useTrajectoryGeometry",
-          "kind": "api-hook",
-          "package": "@camera-path/api",
-          "definition": {
-            "file": "packages/api/src/resources/use-trajectory-geometry.ts",
-            "line": 4,
-            "column": 1
-          },
-          "usages": [
-            {
-              "file": "packages/features/depth-of-field/src/commands/add-depth-of-field-command.tsx",
-              "line": 15,
-              "column": 22,
-              "expression": "useTrajectoryGeometry()"
             }
           ]
         },
@@ -13551,25 +13143,6 @@
               "expression": "usePlaybackState()"
             }
           ]
-        },
-        {
-          "name": "useSceneInteraction",
-          "kind": "store-hook",
-          "package": "@camera-path/store",
-          "definition": {
-            "file": "packages/store/src/use-scene-interaction.ts",
-            "line": 4,
-            "column": 1
-          },
-          "statePaths": ["sceneInteraction"],
-          "usages": [
-            {
-              "file": "packages/features/depth-of-field/src/commands/add-depth-of-field-command.tsx",
-              "line": 14,
-              "column": 20,
-              "expression": "useSceneInteraction()"
-            }
-          ]
         }
       ]
     },
@@ -13601,7 +13174,7 @@
             "icon": [
               {
                 "name": "KeyRound",
-                "file": "node_modules/lucide-react/dist/lucide-react.d.ts",
+                "file": "../../cp-497-combined-main/frontend/node_modules/lucide-react/dist/lucide-react.d.ts",
                 "line": 11716,
                 "column": 15
               }
@@ -14115,8 +13688,6 @@
       "root": "packages/features/lidar",
       "entrypoint": "packages/features/lidar/src/index.ts",
       "files": [
-        "packages/features/lidar/src/commands/add-lidar-command.tsx",
-        "packages/features/lidar/src/commands/remove-lidar-command.tsx",
         "packages/features/lidar/src/index.ts",
         "packages/features/lidar/src/timeline/create-lidar-track.tsx",
         "packages/features/lidar/src/timeline/timeline.tsx",
@@ -14125,20 +13696,6 @@
       ],
       "slots": {
         "project": {
-          "commands": [
-            {
-              "name": "AddLidarCommand",
-              "file": "packages/features/lidar/src/commands/add-lidar-command.tsx",
-              "line": 12,
-              "column": 1
-            },
-            {
-              "name": "RemoveLidarCommand",
-              "file": "packages/features/lidar/src/commands/remove-lidar-command.tsx",
-              "line": 7,
-              "column": 1
-            }
-          ],
           "scene": [
             {
               "name": "LidarScene",
@@ -14153,69 +13710,14 @@
             {
               "name": "LidarTimeline",
               "file": "packages/features/lidar/src/timeline/timeline.tsx",
-              "line": 7,
+              "line": 6,
               "column": 1
             }
           ]
         }
       },
-      "actions": [
-        {
-          "name": "useSetLidarTimelineMutation",
-          "kind": "hook",
-          "package": "@camera-path/actions",
-          "definition": {
-            "file": "packages/actions/src/mutations/lidar/use-lidar-timeline.ts",
-            "line": 12,
-            "column": 1
-          },
-          "usages": [
-            {
-              "file": "packages/features/lidar/src/commands/add-lidar-command.tsx",
-              "line": 17,
-              "column": 20,
-              "expression": "useSetLidarTimelineMutation"
-            },
-            {
-              "file": "packages/features/lidar/src/commands/remove-lidar-command.tsx",
-              "line": 10,
-              "column": 20,
-              "expression": "useSetLidarTimelineMutation"
-            },
-            {
-              "file": "packages/features/lidar/src/timeline/timeline.tsx",
-              "line": 9,
-              "column": 20,
-              "expression": "useSetLidarTimelineMutation"
-            }
-          ]
-        }
-      ],
+      "actions": [],
       "selectors": [
-        {
-          "name": "useAuth",
-          "kind": "api-hook",
-          "package": "@camera-path/api",
-          "definition": {
-            "file": "packages/api/src/identity/auth-provider.tsx",
-            "line": 250,
-            "column": 1
-          },
-          "usages": [
-            {
-              "file": "packages/features/lidar/src/commands/add-lidar-command.tsx",
-              "line": 16,
-              "column": 19,
-              "expression": "useAuth()"
-            },
-            {
-              "file": "packages/features/lidar/src/commands/remove-lidar-command.tsx",
-              "line": 9,
-              "column": 19,
-              "expression": "useAuth()"
-            }
-          ]
-        },
         {
           "name": "useDisplayedLidarTimeline",
           "kind": "api-hook",
@@ -14228,8 +13730,8 @@
           "usages": [
             {
               "file": "packages/features/lidar/src/timeline/timeline.tsx",
-              "line": 8,
-              "column": 41,
+              "line": 7,
+              "column": 31,
               "expression": "useDisplayedLidarTimeline()"
             },
             {
@@ -14237,67 +13739,6 @@
               "line": 6,
               "column": 36,
               "expression": "useDisplayedLidarTimeline()"
-            }
-          ]
-        },
-        {
-          "name": "useLidarTimelineResource",
-          "kind": "api-hook",
-          "package": "@camera-path/api",
-          "definition": {
-            "file": "packages/api/src/resources/use-lidar-timeline-resource.ts",
-            "line": 4,
-            "column": 1
-          },
-          "usages": [
-            {
-              "file": "packages/features/lidar/src/commands/add-lidar-command.tsx",
-              "line": 15,
-              "column": 20,
-              "expression": "useLidarTimelineResource()"
-            },
-            {
-              "file": "packages/features/lidar/src/commands/remove-lidar-command.tsx",
-              "line": 8,
-              "column": 20,
-              "expression": "useLidarTimelineResource()"
-            }
-          ]
-        },
-        {
-          "name": "useTrajectoryGeometry",
-          "kind": "api-hook",
-          "package": "@camera-path/api",
-          "definition": {
-            "file": "packages/api/src/resources/use-trajectory-geometry.ts",
-            "line": 4,
-            "column": 1
-          },
-          "usages": [
-            {
-              "file": "packages/features/lidar/src/commands/add-lidar-command.tsx",
-              "line": 14,
-              "column": 22,
-              "expression": "useTrajectoryGeometry()"
-            }
-          ]
-        },
-        {
-          "name": "useSceneInteraction",
-          "kind": "store-hook",
-          "package": "@camera-path/store",
-          "definition": {
-            "file": "packages/store/src/use-scene-interaction.ts",
-            "line": 4,
-            "column": 1
-          },
-          "statePaths": ["sceneInteraction"],
-          "usages": [
-            {
-              "file": "packages/features/lidar/src/commands/add-lidar-command.tsx",
-              "line": 13,
-              "column": 20,
-              "expression": "useSceneInteraction()"
             }
           ]
         }
@@ -14410,23 +13851,12 @@
       "entrypoint": "packages/features/playback/src/index.ts",
       "files": [
         "packages/features/playback/src/index.ts",
-        "packages/features/playback/src/model/build-visibility-track-replacement.ts",
-        "packages/features/playback/src/model/list-visibility-target-choices.ts",
-        "packages/features/playback/src/model/upsert-seconds-key.ts",
-        "packages/features/playback/src/model/use-seconds-key-draft.ts",
         "packages/features/playback/src/model/use-trajectory-playback.ts",
-        "packages/features/playback/src/ui/camera-progress-editor.tsx",
         "packages/features/playback/src/ui/controls.tsx",
         "packages/features/playback/src/ui/playback-controls.tsx",
         "packages/features/playback/src/ui/playback-loop.tsx",
-        "packages/features/playback/src/ui/project-timeline-editor.tsx",
-        "packages/features/playback/src/ui/seconds-focus-editor.tsx",
-        "packages/features/playback/src/ui/seconds-key-draft-status.tsx",
-        "packages/features/playback/src/ui/seconds-orientation-editor.tsx",
-        "packages/features/playback/src/ui/trajectory-playback-loop.tsx",
-        "packages/features/playback/src/ui/visibility-track-authoring.tsx",
-        "packages/features/playback/src/ui/visibility-track-editor.tsx",
-        "packages/features/playback/src/ui/visibility-track-key-row.tsx"
+        "packages/features/playback/src/ui/seconds-timeline-tracks.tsx",
+        "packages/features/playback/src/ui/trajectory-playback-loop.tsx"
       ],
       "slots": {
         "project": {
@@ -14444,7 +13874,7 @@
             {
               "name": "PlaybackControls",
               "file": "packages/features/playback/src/ui/controls.tsx",
-              "line": 13,
+              "line": 12,
               "column": 1
             }
           ]
@@ -14463,13 +13893,13 @@
           "usages": [
             {
               "file": "packages/features/playback/src/ui/trajectory-playback-loop.tsx",
-              "line": 31,
+              "line": 42,
               "column": 11,
               "expression": "advancePlayback"
             },
             {
               "file": "packages/features/playback/src/ui/trajectory-playback-loop.tsx",
-              "line": 37,
+              "line": 51,
               "column": 7,
               "expression": "advancePlayback"
             }
@@ -14487,13 +13917,13 @@
           "usages": [
             {
               "file": "packages/features/playback/src/ui/controls.tsx",
-              "line": 20,
+              "line": 15,
               "column": 18,
               "expression": "useEditorActions().selectObject"
             },
             {
               "file": "packages/features/playback/src/ui/controls.tsx",
-              "line": 29,
+              "line": 38,
               "column": 26,
               "expression": "select"
             }
@@ -14511,13 +13941,13 @@
           "usages": [
             {
               "file": "packages/features/playback/src/model/use-trajectory-playback.ts",
-              "line": 15,
-              "column": 20,
+              "line": 29,
+              "column": 24,
               "expression": "setPlaybackFrame"
             },
             {
               "file": "packages/features/playback/src/ui/trajectory-playback-loop.tsx",
-              "line": 17,
+              "line": 20,
               "column": 5,
               "expression": "setPlaybackFrame"
             }
@@ -14535,45 +13965,51 @@
           "usages": [
             {
               "file": "packages/features/playback/src/model/use-trajectory-playback.ts",
-              "line": 20,
+              "line": 32,
+              "column": 39,
+              "expression": "setPlaying"
+            },
+            {
+              "file": "packages/features/playback/src/model/use-trajectory-playback.ts",
+              "line": 37,
               "column": 5,
+              "expression": "setPlaying"
+            },
+            {
+              "file": "packages/features/playback/src/ui/trajectory-playback-loop.tsx",
+              "line": 30,
+              "column": 7,
+              "expression": "setPlaying"
+            },
+            {
+              "file": "packages/features/playback/src/ui/trajectory-playback-loop.tsx",
+              "line": 51,
+              "column": 54,
               "expression": "setPlaying"
             }
           ]
         },
         {
-          "name": "usePatchProjectTimeline.mutate",
-          "kind": "action",
+          "name": "useDisplayedTimeline",
+          "kind": "hook",
           "package": "@camera-path/actions",
           "definition": {
-            "file": "packages/actions/src/mutations/projects/use-patch-project-timeline.ts",
-            "line": 102,
-            "column": 5
+            "file": "packages/actions/src/use-displayed-timeline.ts",
+            "line": 9,
+            "column": 1
           },
           "usages": [
             {
-              "file": "packages/features/playback/src/ui/project-timeline-editor.tsx",
-              "line": 23,
-              "column": 5,
-              "expression": "mutation.mutate"
-            }
-          ]
-        },
-        {
-          "name": "useSaveVisibilityTracks.save",
-          "kind": "action",
-          "package": "@camera-path/actions",
-          "definition": {
-            "file": "packages/actions/src/mutations/projects/use-save-visibility-tracks.ts",
-            "line": 163,
-            "column": 5
-          },
-          "usages": [
+              "file": "packages/features/playback/src/ui/controls.tsx",
+              "line": 13,
+              "column": 40,
+              "expression": "useDisplayedTimeline"
+            },
             {
-              "file": "packages/features/playback/src/ui/visibility-track-editor.tsx",
-              "line": 178,
-              "column": 25,
-              "expression": "mutation.save"
+              "file": "packages/features/playback/src/ui/playback-loop.tsx",
+              "line": 6,
+              "column": 40,
+              "expression": "useDisplayedTimeline"
             }
           ]
         },
@@ -14589,57 +14025,21 @@
           "usages": [
             {
               "file": "packages/features/playback/src/model/use-trajectory-playback.ts",
-              "line": 11,
+              "line": 16,
               "column": 44,
               "expression": "useEditorActions"
             },
             {
               "file": "packages/features/playback/src/ui/controls.tsx",
-              "line": 20,
+              "line": 15,
               "column": 18,
               "expression": "useEditorActions"
             },
             {
               "file": "packages/features/playback/src/ui/trajectory-playback-loop.tsx",
-              "line": 15,
-              "column": 49,
+              "line": 18,
+              "column": 61,
               "expression": "useEditorActions"
-            }
-          ]
-        },
-        {
-          "name": "usePatchProjectTimeline",
-          "kind": "hook",
-          "package": "@camera-path/actions",
-          "definition": {
-            "file": "packages/actions/src/mutations/projects/use-patch-project-timeline.ts",
-            "line": 19,
-            "column": 1
-          },
-          "usages": [
-            {
-              "file": "packages/features/playback/src/ui/project-timeline-editor.tsx",
-              "line": 20,
-              "column": 20,
-              "expression": "usePatchProjectTimeline"
-            }
-          ]
-        },
-        {
-          "name": "useSaveVisibilityTracks",
-          "kind": "hook",
-          "package": "@camera-path/actions",
-          "definition": {
-            "file": "packages/actions/src/mutations/projects/use-save-visibility-tracks.ts",
-            "line": 37,
-            "column": 1
-          },
-          "usages": [
-            {
-              "file": "packages/features/playback/src/ui/visibility-track-editor.tsx",
-              "line": 49,
-              "column": 20,
-              "expression": "useSaveVisibilityTracks"
             }
           ]
         },
@@ -14655,7 +14055,7 @@
           "usages": [
             {
               "file": "packages/features/playback/src/model/use-trajectory-playback.ts",
-              "line": 12,
+              "line": 17,
               "column": 19,
               "expression": "useSceneWriteGuard"
             }
@@ -14663,144 +14063,6 @@
         }
       ],
       "selectors": [
-        {
-          "name": "useAuth",
-          "kind": "api-hook",
-          "package": "@camera-path/api",
-          "definition": {
-            "file": "packages/api/src/identity/auth-provider.tsx",
-            "line": 250,
-            "column": 1
-          },
-          "usages": [
-            {
-              "file": "packages/features/playback/src/ui/controls.tsx",
-              "line": 15,
-              "column": 23,
-              "expression": "useAuth()"
-            },
-            {
-              "file": "packages/features/playback/src/ui/visibility-track-authoring.tsx",
-              "line": 11,
-              "column": 43,
-              "expression": "useAuth()"
-            }
-          ]
-        },
-        {
-          "name": "useCompiledTrajectoryResource",
-          "kind": "api-hook",
-          "package": "@camera-path/api",
-          "definition": {
-            "file": "packages/api/src/resources/use-compiled-trajectory-resource.ts",
-            "line": 5,
-            "column": 1
-          },
-          "usages": [
-            {
-              "file": "packages/features/playback/src/ui/visibility-track-editor.tsx",
-              "line": 47,
-              "column": 20,
-              "expression": "useCompiledTrajectoryResource(projectId)"
-            }
-          ]
-        },
-        {
-          "name": "useDisplayedTrajectory",
-          "kind": "api-hook",
-          "package": "@camera-path/api",
-          "definition": {
-            "file": "packages/api/src/resources/use-displayed-trajectory.ts",
-            "line": 19,
-            "column": 1
-          },
-          "usages": [
-            {
-              "file": "packages/features/playback/src/ui/controls.tsx",
-              "line": 14,
-              "column": 36,
-              "expression": "useDisplayedTrajectory()"
-            },
-            {
-              "file": "packages/features/playback/src/ui/playback-loop.tsx",
-              "line": 6,
-              "column": 26,
-              "expression": "useDisplayedTrajectory()"
-            }
-          ]
-        },
-        {
-          "name": "useProjectTimelineCapability",
-          "kind": "api-hook",
-          "package": "@camera-path/api",
-          "definition": {
-            "file": "packages/api/src/project/use-project-timeline-capability.ts",
-            "line": 10,
-            "column": 1
-          },
-          "usages": [
-            {
-              "file": "packages/features/playback/src/ui/controls.tsx",
-              "line": 16,
-              "column": 21,
-              "expression": "useProjectTimelineCapability(\n    canEdit && !readOnly && !!trajectory,\n  )"
-            }
-          ]
-        },
-        {
-          "name": "useSceneModels",
-          "kind": "api-hook",
-          "package": "@camera-path/api",
-          "definition": {
-            "file": "packages/api/src/resources/use-scene-models.ts",
-            "line": 4,
-            "column": 1
-          },
-          "usages": [
-            {
-              "file": "packages/features/playback/src/ui/visibility-track-editor.tsx",
-              "line": 48,
-              "column": 17,
-              "expression": "useSceneModels(projectId)"
-            }
-          ]
-        },
-        {
-          "name": "useScenePoints",
-          "kind": "api-hook",
-          "package": "@camera-path/api",
-          "definition": {
-            "file": "packages/api/src/resources/use-scene-points.ts",
-            "line": 5,
-            "column": 1
-          },
-          "usages": [
-            {
-              "file": "packages/features/playback/src/ui/seconds-focus-editor.tsx",
-              "line": 32,
-              "column": 23,
-              "expression": "useScenePoints()"
-            }
-          ]
-        },
-        {
-          "name": "useVisibilityTrackCapability",
-          "kind": "api-hook",
-          "package": "@camera-path/api",
-          "definition": {
-            "file": "packages/api/src/project/use-visibility-track-capability.ts",
-            "line": 10,
-            "column": 1
-          },
-          "usages": [
-            {
-              "file": "packages/features/playback/src/ui/visibility-track-authoring.tsx",
-              "line": 17,
-              "column": 22,
-              "expression": "useVisibilityTrackCapability(\n    canEdit && authority.kind === \"editor\",\n  )"
-            }
-          ]
-        },
         {
           "name": "usePlaybackState",
           "kind": "store-hook",
@@ -14814,34 +14076,15 @@
           "usages": [
             {
               "file": "packages/features/playback/src/model/use-trajectory-playback.ts",
-              "line": 10,
+              "line": 15,
               "column": 32,
               "expression": "usePlaybackState()"
             },
             {
               "file": "packages/features/playback/src/ui/trajectory-playback-loop.tsx",
-              "line": 14,
+              "line": 17,
               "column": 32,
               "expression": "usePlaybackState()"
-            }
-          ]
-        },
-        {
-          "name": "useProjectId",
-          "kind": "store-hook",
-          "package": "@camera-path/store",
-          "definition": {
-            "file": "packages/store/src/resource-scope-provider.tsx",
-            "line": 25,
-            "column": 1
-          },
-          "statePaths": [],
-          "usages": [
-            {
-              "file": "packages/features/playback/src/ui/visibility-track-authoring.tsx",
-              "line": 10,
-              "column": 21,
-              "expression": "useProjectId()"
             }
           ]
         },
@@ -14858,7 +14101,7 @@
           "usages": [
             {
               "file": "packages/features/playback/src/ui/controls.tsx",
-              "line": 19,
+              "line": 14,
               "column": 20,
               "expression": "useTrajectorySelection()"
             }
@@ -16471,103 +15714,24 @@
       "root": "packages/features/speed-track",
       "entrypoint": "packages/features/speed-track/src/index.ts",
       "files": [
-        "packages/features/speed-track/src/commands/remove-speed-command.tsx",
         "packages/features/speed-track/src/index.ts",
-        "packages/features/speed-track/src/ports/editor-only.tsx",
         "packages/features/speed-track/src/timeline/timeline.tsx",
         "packages/features/speed-track/src/ui/speed-graph.tsx"
       ],
       "slots": {
-        "project": {
-          "commands": [
-            {
-              "name": "RemoveSpeedCommand",
-              "file": "packages/features/speed-track/src/commands/remove-speed-command.tsx",
-              "line": 7,
-              "column": 1
-            }
-          ]
-        },
         "timeline": {
           "tracks": [
             {
               "name": "SpeedTimeline",
               "file": "packages/features/speed-track/src/timeline/timeline.tsx",
-              "line": 8,
+              "line": 7,
               "column": 1
             }
           ]
         }
       },
-      "actions": [
-        {
-          "name": "useDeleteSpeedKeyframeMutation",
-          "kind": "hook",
-          "package": "@camera-path/actions",
-          "definition": {
-            "file": "packages/actions/src/deletions/api/use-delete-speed-keyframe.ts",
-            "line": 9,
-            "column": 1
-          },
-          "usages": [
-            {
-              "file": "packages/features/speed-track/src/timeline/timeline.tsx",
-              "line": 12,
-              "column": 20,
-              "expression": "useDeleteSpeedKeyframeMutation"
-            }
-          ]
-        },
-        {
-          "name": "useDeleteSpeedTimelineMutation",
-          "kind": "hook",
-          "package": "@camera-path/actions",
-          "definition": {
-            "file": "packages/actions/src/mutations/speed-track/use-delete-speed-timeline.ts",
-            "line": 8,
-            "column": 1
-          },
-          "usages": [
-            {
-              "file": "packages/features/speed-track/src/commands/remove-speed-command.tsx",
-              "line": 10,
-              "column": 20,
-              "expression": "useDeleteSpeedTimelineMutation"
-            }
-          ]
-        }
-      ],
+      "actions": [],
       "selectors": [
-        {
-          "name": "useAuth",
-          "kind": "api-hook",
-          "package": "@camera-path/api",
-          "definition": {
-            "file": "packages/api/src/identity/auth-provider.tsx",
-            "line": 250,
-            "column": 1
-          },
-          "usages": [
-            {
-              "file": "packages/features/speed-track/src/commands/remove-speed-command.tsx",
-              "line": 9,
-              "column": 19,
-              "expression": "useAuth()"
-            },
-            {
-              "file": "packages/features/speed-track/src/ports/editor-only.tsx",
-              "line": 12,
-              "column": 10,
-              "expression": "useAuth()"
-            },
-            {
-              "file": "packages/features/speed-track/src/timeline/timeline.tsx",
-              "line": 11,
-              "column": 19,
-              "expression": "useAuth()"
-            }
-          ]
-        },
         {
           "name": "useDisplayedTrajectory",
           "kind": "api-hook",
@@ -16580,27 +15744,9 @@
           "usages": [
             {
               "file": "packages/features/speed-track/src/timeline/timeline.tsx",
-              "line": 9,
-              "column": 43,
-              "expression": "useDisplayedTrajectory()"
-            }
-          ]
-        },
-        {
-          "name": "useSpeedTimeline",
-          "kind": "api-hook",
-          "package": "@camera-path/api",
-          "definition": {
-            "file": "packages/api/src/resources/use-speed-timeline.ts",
-            "line": 4,
-            "column": 1
-          },
-          "usages": [
-            {
-              "file": "packages/features/speed-track/src/commands/remove-speed-command.tsx",
               "line": 8,
-              "column": 20,
-              "expression": "useSpeedTimeline()"
+              "column": 33,
+              "expression": "useDisplayedTrajectory()"
             }
           ]
         },
@@ -16617,8 +15763,8 @@
           "usages": [
             {
               "file": "packages/features/speed-track/src/timeline/timeline.tsx",
-              "line": 10,
-              "column": 20,
+              "line": 9,
+              "column": 28,
               "expression": "usePlaybackState()"
             }
           ]
@@ -17169,13 +16315,13 @@
             },
             {
               "file": "apps/host/src/ui/project-workspace/ui/trajectory-panel-slot.tsx",
-              "line": 20,
+              "line": 17,
               "column": 18,
               "expression": "useEditorActions().selectObject"
             },
             {
               "file": "apps/host/src/ui/project-workspace/ui/trajectory-panel-slot.tsx",
-              "line": 43,
+              "line": 48,
               "column": 24,
               "expression": "select"
             },
@@ -17794,6 +16940,30 @@
           ]
         },
         {
+          "name": "useDisplayedTimeline",
+          "kind": "hook",
+          "package": "@camera-path/actions",
+          "definition": {
+            "file": "packages/actions/src/use-displayed-timeline.ts",
+            "line": 9,
+            "column": 1
+          },
+          "usages": [
+            {
+              "file": "apps/host/src/ui/project-workspace/ui/project-scene.tsx",
+              "line": 19,
+              "column": 28,
+              "expression": "useDisplayedTimeline"
+            },
+            {
+              "file": "apps/host/src/ui/project-workspace/ui/trajectory-panel-slot.tsx",
+              "line": 14,
+              "column": 54,
+              "expression": "useDisplayedTimeline"
+            }
+          ]
+        },
+        {
           "name": "useEditorActions",
           "kind": "hook",
           "package": "@camera-path/actions",
@@ -17817,7 +16987,7 @@
             },
             {
               "file": "apps/host/src/ui/project-workspace/ui/trajectory-panel-slot.tsx",
-              "line": 20,
+              "line": 17,
               "column": 18,
               "expression": "useEditorActions"
             },
@@ -17877,7 +17047,7 @@
           "usages": [
             {
               "file": "apps/host/src/ui/project-workspace/ui/trajectory-panel-slot.tsx",
-              "line": 21,
+              "line": 18,
               "column": 16,
               "expression": "useSeekPlayback"
             }
@@ -17929,12 +17099,6 @@
               "file": "apps/host/src/ui/cli-authorization/cli-authorization.tsx",
               "line": 11,
               "column": 32,
-              "expression": "useAuth()"
-            },
-            {
-              "file": "apps/host/src/ui/project-workspace/ui/trajectory-panel-slot.tsx",
-              "line": 17,
-              "column": 23,
               "expression": "useAuth()"
             },
             {
@@ -17999,7 +17163,7 @@
           "usages": [
             {
               "file": "apps/host/src/ui/project-workspace/ui/project-workspace.tsx",
-              "line": 36,
+              "line": 41,
               "column": 3,
               "expression": "useCommentUpdates(\n    project?.id === projectId ? project.id : undefined,\n    commentEventsOrigin,\n  )"
             }
@@ -18042,42 +17206,6 @@
           ]
         },
         {
-          "name": "useDisplayedTrajectory",
-          "kind": "api-hook",
-          "package": "@camera-path/api",
-          "definition": {
-            "file": "packages/api/src/resources/use-displayed-trajectory.ts",
-            "line": 19,
-            "column": 1
-          },
-          "usages": [
-            {
-              "file": "apps/host/src/ui/project-workspace/ui/trajectory-panel-slot.tsx",
-              "line": 16,
-              "column": 36,
-              "expression": "useDisplayedTrajectory()"
-            }
-          ]
-        },
-        {
-          "name": "useGetLidarTimeline",
-          "kind": "api-hook",
-          "package": "@camera-path/api",
-          "definition": {
-            "file": "packages/api/src/client/generated/client.ts",
-            "line": 10560,
-            "column": 1
-          },
-          "usages": [
-            {
-              "file": "apps/host/src/ui/scene-editor/ui/use-canonical-viewport-frame.ts",
-              "line": 59,
-              "column": 21,
-              "expression": "useGetLidarTimeline(projectId, {\n    query: {\n      enabled: needsLidar && !!successor,\n      notifyOnChangeProps: [\"status\", \"data\", \"fetchStatus\"],\n    },\n  })"
-            }
-          ]
-        },
-        {
           "name": "useGetProject",
           "kind": "api-hook",
           "package": "@camera-path/api",
@@ -18114,6 +17242,24 @@
           ]
         },
         {
+          "name": "useLidarTimelineQuery",
+          "kind": "api-hook",
+          "package": "@camera-path/api",
+          "definition": {
+            "file": "packages/api/src/resources/use-lidar-timeline-query.ts",
+            "line": 81,
+            "column": 1
+          },
+          "usages": [
+            {
+              "file": "apps/host/src/ui/scene-editor/ui/use-canonical-viewport-frame.ts",
+              "line": 59,
+              "column": 21,
+              "expression": "useLidarTimelineQuery(projectId, {\n    enabled: needsLidar && !!successor,\n    notifyOnChangeProps: [\"status\", \"data\", \"fetchStatus\"],\n  })"
+            }
+          ]
+        },
+        {
           "name": "useListAnchors",
           "kind": "api-hook",
           "package": "@camera-path/api",
@@ -18137,7 +17283,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/project/use-project-query.ts",
-            "line": 20,
+            "line": 23,
             "column": 1
           },
           "usages": [
@@ -18161,7 +17307,7 @@
           "usages": [
             {
               "file": "apps/host/src/ui/project-workspace/ui/project-workspace.tsx",
-              "line": 35,
+              "line": 40,
               "column": 3,
               "expression": "useProjectUpdates(projectId, project !== undefined)"
             }
@@ -18425,7 +17571,7 @@
           "usages": [
             {
               "file": "apps/host/src/ui/project-workspace/ui/trajectory-panel-slot.tsx",
-              "line": 18,
+              "line": 15,
               "column": 20,
               "expression": "usePlaybackState()"
             },
@@ -18543,7 +17689,7 @@
             },
             {
               "file": "apps/host/src/ui/project-workspace/ui/project-scene.tsx",
-              "line": 16,
+              "line": 18,
               "column": 18,
               "expression": "useSceneReview()"
             },
@@ -18637,7 +17783,7 @@
           "usages": [
             {
               "file": "apps/host/src/ui/project-workspace/ui/trajectory-panel-slot.tsx",
-              "line": 19,
+              "line": 16,
               "column": 20,
               "expression": "useTrajectorySelection()"
             }
@@ -20071,6 +19217,7 @@
         "packages/trajectory-math/src/lib/evaluate-trajectory-camera-pose.ts",
         "packages/trajectory-math/src/lib/get-aim-label.ts",
         "packages/trajectory-math/src/lib/get-project-clock.ts",
+        "packages/trajectory-math/src/lib/get-timeline-track-presence.ts",
         "packages/trajectory-math/src/lib/has-project-camera-view.ts",
         "packages/trajectory-math/src/lib/interpolation-weight.ts",
         "packages/trajectory-math/src/lib/is-timeline-target-visible.ts",

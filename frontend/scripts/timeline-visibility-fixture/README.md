@@ -28,13 +28,13 @@ visibility authoring, or physical GPU/device acceptance. The fixture accepts no
 writes and requires no API server in synthetic mode. Use `CP_EDITOR_CHROMIUM_PATH` if the pinned
 Chromium binary is not installed at Playwright's default location.
 
-Separately, run `CP_TEST_VISIBILITY_AUTHORING_UI=1 CP_TEST_VISIBILITY_BROWSER=1`
-with `integration/tests/test_visibility_authoring_ui.py` in the disposable HTTP
-harness. This saves with the mounted form and real Next proxy handler, checks
-SQLite and compiled readback, then opens a fresh Spark/WebGL viewport that reads
-the saved scene and timeline over HTTP (no injected query data). It asserts
-pixels and picks just before and at the saved key and on backward seek. This
-does not run a production Next build or qualify WebGPU tile splats.
+Separately, run `CP_TEST_VISIBILITY_BROWSER=1` with
+`integration/tests/test_visibility_playback.py` in the disposable HTTP harness.
+This authors the track through the revision-guarded API, checks SQLite and
+compiled readback, then opens a fresh Spark/WebGL viewport that reads the saved
+scene and timeline over HTTP (no injected query data). It asserts pixels and
+picks just before and at the saved Hide and Show keys and on backward seek.
+This does not run a production Next build or qualify WebGPU tile splats.
 
 The held-edit case uses the same mounted model root and world translation as
 manual Explode, not the drag-handle UI. Picks must fail closed if the old

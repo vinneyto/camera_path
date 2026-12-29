@@ -22,7 +22,7 @@ import { rememberProjectRevision } from "@camera-path/api/client/orval-fetch";
 import { AuthProvider } from "@camera-path/api/identity/auth-provider";
 import { editorSessionQueryKey } from "@camera-path/api/identity/editor-session-query-key";
 import { SceneModels } from "@camera-path/feature-scene-models/scene/scene";
-import { TrajectoryPlaybackLoop } from "@camera-path/feature-playback/ui/trajectory-playback-loop";
+import { slots as playback } from "@camera-path/feature-playback";
 import { useOptionalRenderPipeline } from "@camera-path/render-pipeline";
 import { findInteractiveSceneObject } from "@camera-path/scene-runtime/interaction/find-interactive-scene-object";
 import { raycastSceneAtPointer } from "@camera-path/scene-runtime/interaction/raycast-scene-at-pointer";
@@ -31,7 +31,7 @@ import { viewportTimelinePlacements } from "@camera-path/scene-runtime/viewport/
 import { SparkGaussianRenderingBackend } from "@camera-path/scene-runtime/surface/adapters/spark/spark-gaussian-rendering-backend";
 import { useSceneServices } from "@camera-path/scene-runtime/viewport/scene-services-provider";
 import { useViewportServices } from "@camera-path/scene-runtime/viewport/viewport-provider";
-import { SlotProvider } from "@camera-path/slots";
+import { Slot, SlotProvider } from "@camera-path/slots";
 import { createUserSettingsStore } from "@camera-path/store/user-settings-store";
 import { UserSettingsStoreProvider } from "@camera-path/store/user-settings-store-provider";
 import { useEditorStoreApi } from "@camera-path/store/store-provider";
@@ -465,7 +465,7 @@ function Fixture() {
   const Viewport = gpu ? SceneWebGpuViewport : SceneViewport;
   return (
     <>
-      <TrajectoryPlaybackLoop trajectory={null} />
+      <Slot name="project.root" />
       <Viewport />
     </>
   );
@@ -479,7 +479,10 @@ createRoot(document.getElementById("fixture")!).render(
         <UserSettingsStoreProvider store={settings}>
           <ProjectProviders projectId={projectId}>
             <SlotProvider
-              features={[{ project: { scene: [SceneModels, NativeProbe] } }]}
+              features={[
+                playback,
+                { project: { scene: [SceneModels, NativeProbe] } },
+              ]}
             >
               <Fixture />
             </SlotProvider>

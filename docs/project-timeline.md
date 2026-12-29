@@ -11,9 +11,17 @@ no camera motion. Missing compiled data likewise permits an inert 10-second cloc
 Reading or playing does not write or backfill rows. Project playhead, playing state and
 frame samples are local; a reloaded project starts at zero.
 
-The editor checks `GET /api/v1/capabilities/project-timeline` (`version: 1`,
-no store) before enabling timeline settings and again before dispatching an authoring
-write. With verified support, editor creation sends `timeline_duration_seconds: 10`
+The editor's timeline is playback-only. It uses the displayed compiled trajectory
+and LiDAR presence, including the selected proposal presentation. It reserves no
+space when there is no track. An explicit seconds track is still a track when
+disabled or empty; it can retain keys or suppress legacy playback. Legacy motion
+requires a playable route, and default placeholder settings alone don't count.
+Configured legacy lanes and LiDAR are still shown. Eligible visibility tracks
+also count without a route; retired visibility tracks do not. The duration by
+itself does not create a track.
+
+Project creation checks `GET /api/v1/capabilities/project-timeline` (`version: 1`,
+no store). With verified support, editor creation sends `timeline_duration_seconds: 10`
 on `POST /api/v1/projects`. This starts a saved clock with **no** motion track;
 adding route geometry alone does not make the camera move. A predecessor API
 returning 404 gets the legacy create payload with no timeline field. Outages and
@@ -72,16 +80,16 @@ returns the same compiled shape at the committed ETag. For example:
   Returning to Orbit view restores the prior manual view.
 - Timed DOF cuts at keys and can be empty, center-weighted, or reference a saved
   scene point. Missing targets after a legacy point removal use a presentation-only
-  center-weighted fallback without rewriting the saved reference. Select a key and
-  choose an existing point or **Center-weighted** to repair it. A write may retain the
-  same missing reference on the same saved key ID; a newly assigned reference must
+  center-weighted fallback without rewriting the saved reference. To repair it,
+  patch the key's focus to an existing point or the center-weighted kind. A write may
+  retain the same missing reference on the same saved key ID; a newly assigned reference must
   identify a point in the current project. Existing static aim, orientation, speed and
   LiDAR are not fabricated as new timed keys.
 - Legacy interpolation is preserved by `getProjectClock`'s exact historical 512-cell
   inverse time map; inherited channels evaluate in their original domain under that
   map. Authors do not get a visually inaccurate piecewise-linear approximation of
-  the legacy curve between event timestamps. Legacy route-editing lanes remain
-  route-relative compatibility tools and map their cursor into the same clock.
+  the legacy curve between event timestamps. The read-only legacy lanes remain
+  route-relative and map their cursor into the same clock.
 - An unversioned legacy aggregate response does not gain a timeline field. The
   additive SQLite table cascades on project deletion and is cleared by project reset
   **with a compatible API**. A schema downgrade refuses to discard authored data.
@@ -91,12 +99,32 @@ returns the same compiled shape at the committed ETag. For example:
   new operation kind. Apply still compares the old typed operations with the exact
   reviewed proposal and project revisions.
 
+## Legacy agent operations
+
+The legacy lanes retain their own read, settings and keyframe operations. Discover
+the exact operation names with `camera-path-agent operations`. Read the relevant
+lane with `--with-etag` and send that exact ETag on a reviewed write with `--if-match`.
+
+| Lane | Read | Configure | Delete/reset |
+| --- | --- | --- | --- |
+| Speed | `getSpeedTimeline` | `updateMotionProfile` | `deleteSpeedTimeline` |
+| Aim | `getAimTimeline` | `updateCameraTrack` | `deleteAimTimeline` |
+| Orientation | `getOrientationTimeline` | `updateCameraOrientation` | `deleteOrientationTimeline` |
+| Depth of field | `getDepthOfFieldTimeline` | `createDepthOfFieldTimeline` | `deleteDepthOfFieldTimeline` |
+| LiDAR | `getLidarTimeline` | `setLidarTimeline` | `deleteLidarTimeline` |
+
+`create`, `update` and `delete` operations ending in `SpeedKeyframe`,
+`CameraAimKeyframe`, `CameraOrientationKeyframe`, or `DepthOfFieldKeyframe` address
+the legacy keys. LiDAR has a single static presence entry, managed by its lane
+operations rather than by interpolated key CRUD. Removal requires the existing
+destructive permission.
+
 ## Rollout and rollback fence
 
 Migrate and verify the serving API before enabling the new client and authoring.
 The old client works against the upgraded API for legacy projects but ignores the
-overlay on opted-in projects, replaying only the legacy clock/pose. The new client
-reads old API results as legacy data and disables seconds authoring. Treat a
+overlay on opted-in projects, replaying only the legacy clock/pose. The playback-only
+client reads old API results as legacy data. Treat a
 capability probe and its write as targeting one coherent API revision; do not serve
 old and new API workers concurrently under the same origin during the switch.
 
@@ -109,13 +137,15 @@ Do not roll back to the predecessor as a writable service with authored rows. Ke
 timeline-aware API or use an explicitly approved recovery from a verified backup;
 do not silently delete, rewrite, or backfill legacy resources or authored overlays.
 
-## Visibility tracks (#485 backend)
+## Visibility tracks (#485)
 
 Visibility uses the same `PATCH /api/v1/projects/{id}/timeline` and `If-Match`
 as the rest of the seconds overlay. Verify `visibility_tracks: true` on the
 fresh, `no-store` timeline capability response before authoring. `version: 1`
 alone describes the #484 clock and does not authorize visibility authoring.
-For example, with a saved group whose placement ID is `group-id`:
+For CLI authoring, read `getCompiledTrajectory` with `--with-etag` and use
+`patchProjectTimeline --if-match` with that exact revision. For example, with a
+saved group whose placement ID is `group-id`:
 
 ```json
 {
@@ -165,13 +195,10 @@ For example, with a saved group whose placement ID is `group-id`:
   Both arrays are omitted when empty. A legacy project without an overlay still
   omits the entire `timeline`; readback does not create one.
 
-In the editor's timeline, open **Visibility tracks** and choose a saved group or
-placement. Edit the key times in seconds and choose **Show** or **Hide** for
-each key. Disabling a track retains its keys. Retired entries can only be
-removed; authoring for a replacement placement requires a new selection after
-removal. If the scene, timeline, or editor session changes, review the saved
-state again before submitting. The viewport samples the eligible saved list
-only at a revision paired with the displayed scene. Before/After uses that
+The timeline shows eligible visibility tracks and their **Show** or **Hide**
+keys as read-only information. Selecting a key seeks the shared clock without
+authoring or saving. The viewport samples the eligible saved list only at a
+revision paired with the displayed scene. Before/After uses that
 revision's saved tracks against each side's displayed hierarchy; a proposal
 cannot revive a retired target or read visibility from an older camera
 projection. Disabling or removing the input restores authored visibility on
@@ -192,15 +219,15 @@ original queued capture paths remain available.
 
 There is no new SQL migration. This does **not** make old readers or writers
 safe once a visibility track is saved. In a disposable SQLite round trip using
-the exact #484 backend (`cb58c14fe2ad808f3fa83da540be00db32bd8ff4`), its compiled
+the playback-only predecessor (#504), its compiled
 GET succeeded with the same ETag but omitted visibility. Its PATCH rejected a
 visibility payload with 422, and an ordinary motion edit left the stored JSON
 intact. Its successful duration-only timeline PATCH reserialized the overlay and
 lost visibility. Rolling forward did not restore those keys.
 
 Upgrade every serving API worker and verify a compatible consumer before
-enabling visibility authoring. Do not mix #484 and visibility-capable workers
-on the same database or origin after visibility is written. Do not use #484 as
+enabling visibility authoring. Do not mix older and visibility-capable workers
+on the same database or origin after visibility is written. Do not use #504 as
 a faithful read or writable rollback while such rows exist; use a compatible
 backend or explicitly approved recovery with a verified backup.
 
