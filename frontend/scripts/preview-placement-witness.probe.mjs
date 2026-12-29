@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { EventEmitter } from "node:events";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 import {
@@ -8,6 +9,7 @@ import {
 import {
   finishDiscoveryRoute,
   matchesDiscoveryHold,
+  withResponseWaits,
 } from "./preview-capture-network.mjs";
 
 function fixture() {
@@ -192,7 +194,7 @@ test("bounds transitions and releases the subscription even without teardown col
   assert.deepEqual(f.calls, []);
 });
 
-test("placement waits for the ordinary successor, not its later blocked duplicate", async () => {
+test("placement uses app-consumed discovery and a fresh successor, not a detached response body", async () => {
   const origin = "http://127.0.0.1";
   const discovery = "/api/v1/projects/project/comment-scene-diffs";
   const expected = {
@@ -315,10 +317,42 @@ test("placement waits for the ordinary successor, not its later blocked duplicat
     window.fetch(url, { signal }).then((response) => response.json());
   const inspect = (successor) =>
     window.afterSettlement.inspectPlacement(canvas, expected, successor);
+  // Replay the old Playwright predicate with the hosted CDP fault. The page
+  // and its own Fetch Response can still consume the same successful GET.
+  const page = new EventEmitter();
+  const unavailable = new Error(
+    "Network.getResponseBody: No data found for resource with given identifier",
+  );
+  const oldWait = assert.rejects(
+    withResponseWaits(
+      page,
+      [
+        [
+          "the post-Send discovery",
+          async (response) =>
+            new URL(response.url()).pathname === discovery &&
+            response.request().method() === "GET" &&
+            response.ok() &&
+            (await response.json()).scene_revision === expected.revision,
+        ],
+      ],
+      () => {},
+    ),
+    (error) => error === unavailable,
+  );
   const first = read(producer.signal);
   assert.equal(inspect().sample.held, true);
   requests[0].resolve(BrowserResponse.json(body));
-  await first;
+  assert.deepEqual(await first, body);
+  page.emit("response", {
+    url: () => `${origin}${discovery}`,
+    request: () => ({ method: () => "GET" }),
+    ok: () => true,
+    json: async () => {
+      throw unavailable;
+    },
+  });
+  await oldWait;
   state.heldCommentAfter = null;
   state.pendingScenePreview = {
     etag: '"4"',
@@ -333,18 +367,23 @@ test("placement waits for the ordinary successor, not its later blocked duplicat
   assert.match(inspect().reason, /matching ordinary native frame/);
   frameProps.trajectory.revision = 4;
   assert.match(inspect().reason, /no live same-producer/);
-  const file = read(producer.signal, "/api/v1/library/a");
-  requests[1].resolve(
-    BrowserResponse.json({
-      id: "a",
-      status: "ready",
-      files: [{ id: "f", format: "glb", download_url: "/a" }],
-    }),
-  );
-  await file;
-  const confirmation = read(producer.signal);
+  async function consumeFile(signal) {
+    const file = read(signal, "/api/v1/library/a");
+    requests.at(-1).resolve(
+      BrowserResponse.json({
+        id: "a",
+        status: "ready",
+        files: [{ id: "f", format: "glb", download_url: "/a" }],
+      }),
+    );
+    await file;
+  }
+  await consumeFile(producer.signal);
+  const confirmation = window.fetch(discovery, { signal: producer.signal });
   requests[2].resolve(BrowserResponse.json(body));
-  await confirmation;
+  const appResponse = await confirmation;
+  assert.match(inspect().reason, /no live same-producer/);
+  assert.deepEqual(await appResponse.json(), body);
   assert.match(inspect().reason, /fresh native frame/);
   sequence++;
   const { ready: successor } = inspect();
@@ -400,4 +439,40 @@ test("placement waits for the ordinary successor, not its later blocked duplicat
     await routing;
   }
   assert.deepEqual(await later, body);
+
+  // Identical consumed bytes must not splice a second producer's first GET
+  // onto the duplicate's completed discovery and Library read.
+  currentInputs = true;
+  await consumeFile(duplicate.signal);
+  const other = new AbortController();
+  const foreign = read(other.signal);
+  requests.at(-1).resolve(BrowserResponse.json(body));
+  assert.deepEqual(await foreign, body);
+  sequence++;
+  assert.match(inspect().reason, /no live same-producer/);
+
+  // Nor may an aborted producer publish from a late same-body parse, even
+  // though its own Library read and confirmation headers finished in order.
+  await consumeFile(other.signal);
+  const pulling = Promise.withResolvers();
+  let stream;
+  const pendingBody = new ReadableStream(
+    {
+      start(controller) {
+        stream = controller;
+      },
+      pull: () => pulling.resolve(),
+    },
+    { highWaterMark: 0 },
+  );
+  const canceledRead = read(other.signal);
+  requests.at(-1).resolve(new BrowserResponse(pendingBody));
+  await pulling.promise;
+  assert.match(inspect().reason, /no live same-producer/);
+  other.abort();
+  stream.enqueue(new TextEncoder().encode(JSON.stringify(body)));
+  stream.close();
+  assert.deepEqual(await canceledRead, body);
+  sequence++;
+  assert.match(inspect().reason, /no live same-producer/);
 });

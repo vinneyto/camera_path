@@ -650,15 +650,6 @@ async function exercise() {
             new URL(response.url()).pathname === create &&
             response.request().method() === "POST",
         ],
-        // Observe the application's real discovery refresh; do not fill its cache.
-        [
-          "the post-Send discovery",
-          async (response) =>
-            new URL(response.url()).pathname === pending &&
-            response.request().method() === "GET" &&
-            response.ok() &&
-            (await response.json()).scene_revision === baseRevision + 1,
-        ],
       ],
       async (signal, [saved]) => {
         signal.throwIfAborted();
@@ -691,6 +682,10 @@ async function exercise() {
     await button("After").waitFor();
     // This camera contract intentionally starts after After is visible again.
     // No claim about continuity or loader activity during the Sends.
+    // The following placement (or pre-hold watermark) waits for the app's
+    // consumed discover/confirm pair and a fresh native After at the new
+    // revision with the saved pin. A detached response body read cannot
+    // establish that and can fail even after the app has consumed the body.
     await waitForPixels(true);
     await actWhileLive(() => button("Close comment").click());
   }

@@ -224,6 +224,22 @@ def test_preview_comment_capture_in_next(preview_capture_target, send_count, hel
     )
     for n, saved in enumerate(report["completed"], 1):
         assert saved["etag"] == f'"{revision + n}"'
+        # The next native placement is the post-Send settlement witness.
+        ready = report["placements"][n]["readyAtClick"]
+        confirmation = ready["confirmation"]
+        discovery = json.loads(ready["identity"])
+        assert confirmation["first"] < confirmation["second"]
+        assert (
+            ready["revision"]
+            == confirmation["revision"]
+            == discovery["scene_revision"]
+            == revision + n
+        )
+        (entry,) = discovery["proposals"]
+        assert entry["proposal_id"] == draft["proposal_id"]
+        assert entry["revision"] == draft["revision"]
+        peers = {source["id"], *(item["pin"] for item in report["completed"][:n])}
+        assert peers <= set(entry["pin_ids"])
         thread = project.get(pin_thread(saved["pin"])).json()
         assert thread["pin"]["preview_proposal_id"] == draft["proposal_id"]
         assert thread["pin"]["scene_object_id"] == saved_model["id"]
