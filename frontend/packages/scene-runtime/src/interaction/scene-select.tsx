@@ -2,6 +2,7 @@
 import {
   configureInteractiveRaycasterLayers,
   CLICKABLE,
+  readViewportPickPresentation,
   SELECTABLE,
 } from "@camera-path/render-pipeline";
 import { useMobileScene } from "@camera-path/scene-runtime/viewport/use-mobile-scene";
@@ -119,6 +120,7 @@ export function SceneSelect({
     let start: PointerEvent | null = null;
     let epoch: number | undefined;
     let path: readonly string[] | undefined;
+    let presentedEpoch: object | undefined;
     let lastTap: CanvasSelectionHit | null = null;
     function cancel() {
       start = null;
@@ -129,6 +131,9 @@ export function SceneSelect({
       lastTap = null;
       const state = editor?.getState();
       if (state?.sceneReview) return cancel();
+      const presentation = readViewportPickPresentation(get().scene);
+      if (presentation && !presentation.isCurrent()) return cancel();
+      presentedEpoch = presentation?.epoch;
       epoch = state?.sceneWriteEpoch;
       path = state?.sceneInteraction.groupPath;
       pointers.add(event.pointerId);
@@ -155,8 +160,11 @@ export function SceneSelect({
       if (origin?.pointerId !== event.pointerId) return;
       start = null;
       const state = editor?.getState();
+      const presentation = readViewportPickPresentation(get().scene);
       if (
         state?.sceneReview ||
+        presentation?.epoch !== presentedEpoch ||
+        presentation?.isCurrent() === false ||
         state?.sceneWriteEpoch !== epoch ||
         state?.sceneInteraction.groupPath !== path
       )

@@ -8,6 +8,7 @@
 import type { CameraProgressTrack } from './cameraProgressTrack';
 import type { SecondsDepthOfFieldTrack } from './secondsDepthOfFieldTrack';
 import type { SecondsOrientationTrack } from './secondsOrientationTrack';
+import type { VisibilityTrack } from './visibilityTrack';
 
 export interface ProjectTimelinePatch {
   camera_progress?: CameraProgressTrack | 'legacy' | null;
@@ -15,4 +16,9 @@ export interface ProjectTimelinePatch {
   /** @exclusiveMinimum 0 */
   duration_seconds?: number;
   orientation?: SecondsOrientationTrack | 'legacy';
+  /**
+     * Replace all visibility tracks; omit to keep them, or send [] to clear.
+     * @maxItems 512
+     */
+  visibility_tracks?: VisibilityTrack[];
 }

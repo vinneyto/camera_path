@@ -130,6 +130,18 @@ export function useCanonicalViewportFrame({
   const [lastPairedCamera, setLastPairedCamera] = useState<typeof trajectory>();
   if (!handoff && etag && trajectory && lastPairedCamera !== trajectory)
     setLastPairedCamera(trajectory);
+  const [lastPairedTrajectory, setLastPairedTrajectory] =
+    useState<typeof trajectory>();
+  // Held visibility requires a complete canonical base, not the earlier
+  // scene/route pair used to keep capture from downgrading while reads lag.
+  if (
+    !handoff &&
+    etag &&
+    project &&
+    trajectory &&
+    lastPairedTrajectory !== trajectory
+  )
+    setLastPairedTrajectory(trajectory);
   const successorHasCamera = !!(
     handoff?.held.trajectory ||
     successor?.trajectory ||
@@ -311,6 +323,7 @@ export function useCanonicalViewportFrame({
     evidenceCurrent,
     captureHasCamera,
     authoritativeTrajectory: trajectory as CompiledTrajectory | undefined,
+    lastPairedTrajectory,
     authoritativeAnchors: anchors,
     authoritativeLidar: lidar,
   };

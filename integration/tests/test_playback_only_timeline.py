@@ -7,6 +7,10 @@ import pytest
 from conftest import ROOT, Project
 from test_api_keys import issue
 from test_comment_threads import CREATE, note
+from test_scene_groups import BOX, OBJECTS
+from test_timeline_visibility import CAPABILITY
+from test_timeline_visibility import key as visibility_key
+from test_timeline_visibility import track as visibility_track
 
 
 def test_timeline_authoring_through_scoped_agent_cli(editor, tmp_path):
@@ -98,6 +102,23 @@ def test_timeline_authoring_through_scoped_agent_cli(editor, tmp_path):
     assert public.headers["etag"] == removed["etag"]
     assert public.json() == removed["data"]
 
+    target = project.mutate("POST", OBJECTS, 201, json=BOX).json()["id"]
+    capability = editor.request("GET", CAPABILITY, auth=False)
+    assert capability.headers["cache-control"] == "no-store"
+    assert capability.json()["visibility_tracks"] is True
+    tracks = [visibility_track(target, visibility_key("hide", 2, False))]
+    added_visibility = cli(
+        patch, tag=cli(compiled)["etag"], body={"visibility_tracks": tracks}, auth=limited_config
+    )
+    assert cli(compiled) == added_visibility
+    assert added_visibility["data"]["timeline"]["visibility_tracks"] == tracks
+    tracks = [visibility_track(target, visibility_key("hide", 4, False))]
+    updated_visibility = cli(
+        patch, tag=added_visibility["etag"], body={"visibility_tracks": tracks}, auth=limited_config
+    )
+    assert cli(compiled) == updated_visibility
+    assert updated_visibility["data"]["timeline"]["visibility_tracks"] == tracks
+
     for read_op, set_op, delete_op, field, settings in (
         (
             "getSpeedTimeline",
@@ -146,6 +167,15 @@ def test_timeline_authoring_through_scoped_agent_cli(editor, tmp_path):
     assert readback["data"]["keyframes"][key_id]["bokeh_scale"] == 8
     cli("deleteDepthOfFieldKeyframe", tag=readback["etag"], key_id=key_id)
     assert cli("getDepthOfFieldTimeline")["data"] == legacy["data"]
+
+    retained = cli(compiled)
+    assert retained["data"]["timeline"]["visibility_tracks"] == tracks
+    remove_visibility = {"visibility_tracks": []}
+    cli(patch, tag=updated_visibility["etag"], body=remove_visibility, denied=409)
+    cli(patch, tag=retained["etag"], body=remove_visibility, auth=limited_config, denied=403)
+    cleared = cli(patch, tag=retained["etag"], body=remove_visibility)
+    assert cli(compiled) == cleared
+    assert "visibility_tracks" not in cleared["data"]["timeline"]
 
 
 @pytest.mark.skipif(os.environ.get("CP_TEST_TRAJECTORY_PREVIEW") != "1", reason="requires Chromium")

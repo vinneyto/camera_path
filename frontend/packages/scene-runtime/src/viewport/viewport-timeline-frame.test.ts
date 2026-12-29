@@ -1,0 +1,397 @@
+import {
+  isViewportPickVisible,
+  readViewportPickPresentation,
+} from "@camera-path/render-pipeline";
+import {
+  BoxGeometry,
+  Group,
+  Matrix4,
+  Mesh,
+  MeshBasicMaterial,
+  PerspectiveCamera,
+  Raycaster,
+  Scene,
+  Vector3,
+} from "three";
+import { describe, expect, it, vi } from "vitest";
+import {
+  ViewportTimelineFrame,
+  type ViewportTimelineSource,
+} from "./viewport-timeline-frame";
+import {
+  viewportTimelineContactBases,
+  viewportTimelinePlacements,
+} from "./viewport-timeline-placements";
+import { raycastSceneAtPointer } from "../interaction/raycast-scene-at-pointer";
+import { raycastPlacementSurfaces } from "../picking/raycast-placement-surfaces";
+
+const source: ViewportTimelineSource = {
+  revision: 31,
+  objects: [
+    { id: "parent", parent_id: null, group: true, visible: true },
+    { id: "mesh", parent_id: "parent", visible: true },
+    { id: "child", parent_id: "parent", visible: false },
+  ],
+  tracks: [
+    {
+      property: "visible",
+      enabled: true,
+      target: { kind: "group", id: "parent" },
+      keys: [
+        { id: "hide", time_seconds: 1, value: false },
+        { id: "show", time_seconds: 2, value: true },
+      ],
+    },
+  ],
+};
+
+function fixture() {
+  const scene = new Scene();
+  const mesh = new Group();
+  const child = new Group();
+  child.visible = false;
+  mesh.position.x = 2;
+  scene.add(mesh, child);
+  viewportTimelinePlacements.set(mesh, "mesh");
+  viewportTimelinePlacements.set(child, "child");
+  const camera = new PerspectiveCamera();
+  const ready = vi.fn(() => true);
+  const report = vi.fn();
+  const disposeGate = vi.fn();
+  const drawWithoutGaussians = vi.fn((draw: () => void) => draw());
+  const owner = new ViewportTimelineFrame(scene, {
+    container: null,
+    beginViewportVisibility: () => ({
+      ready,
+      draw: (render) => render(),
+      drawWithoutGaussians,
+      dispose: disposeGate,
+    }),
+    createCloud() {
+      throw new Error("Not part of this fixture");
+    },
+    createHighlightVolume() {
+      throw new Error("Not part of this fixture");
+    },
+    dispose: vi.fn(),
+    invalidate: vi.fn(),
+  });
+  const submit = (
+    elapsedSeconds: number,
+    overrides?: Partial<Parameters<typeof owner.submit>[0]>,
+  ) =>
+    owner.submit({
+      source,
+      elapsedSeconds,
+      camera,
+      draw: vi.fn(),
+      canDraw: () => true,
+      capture: false,
+      report,
+      ...overrides,
+    });
+  return {
+    scene,
+    mesh,
+    child,
+    camera,
+    owner,
+    ready,
+    report,
+    submit,
+    disposeGate,
+    drawWithoutGaussians,
+  };
+}
+
+describe("viewport timeline admission", () => {
+  it("rechecks authored membership after the exit deadline and releases native ownership after drawing", () => {
+    const { owner, ready, report, submit, disposeGate } = fixture();
+    submit(1);
+    const now = vi.spyOn(performance, "now").mockReturnValue(0);
+    try {
+      ready.mockReturnValue(false);
+      expect(submit(1, { source: undefined })).toBe(false);
+      now.mockReturnValue(4001);
+      ready.mockReturnValue(true);
+      const draw = vi.fn(() => {
+        expect(owner.readPresented()?.elapsedSeconds).toBe(1);
+        expect(disposeGate).not.toHaveBeenCalled();
+      });
+      expect(submit(1, { source: undefined, draw })).toBe(true);
+      expect(draw).toHaveBeenCalledOnce();
+      expect(owner.readPresented()).toBeUndefined();
+      expect(disposeGate).toHaveBeenCalledOnce();
+      expect(report).not.toHaveBeenCalled();
+    } finally {
+      now.mockRestore();
+    }
+  });
+
+  it("safely leaves the old frame while the authored sort is stuck and resumes only at a matching draw", () => {
+    const { scene, owner, ready, submit, drawWithoutGaussians, disposeGate } =
+      fixture();
+    submit(1);
+    const now = vi.spyOn(performance, "now").mockReturnValue(0);
+    try {
+      ready.mockReturnValue(false);
+      expect(submit(1, { source: undefined })).toBe(false);
+      now.mockReturnValue(4001);
+      expect(submit(1, { source: undefined })).toBe("reduced");
+      expect(drawWithoutGaussians).toHaveBeenCalledOnce();
+      expect(owner.readPresented()).toBeUndefined();
+      expect(readViewportPickPresentation(scene)?.isCurrent()).toBe(false);
+      expect(disposeGate).not.toHaveBeenCalled();
+      ready.mockReturnValue(true);
+      expect(submit(1, { source: undefined })).toBe(true);
+      expect(readViewportPickPresentation(scene)).toBeUndefined();
+      expect(disposeGate).toHaveBeenCalledOnce();
+    } finally {
+      now.mockRestore();
+    }
+  });
+
+  it("keeps guarded source exit pending past the Spark deadline and requests the authored recovery frame", () => {
+    const { owner, ready, submit, drawWithoutGaussians } = fixture();
+    submit(1);
+    const now = vi.spyOn(performance, "now").mockReturnValue(0);
+    const draw = vi.fn();
+    const requestFrame = vi.fn();
+    const successor = {
+      source: undefined,
+      allowReduced: false,
+      draw,
+      requestFrame,
+    };
+    try {
+      ready.mockReturnValue(false);
+      expect(submit(1, successor)).toBe(false);
+      now.mockReturnValue(4001);
+      expect(submit(1, successor)).toBe(false);
+      expect(drawWithoutGaussians).not.toHaveBeenCalled();
+      expect(draw).not.toHaveBeenCalled();
+      expect(requestFrame).toHaveBeenCalledTimes(2);
+      expect(owner.needsAuthoredRestoration()).toBe(true);
+      ready.mockReturnValue(true);
+      expect(submit(1, successor)).toBe(true);
+      expect(draw).toHaveBeenCalledOnce();
+      expect(owner.needsAuthoredRestoration()).toBe(false);
+    } finally {
+      now.mockRestore();
+    }
+  });
+
+  it("qualifies the guarded draw with the same Show sample that paints the nested asset", () => {
+    const { owner, mesh, child, submit } = fixture();
+    const authoredHidden = {
+      ...source,
+      objects: source.objects.map((object) =>
+        object.id === "parent" ? { ...object, visible: false } : object,
+      ),
+    };
+    mesh.visible = false;
+    let loaded = false;
+    const canDraw = vi.fn(
+      (visibility?: ReadonlyMap<string, boolean>) =>
+        visibility?.get("mesh") === true &&
+        visibility.get("child") === false &&
+        loaded,
+    );
+    const draw = vi.fn(() => {
+      expect(mesh.visible).toBe(true);
+      expect(child.visible).toBe(false);
+    });
+    const guarded = {
+      source: authoredHidden,
+      allowReduced: false,
+      canDraw,
+      draw,
+    };
+    expect(submit(2, guarded)).toBe(false);
+    expect(draw).not.toHaveBeenCalled();
+    expect(owner.readPresented()).toBeUndefined();
+    loaded = true;
+    canDraw.mockClear();
+    expect(submit(2, guarded)).toBe(true);
+    expect(draw).toHaveBeenCalledOnce();
+    expect(canDraw).toHaveBeenCalledTimes(3);
+    expect(
+      canDraw.mock.calls.every(
+        ([sample]) => sample === canDraw.mock.calls[0]?.[0],
+      ),
+    ).toBe(true);
+    expect(owner.readPresented()?.elapsedSeconds).toBe(2);
+    expect(mesh.visible).toBe(false);
+  });
+
+  it("does not offer live or replacement geometry over an old canvas, or revive a stale contact", () => {
+    const { scene, mesh, camera, owner, ready, submit } = fixture();
+    mesh.position.x = 0;
+    const surface = new Mesh(
+      new BoxGeometry(0.5, 0.5, 0.5),
+      new MeshBasicMaterial(),
+    );
+    surface.userData.sceneSurfacePickable = true;
+    mesh.add(surface);
+    camera.position.z = 5;
+    camera.updateMatrixWorld();
+    scene.updateMatrixWorld(true);
+    const raycaster = new Raycaster();
+    const rect = { left: 0, top: 0, width: 100, height: 100 } as DOMRect;
+    const direct = (clientX: number) =>
+      raycastSceneAtPointer(raycaster, { scene, camera }, rect, {
+        clientX,
+        clientY: 50,
+      });
+    const placement = (x: number) => {
+      raycaster.set(camera.position, new Vector3(x, 0, -5).normalize());
+      return raycastPlacementSurfaces(scene, raycaster);
+    };
+    expect(submit(0)).toBe(true);
+    const lease = owner.captureHit(surface);
+    expect(direct(50)[0]?.object).toBe(surface);
+    expect(placement(0)).not.toBeNull();
+    mesh.position.x = 1;
+    const replacedX = (new Vector3(1, 0, 0).project(camera).x + 1) * 50;
+    ready.mockReturnValue(false);
+    expect(submit(1)).toBe(false);
+    expect(direct(replacedX)).toHaveLength(0);
+    expect(placement(1)).toBeNull();
+    expect(lease?.()).toBe(false);
+    const replacement = surface.clone();
+    mesh.remove(surface);
+    mesh.add(replacement);
+    mesh.position.x = 0;
+    expect(direct(50)).toHaveLength(0);
+    ready.mockReturnValue(true);
+    expect(submit(0)).toBe(true);
+    expect(direct(50)[0]?.object).toBe(replacement);
+    expect(lease?.()).toBe(false);
+  });
+  it("keeps the previous immutable sample, hit lease and camera until a native draw completes", () => {
+    const { scene, mesh, child, camera, owner, ready, submit } = fixture();
+    expect(submit(0.999)).toBe(true);
+    const prior = owner.readPresented();
+    const priorPick = readViewportPickPresentation(scene);
+    const lease = owner.captureHit(mesh);
+    expect(prior?.groups.size).toBe(0);
+    expect(lease?.()).toBe(true);
+    camera.position.x = 5;
+    ready.mockReturnValueOnce(false);
+    const draw = vi.fn();
+    expect(submit(1, { draw })).toBe(false);
+    expect(draw).not.toHaveBeenCalled();
+    expect(owner.readPresented()).toBe(prior);
+    expect(readViewportPickPresentation(scene)).toBe(priorPick);
+    expect(priorPick?.camera.position.x).toBe(0);
+    expect(lease?.()).toBe(true);
+    expect(
+      submit(1, {
+        draw: () => {
+          expect(mesh.visible).toBe(false);
+          expect(owner.readPresented()).toBe(prior);
+        },
+      }),
+    ).toBe(true);
+    expect(mesh.visible).toBe(true);
+    expect(mesh.position.x).toBe(2);
+    expect(isViewportPickVisible(scene, mesh)).toBe(false);
+    expect(lease?.()).toBe(false);
+    expect(submit(2)).toBe(true);
+    expect(isViewportPickVisible(scene, mesh)).toBe(true);
+    expect(isViewportPickVisible(scene, child)).toBe(false);
+    expect(lease?.()).toBe(false);
+    expect(submit(0.999)).toBe(true);
+    expect(owner.readPresented()?.groups.size).toBe(0);
+    expect(submit(0.999, { source: undefined })).toBe(true);
+    expect(owner.readPresented()).toBeUndefined();
+    expect(readViewportPickPresentation(scene)).toBeUndefined();
+  });
+
+  it("retires an exploded contact when its assembled basis changes at the same displayed matrix", () => {
+    const { mesh, owner, ready, submit } = fixture();
+    viewportTimelineContactBases.set(
+      mesh,
+      new Matrix4().makeTranslation(1, 0, 0),
+    );
+    expect(submit(0)).toBe(true);
+    const lease = owner.captureHit(mesh);
+    expect(lease?.()).toBe(true);
+    // A changed assembled location can be cancelled by a different manual
+    // explode offset. The visible point is the same, but its saved pin isn't.
+    viewportTimelineContactBases.set(
+      mesh,
+      new Matrix4().makeTranslation(1.5, 0, 0),
+    );
+    ready.mockReturnValueOnce(false);
+    expect(submit(1)).toBe(false);
+    expect(mesh.position.x).toBe(2);
+    expect(lease?.()).toBe(false);
+    expect(submit(0)).toBe(true);
+    expect(owner.captureHit(mesh)?.()).toBe(true);
+    expect(lease?.()).toBe(false);
+  });
+
+  it("rejects offscreen, screenshot, failed and superseded submissions", () => {
+    const { scene, mesh, owner, submit } = fixture();
+    submit(0);
+    const first = owner.readPresented();
+    const lease = owner.captureHit(mesh);
+    expect(submit(1, { canDraw: () => false })).toBe(false);
+    expect(submit(1, { capture: true })).toBe(true);
+    expect(() =>
+      submit(1, {
+        draw: () => {
+          throw new Error("draw failed");
+        },
+      }),
+    ).toThrow("draw failed");
+    let owned = true;
+    expect(
+      submit(1, {
+        canDraw: () => owned,
+        draw: () => {
+          owned = false;
+        },
+      }),
+    ).toBe(false);
+    expect(owner.readPresented()).toBe(first);
+    expect(lease?.()).toBe(true);
+    expect(mesh.visible).toBe(true);
+    expect(isViewportPickVisible(scene, mesh)).toBe(true);
+    expect(submit(1, { source: { ...source, tracks: [] } })).toBe(true);
+    expect(owner.readPresented()).not.toBe(first);
+    expect(owner.readPresented()?.revision).toBe(31);
+    expect(owner.readPresented()?.groups.size).toBe(0);
+    expect(lease?.()).toBe(false);
+  });
+
+  it("retires stalled preparation for one membership without a promise or background retry", () => {
+    const { owner, ready, report, submit } = fixture();
+    submit(0);
+    const now = vi.spyOn(performance, "now").mockReturnValue(0);
+    try {
+      ready.mockReturnValue(false);
+      expect(submit(1)).toBe(false);
+      now.mockReturnValue(4001);
+      const calls = ready.mock.calls.length;
+      expect(submit(1.75)).toBe(false);
+      expect(ready).toHaveBeenCalledTimes(calls + 1);
+      expect(ready).toHaveBeenLastCalledWith(
+        expect.anything(),
+        expect.anything(),
+        false,
+        false,
+      );
+      expect(report).toHaveBeenCalledWith(
+        expect.stringContaining("last frame"),
+      );
+      expect(owner.readPresented()?.elapsedSeconds).toBe(0);
+      ready.mockReturnValue(true);
+      expect(submit(2)).toBe(true);
+      expect(owner.readPresented()?.elapsedSeconds).toBe(2);
+    } finally {
+      now.mockRestore();
+    }
+  });
+});

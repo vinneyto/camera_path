@@ -1,5 +1,9 @@
 import type { SceneSurfaceHit } from "@camera-path/scene-runtime/surface";
-import { sortRenderPipelineIntersections } from "@camera-path/render-pipeline";
+import {
+  sortRenderPipelineIntersections,
+  isViewportPickVisible,
+  readViewportPickPresentation,
+} from "@camera-path/render-pipeline";
 import type { Object3D, Raycaster } from "three";
 
 export function raycastPlacementSurfaces(
@@ -8,9 +12,17 @@ export function raycastPlacementSurfaces(
 ): SceneSurfaceHit | null {
   scene.updateMatrixWorld(true);
   const targets: Object3D[] = [];
-  scene.traverseVisible((object) => {
-    if (object.userData.sceneSurfacePickable) targets.push(object);
-  });
+  const presentation = readViewportPickPresentation(scene);
+  if (presentation && !presentation.isCurrent()) return null;
+  const visit = (object: Object3D) => {
+    if (
+      object.userData.sceneSurfacePickable &&
+      (!presentation || isViewportPickVisible(scene, object))
+    )
+      targets.push(object);
+  };
+  if (presentation) scene.traverse(visit);
+  else scene.traverseVisible(visit);
   const hit = sortRenderPipelineIntersections(
     raycaster.intersectObjects(targets, false),
   )[0];

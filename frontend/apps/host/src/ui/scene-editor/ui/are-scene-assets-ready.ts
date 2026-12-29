@@ -1,21 +1,19 @@
 import type { ScenePresentation } from "@camera-path/store/editor-store";
+import { resolveViewportTimelineVisibility } from "@camera-path/scene-runtime/viewport/resolve-viewport-timeline-visibility";
 
 export function areSceneAssetsReady(
   presentation: ScenePresentation,
   ready: Readonly<Record<string, unknown>>,
   panoramaReady: boolean,
+  visibility?: ReadonlyMap<string, boolean>,
 ) {
-  const objects = new Map(
-    presentation.objects.map((object) => [object.id, object]),
-  );
+  const effective =
+    visibility ?? resolveViewportTimelineVisibility(presentation.objects);
   return presentation.objects.every((object) => {
-    if (!object.visible || object.light || object.group) return true;
-    if (object.skybox) return panoramaReady;
-    for (let id = object.parent_id; id !== null;) {
-      const parent = objects.get(id);
-      if (!parent?.visible) return true;
-      id = parent.parent_id;
-    }
-    return Object.hasOwn(ready, object.id);
+    if (object.light || object.group) return true;
+    if (object.skybox) return !object.visible || panoramaReady;
+    return (
+      effective.get(object.id) === false || Object.hasOwn(ready, object.id)
+    );
   });
 }

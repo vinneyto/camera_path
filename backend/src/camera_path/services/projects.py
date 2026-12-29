@@ -8,8 +8,8 @@ from camera_path.models import (
     Project,
     ProjectCreate,
     ProjectMetadata,
-    ProjectTimeline,
     ProjectUpdate,
+    StoredProjectTimeline,
     new_id,
 )
 from camera_path.persistence.comment_scene_diff import SceneProposalRecord
@@ -40,7 +40,9 @@ class ProjectService(ServiceBase):
 
     async def create_project(self, data: ProjectCreate) -> Project:
         timeline = (
-            ProjectTimeline(duration_seconds=data.timeline_duration_seconds, camera_progress=None)
+            StoredProjectTimeline(
+                duration_seconds=data.timeline_duration_seconds, camera_progress=None
+            )
             if data.timeline_duration_seconds is not None
             else None
         )

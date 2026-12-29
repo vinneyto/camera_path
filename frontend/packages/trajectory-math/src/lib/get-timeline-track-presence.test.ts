@@ -41,6 +41,16 @@ it("counts persisted empty and disabled tracks without requiring a route", () =>
     { orientation: { kind: "camera_orientation", keys: [] } },
     { depth_of_field: { kind: "depth_of_field", keys: [] } },
     {
+      visibility_tracks: [
+        {
+          property: "visible",
+          target: { kind: "group", id: "assembly" },
+          enabled: false,
+          keys: [],
+        },
+      ],
+    },
+    {
       camera_progress: {
         kind: "camera_progress",
         enabled: false,
@@ -52,6 +62,24 @@ it("counts persisted empty and disabled tracks without requiring a route", () =>
     const trajectory = { ...empty, timeline: { ...clock, ...track } };
     expect(getTimelineTrackPresence(trajectory).hasTracks).toBe(true);
   }
+});
+
+it("does not count retired visibility tracks as playable lanes", () => {
+  expect(
+    getTimelineTrackPresence({
+      ...empty,
+      timeline: {
+        ...clock,
+        stale_visibility_tracks: [
+          {
+            property: "visible",
+            target: { kind: "group", id: "retired" },
+            keys: [{ id: "hide", time_seconds: 2, value: false }],
+          },
+        ],
+      },
+    }).hasTracks,
+  ).toBe(false);
 });
 
 it("keeps configured legacy lanes and suppresses overridden legacy keys", () => {

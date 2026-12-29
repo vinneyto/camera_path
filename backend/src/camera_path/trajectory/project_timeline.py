@@ -27,9 +27,16 @@ def compile_timeline(project: Project) -> CompiledProjectTimeline | None:
                 )
             )
         compiled_focus = CompiledSecondsDepthOfFieldTrack(kind="depth_of_field", keys=keys)
+    stale_targets = timeline.stale_visibility_targets(project.visibility_target_kinds)
     return CompiledProjectTimeline(
         duration_seconds=timeline.duration_seconds,
         camera_progress=timeline.camera_progress,
         orientation=timeline.orientation,
         depth_of_field=compiled_focus,
+        visibility_tracks=[
+            track for track in timeline.visibility_tracks if track.target.id not in stale_targets
+        ],
+        stale_visibility_tracks=[
+            track for track in timeline.visibility_tracks if track.target.id in stale_targets
+        ],
     )

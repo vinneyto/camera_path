@@ -10,6 +10,7 @@ from pydantic import (
     ConfigDict,
     Field,
     FiniteFloat,
+    StrictBool,
     field_validator,
     model_validator,
     with_config,
@@ -259,6 +260,35 @@ class SecondsDepthOfFieldTrack(BaseModel):
     keys: list[SecondsDepthOfFieldKeyframe] = Field(max_length=4096)
 
 
+VisibilityTargetKind = Literal["placement", "group"]
+
+
+class VisibilityTarget(BaseModel):
+    """An exact saved placement or group ID in the timeline's project."""
+
+    model_config = ConfigDict(extra="forbid")
+    kind: VisibilityTargetKind
+    id: str = Field(min_length=1, max_length=128)
+
+
+class VisibilityKeyframe(SecondsKeyframe):
+    time_seconds: FiniteFloat = Field(ge=0, strict=True)
+    value: StrictBool = Field(description="Apply this show/hide value at the exact key time.")
+
+
+class VisibilityTrack(BaseModel):
+    """Transient step track; before the first key there is no visibility override."""
+
+    model_config = ConfigDict(extra="forbid")
+    property: Literal["visible"]
+    target: VisibilityTarget
+    enabled: StrictBool = True
+    keys: list[VisibilityKeyframe] = Field(max_length=4096)
+
+
+VisibilityTracks = Annotated[list[VisibilityTrack], Field(max_length=512)]
+
+
 class ProjectTimeline(BaseModel):
     """Authored seconds overlay. No row means the legacy virtual timeline."""
 
@@ -266,23 +296,52 @@ class ProjectTimeline(BaseModel):
     camera_progress: CameraProgressTrack | Literal["legacy"] | None = "legacy"
     orientation: SecondsOrientationTrack | Literal["legacy"] = "legacy"
     depth_of_field: SecondsDepthOfFieldTrack | Literal["legacy"] = "legacy"
+    visibility_tracks: VisibilityTracks = Field(
+        default_factory=list,
+        exclude_if=lambda tracks: not tracks,
+        description="Visibility tracks for exact saved targets. Absent when there are none.",
+    )
 
     @model_validator(mode="after")
     def validate_key_ranges(self) -> Self:
-        for track in (self.camera_progress, self.orientation, self.depth_of_field):
+        targets = {track.target.id for track in self.visibility_tracks}
+        if len(targets) != len(self.visibility_tracks):
+            raise ValueError("Visibility requires unique targets")
+        for track in (
+            self.camera_progress,
+            self.orientation,
+            self.depth_of_field,
+            *self.visibility_tracks,
+        ):
             if track is None or track == "legacy":
                 continue
+            property_name = track.property if isinstance(track, VisibilityTrack) else track.kind
             ids: set[str] = set()
             previous = -1.0
             for key in track.keys:
                 if key.id in ids or not previous < key.time_seconds <= self.duration_seconds:
                     raise ValueError(
-                        f"{track.kind} keys require unique IDs and strictly increasing "
+                        f"{property_name} keys require unique IDs and strictly increasing "
                         "seconds within the project duration"
                     )
                 previous = key.time_seconds
                 ids.add(key.id)
         return self
+
+
+class StoredProjectTimeline(ProjectTimeline):
+    # Kept in the overlay, not on the saved scene or on the public wire. A
+    # proposal can later reuse a placement ID without reusing its timeline binding.
+    retired_visibility_target_ids: list[str] = Field(
+        default_factory=list, exclude_if=lambda ids: not ids
+    )
+
+    def stale_visibility_targets(self, target_kinds: dict[str, VisibilityTargetKind]) -> set[str]:
+        return set(self.retired_visibility_target_ids) | {
+            track.target.id
+            for track in self.visibility_tracks
+            if target_kinds.get(track.target.id) != track.target.kind
+        }
 
 
 @with_config(ConfigDict(extra="forbid", json_schema_extra={"minProperties": 1}))
@@ -291,6 +350,10 @@ class ProjectTimelinePatch(TypedDict, total=False):
     camera_progress: CameraProgressTrack | Literal["legacy"] | None
     orientation: SecondsOrientationTrack | Literal["legacy"]
     depth_of_field: SecondsDepthOfFieldTrack | Literal["legacy"]
+    visibility_tracks: Annotated[
+        VisibilityTracks,
+        Field(description="Replace all visibility tracks; omit to keep them, or send [] to clear."),
+    ]
 
 
 class CompiledSecondsDepthOfFieldKeyframe(SecondsDepthOfFieldKeyframe):
@@ -303,6 +366,12 @@ class CompiledSecondsDepthOfFieldTrack(SecondsDepthOfFieldTrack):
 
 class CompiledProjectTimeline(ProjectTimeline):
     depth_of_field: CompiledSecondsDepthOfFieldTrack | Literal["legacy"] = "legacy"
+    stale_visibility_tracks: VisibilityTracks = Field(
+        default_factory=list,
+        exclude_if=lambda tracks: not tracks,
+        description="Retained tracks for unavailable targets. Never use these for playback.",
+        json_schema_extra={"readOnly": True},
+    )
 
 
 class LidarSettings(BaseModel):
@@ -389,7 +458,10 @@ class ChatHistoryMessage(BaseModel):
 
 class Project(BaseModel):
     # Persisted, but not part of the legacy aggregate wire contract.
-    timeline: ProjectTimeline | None = Field(default=None, exclude=True)
+    timeline: StoredProjectTimeline | None = Field(default=None, exclude=True)
+    visibility_target_kinds: dict[str, VisibilityTargetKind] = Field(
+        default_factory=dict, exclude=True
+    )
     cover_version: str | None = None
     bbox: BoundingBox | None = None
     viewport_appearance: ViewportAppearance = Field(
@@ -408,6 +480,7 @@ class Project(BaseModel):
 
 class ProjectTimelineCapability(BaseModel):
     version: Literal[1]
+    visibility_tracks: Literal[True] = Field(description="Visibility authoring is supported.")
 
 
 class ProjectCreate(BaseModel):
