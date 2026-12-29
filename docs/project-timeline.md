@@ -339,3 +339,43 @@ effect field. Upgrade every API worker before enabling effect authoring. The
 visibility-only predecessor can drop unknown fields on a valid overlay write.
 This release preserves newer fields on read and refuses to edit those overlays
 or retire their scene targets.
+
+## Drop-in tracks (#487)
+
+With `drop_in_tracks: true` on the capability response, send a
+`drop_in_tracks` list on the same revision-checked timeline PATCH. For example:
+
+```json
+{
+  "drop_in_tracks": [
+    {
+      "kind": "drop_in",
+      "target": {"kind": "group", "id": "group-id"},
+      "start_seconds": 2,
+      "duration_seconds": 1.5,
+      "distance_metres": 3,
+      "direction": [1, 0, 0]
+    }
+  ]
+}
+```
+
+The direction defaults to positive world Y. Any finite nonzero vector is
+normalized. At the start, the group's parts are displaced by the full
+distance in world metres. Smooth interpolation reaches zero at the end.
+Outside the interval the track supplies no offset. Group and child offsets
+add without changing relative rotations, scales, or saved transforms.
+
+The same replacement, stale-target, enabled and authorization rules as
+Fade-in apply to Drop-in. The compiled response includes
+`stale_drop_in_tracks` when applicable.
+
+### Drop-in rollout and rollback
+
+Upgrade every serving timeline writer before enabling Drop-in authoring.
+Capability discovery only describes the worker that answered the GET.
+Older #512 builds can silently erase saved Drop-in during an unrelated timeline
+write. The revised #512 rejects timeline writes once it sees an overlay field
+it cannot interpret, preserving the stored data. Roll back writable service only
+to a backend that supports the authored effects. This also applies to the CLI
+and to workers on other instances.

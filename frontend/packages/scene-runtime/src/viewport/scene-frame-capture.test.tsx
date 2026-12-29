@@ -6,13 +6,17 @@ import { readViewportPickPresentation } from "@camera-path/render-pipeline";
 import type { ScenePresentation } from "@camera-path/store/editor-store";
 import { SceneFrameCapture } from "./scene-frame-capture";
 import { ViewportFrameCapture } from "./viewport-frame-capture";
-import { ViewportTimelineFrame } from "./viewport-timeline-frame";
+import {
+  ViewportTimelineFrame,
+  type ViewportTimelineSource,
+} from "./viewport-timeline-frame";
 import { viewportTimelinePlacements } from "./viewport-timeline-placements";
 
 const runtime = vi.hoisted(() => ({
   useFrame: vi.fn(),
   observeDeviceLoss: vi.fn(),
   afterRender: vi.fn(),
+  frameRenderer: vi.fn(),
   invalidate: vi.fn(),
   copy: vi.fn(),
   get: vi.fn(),
@@ -34,6 +38,7 @@ vi.mock("@camera-path/render-pipeline", async (load) => ({
       : {
           renderer: runtime.get().gl,
           registerAfterRender: runtime.afterRender,
+          registerFrameRenderer: runtime.frameRenderer,
         },
 }));
 vi.mock("./viewport-provider", () => ({
@@ -368,4 +373,112 @@ it("does not allocate or copy WebGPU pixels outside the ordinary comment surface
     /not ready/i,
   );
   expect(runtime.copy).toHaveBeenCalledTimes(5);
+});
+
+it("retains a settled WebGPU After frame and rejects a held frame", async () => {
+  const capture = new ViewportFrameCapture();
+  runtime.capture = capture;
+  const canvas = document.body.appendChild(document.createElement("canvas"));
+  canvas.getBoundingClientRect = () =>
+    new DOMRect(0, 0, canvas.width, canvas.height);
+  const camera = new PerspectiveCamera(50, 2, 0.1, 200);
+  camera.coordinateSystem = WebGPUCoordinateSystem;
+  const scene = new Scene();
+  const mesh = new Group();
+  scene.add(mesh);
+  viewportTimelinePlacements.set(mesh, "mesh");
+  const ready = vi.fn(() => true);
+  const owner = new ViewportTimelineFrame(scene, {
+    container: null,
+    beginViewportVisibility: () => ({
+      ready,
+      draw: (draw) => draw(),
+      dispose: vi.fn(),
+    }),
+    createCloud: () => {
+      throw new Error("No cloud in this test");
+    },
+    createHighlightVolume: () => {
+      throw new Error("No highlight in this test");
+    },
+    dispose: vi.fn(),
+    invalidate: vi.fn(),
+  });
+  const state = {
+    gl: { domElement: canvas, getRenderTarget: () => null },
+    camera,
+    scene,
+  };
+  runtime.get.mockReturnValue(state);
+  runtime.afterRender.mockReturnValue(() => {});
+  runtime.frameRenderer.mockReturnValue(() => {});
+  const raster = document.createElement("canvas");
+  runtime.copy.mockReturnValue({ pixels: raster });
+  const after: ScenePresentation = { objects: [] };
+  const source: ViewportTimelineSource = {
+    revision: 7,
+    objects: [{ id: "mesh", parent_id: null, visible: true }],
+    tracks: [],
+    dropTracks: [
+      {
+        kind: "drop_in",
+        target: { kind: "placement", id: "mesh" },
+        direction: [1, 0, 0],
+        distance_metres: 4,
+        start_seconds: 0,
+        duration_seconds: 4,
+      },
+    ],
+  };
+  let elapsed = 1;
+  let frameCurrent = true;
+  render(
+    <SceneFrameCapture
+      after={after}
+      timeline={{
+        source,
+        owner,
+        canSubmit: () => true,
+        readElapsedSeconds: () => elapsed,
+        capturePickAuthority: () => {
+          const seconds = elapsed;
+          return () => frameCurrent && seconds === elapsed;
+        },
+        report: vi.fn(),
+      }}
+      readCommentScope={() => ({
+        presentation: after,
+        isCurrent: () => true,
+        subscribe: () => () => {},
+      })}
+      canCopyAdmittedComparison={(side) => side === after}
+    />,
+  );
+  const frame = () =>
+    act(() => {
+      runtime.useFrame.mock.lastCall?.[0](state);
+      runtime.frameRenderer.mock.lastCall?.[0](() => {});
+      runtime.afterRender.mock.lastCall?.[0]();
+    });
+  frame();
+  const backing = runtime.copy.mock.lastCall?.[3]?.destination;
+  expect(backing).toBeInstanceOf(HTMLCanvasElement);
+  const signal = new AbortController().signal;
+  await expect(capture.request(signal, {})).resolves.toEqual({
+    pixels: raster,
+  });
+  expect(runtime.copy).toHaveBeenLastCalledWith(
+    backing,
+    expect.anything(),
+    expect.anything(),
+    { markerSource: canvas },
+  );
+  ready.mockReturnValue(false);
+  frameCurrent = false;
+  elapsed = 2;
+  frame();
+  await expect(capture.request(signal, {})).rejects.toThrow(
+    /not admitted|no longer readable/i,
+  );
+  expect(runtime.copy).toHaveBeenCalledTimes(2);
 });

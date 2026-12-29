@@ -410,6 +410,7 @@ describe("viewport timeline admission", () => {
         expect.anything(),
         false,
         false,
+        false,
       );
       expect(report).toHaveBeenCalledWith(
         expect.stringContaining("last frame"),
@@ -484,4 +485,66 @@ it("draws group fade against each authored material without touching shared user
   opaque.dispose();
   translucent.dispose();
   geometry.dispose();
+});
+
+it("draws group drop at the playhead and retains only the admitted world transform", () => {
+  const { scene, mesh, child, owner, submit } = fixture();
+  viewportTimelineContactBases.set(
+    mesh,
+    new Matrix4().makeTranslation(2, 0, 0).scale(new Vector3(2, 1, 1)),
+  );
+  child.position.set(-1, 3, 0);
+  mesh.scale.set(2, 1, 1);
+  const animated: ViewportTimelineSource = {
+    ...source,
+    tracks: [],
+    dropTracks: [
+      {
+        kind: "drop_in",
+        target: { kind: "group", id: "parent" },
+        start_seconds: 2,
+        duration_seconds: 4,
+        distance_metres: 8,
+        direction: [100, 0, 0],
+      },
+    ],
+  };
+  const before = mesh.position.clone();
+  const world = (node: Group) =>
+    new Vector3().setFromMatrixPosition(node.matrixWorld);
+  for (const [time, dx] of [
+    [2, 8],
+    [4, 4],
+    [6, 0],
+    [4, 4],
+    [1, 0],
+  ]) {
+    expect(
+      submit(time, {
+        source: animated,
+        draw: () => {
+          expect(world(mesh).x).toBe(2 + dx);
+          expect(world(child)).toEqual(new Vector3(-1 + dx, 3, 0));
+          expect(mesh.matrixWorld.elements[0]).toBe(2);
+        },
+      }),
+    ).toBe(true);
+    expect(mesh.position).toEqual(before);
+    expect(world(mesh).x).toBe(2 + dx);
+    expect(readViewportPickPresentation(scene)?.isCurrent()).toBe(true);
+  }
+
+  expect(submit(2, { source: animated })).toBe(true);
+  const contact = owner.captureHit(mesh);
+  expect(contact?.()).toBe(true);
+  expect(contact?.toAssembled?.([10, 0, 0])).toEqual([2, 0, 0]);
+  let checks = 0;
+  expect(submit(4, { source: animated, canDraw: () => ++checks === 1 })).toBe(
+    false,
+  );
+  expect(world(mesh).x).toBe(10);
+  expect(submit(4, { source: undefined })).toBe(true);
+  expect(contact?.()).toBe(false);
+  expect(world(mesh).x).toBe(2);
+  expect(mesh.matrixWorldAutoUpdate).toBe(true);
 });
