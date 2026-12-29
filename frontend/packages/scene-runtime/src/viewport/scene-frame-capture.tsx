@@ -92,6 +92,7 @@ export function SceneFrameCapture({
   timeline?: {
     owner: ViewportTimelineFrame;
     source: ViewportTimelineSource | undefined;
+    retainPresentedVisibility?: boolean;
     canSubmit: () => boolean;
     capturePickAuthority?: () => () => boolean;
     readElapsedSeconds: () => number;
@@ -190,7 +191,9 @@ export function SceneFrameCapture({
     let visibility: EffectiveVisibility | undefined;
     const admitted = timeline.owner.submit({
       source: timeline.source,
-      elapsedSeconds: timeline.readElapsedSeconds(),
+      elapsedSeconds: timeline.retainPresentedVisibility
+        ? "last-presented"
+        : timeline.readElapsedSeconds(),
       camera: state.camera,
       capture: !!request,
       canPick: timeline.capturePickAuthority?.(),

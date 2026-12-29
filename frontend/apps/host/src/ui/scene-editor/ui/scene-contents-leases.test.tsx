@@ -16,6 +16,7 @@ import {
 import { AuthProvider } from "@camera-path/api/identity/auth-provider";
 import { resolveSceneObjectTransforms } from "@camera-path/feature-scene-models/scene/resolve-scene-object-transforms";
 import { useReportMeshBounds } from "@camera-path/feature-scene-models/scene/use-report-mesh-bounds";
+import { PlaybackControls } from "@camera-path/feature-playback/ui/controls";
 import {
   getProjectRevision,
   forgetProjectRevision,
@@ -27,6 +28,7 @@ import { useSceneServices } from "@camera-path/scene-runtime/viewport/scene-serv
 import type { SceneFrameCapture } from "@camera-path/scene-runtime/viewport/scene-frame-capture";
 import type { SceneSurfaceBounds } from "@camera-path/scene-runtime/surface";
 import { ViewportProvider } from "@camera-path/scene-runtime/viewport/viewport-provider";
+import { readViewportPickPresentation } from "@camera-path/render-pipeline";
 import { SlotProvider } from "@camera-path/slots";
 import { ResourceScopeProvider, createEditorStore } from "@camera-path/store";
 import { EditorStoreProvider } from "@camera-path/store/store-provider";
@@ -48,27 +50,68 @@ import { Matrix4 } from "three";
 import { useSceneModelSources } from "@camera-path/scene-runtime/surface/ui/scene-surface-provider";
 import { sceneModelSourceKey } from "@camera-path/types/scene-model-source-key";
 
-// Only the graphics boundary is stubbed. SceneContents, canonical resource
-// observers, discovery, authority, presentation and render-list actions are real.
+const graphics = vi.hoisted(() => ({
+  frames: vi.fn(),
+  draw: vi.fn<(visible: boolean) => void>(),
+  pick: vi.fn<() => ReturnType<typeof readViewportPickPresentation>>(),
+  ready: true,
+  mountCapture: false,
+}));
+
+// For visibility, mount the real submitter and observe the native scene's
+// mesh membership at the renderer boundary, without a GPU or a frame loop.
 vi.mock("@react-three/fiber", async (load) => {
-  const { PerspectiveCamera, Scene } = await import("three");
-  const state = {
+  const { Mesh, PerspectiveCamera, Scene } = await import("three");
+  const { viewportTimelinePlacements } =
+    await import("@camera-path/scene-runtime/viewport/viewport-timeline-placements");
+  const canvas = document.createElement("canvas");
+  canvas.getBoundingClientRect = () =>
+    new DOMRect(0, 0, canvas.width, canvas.height);
+  const scene = new Scene();
+  const mesh = new Mesh();
+  viewportTimelinePlacements.set(mesh, "model");
+  scene.add(mesh);
+  graphics.pick.mockImplementation(() => readViewportPickPresentation(scene));
+  const renderer = {
     gl: {
-      domElement: document.createElement("canvas"),
-      getContext: () => ({ isContextLost: () => false }),
+      domElement: canvas,
+      getContext: () => ({
+        isContextLost: () => false,
+        getContextAttributes: () => ({ preserveDrawingBuffer: true }),
+      }),
+      getRenderTarget: () => null,
+      render: (drawnScene: typeof scene) => {
+        let visible = false;
+        drawnScene.traverseVisible((object) => {
+          if (object === mesh) visible = true;
+        });
+        graphics.draw(visible);
+      },
     },
     camera: new PerspectiveCamera(),
-    scene: new Scene(),
+    scene,
     invalidate: vi.fn(),
   };
+  const state = { ...renderer, get: () => renderer };
   return {
     ...(await load<typeof import("@react-three/fiber")>()),
     useThree: (select: (s: typeof state) => unknown) => select(state),
-    useFrame: () => {},
+    useFrame: (frame: (s: typeof state) => void, priority: number) => {
+      if (priority === 1) graphics.frames(() => frame(state));
+    },
   };
 });
 vi.mock("@camera-path/scene-runtime/surface", async (load) => {
-  const backend = { container: null, dispose: () => {} };
+  const backend = {
+    container: null,
+    invalidate: () => {},
+    beginViewportVisibility: () => ({
+      ready: () => graphics.ready,
+      draw: (draw: () => void) => draw(),
+      dispose: () => {},
+    }),
+    dispose: () => {},
+  };
   return {
     ...(await load<typeof import("@camera-path/scene-runtime/surface")>()),
     useGaussianRenderingBackend: () => backend,
@@ -79,9 +122,21 @@ const { captureInputs } = vi.hoisted(() => ({
     () => null,
   ),
 }));
-vi.mock("@camera-path/scene-runtime/viewport/scene-frame-capture", () => ({
-  SceneFrameCapture: captureInputs,
-}));
+vi.mock(
+  "@camera-path/scene-runtime/viewport/scene-frame-capture",
+  async (load) => {
+    const { SceneFrameCapture } =
+      await load<
+        typeof import("@camera-path/scene-runtime/viewport/scene-frame-capture")
+      >();
+    return {
+      SceneFrameCapture: (props: ComponentProps<typeof SceneFrameCapture>) => {
+        captureInputs(props);
+        return graphics.mountCapture ? <SceneFrameCapture {...props} /> : null;
+      },
+    };
+  },
+);
 vi.mock("./scene-hover-effect", () => ({ SceneHoverEffect: () => null }));
 vi.mock("./scene-select-effect", () => ({ SceneSelectEffect: () => null }));
 
@@ -228,6 +283,10 @@ function ReplyProbe() {
 afterEach(() => {
   cleanup();
   captureInputs.mockClear();
+  graphics.frames.mockClear();
+  graphics.draw.mockClear();
+  graphics.ready = true;
+  graphics.mountCapture = false;
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   forgetProjectRevision(id);
@@ -276,12 +335,20 @@ it.each([
     });
     const withBounds = mode === "mesh bounds";
     const withVisibility = ending === "held-visibility";
+    graphics.mountCapture = withVisibility;
+    const renderVisibility = () =>
+      act(() => graphics.frames.mock.lastCall![0]());
     const restamped = ending === "held-restamp" || withVisibility;
     const features = [
       {
         project: {
           scene: withBounds
-            ? [RenderProbe, ReplyProbe, MeshBoundsProbe]
+            ? [
+                RenderProbe,
+                ReplyProbe,
+                MeshBoundsProbe,
+                ...(withVisibility ? [PlaybackControls] : []),
+              ]
             : [RenderProbe, ReplyProbe],
         },
       },
@@ -388,7 +455,7 @@ it.each([
                   {
                     property: "visible",
                     target: { kind: "placement", id: shape.id },
-                    keys: [{ id: "hide", time_seconds: 0, value: false }],
+                    keys: [{ id: "hide", time_seconds: 2, value: false }],
                   },
                 ],
               }),
@@ -499,15 +566,24 @@ it.each([
           expect(drawnSource?.revision).toBe(7);
           expect(capture?.timeline?.canSubmit()).toBe(true);
           expect(initialPick?.()).toBe(true);
-          act(() =>
-            capture?.onReviewFrame?.(
-              preview,
-              route,
-              () => true,
-              new Map([[shape.id, false]]),
-              drawnSource,
-            ),
+          renderVisibility();
+          expect(graphics.draw).toHaveBeenLastCalledWith(true);
+          act(() => actions.setPlaybackFrame({ elapsed: 3, pathPosition: 0 }));
+          renderVisibility();
+          expect(graphics.draw).toHaveBeenLastCalledWith(false);
+          expect(capture?.timeline?.owner.readPresented()?.elapsedSeconds).toBe(
+            3,
           );
+          // A genuine seek prepares Show, but Spark is not ready to draw it.
+          graphics.ready = false;
+          graphics.draw.mockClear();
+          act(() => actions.setPlaybackFrame({ elapsed: 1, pathPosition: 0 }));
+          renderVisibility();
+          expect(graphics.draw).not.toHaveBeenCalled();
+          expect(capture?.timeline?.owner.readPresented()?.elapsedSeconds).toBe(
+            3,
+          );
+          graphics.ready = true;
         } else {
           act(() =>
             actions.recordSceneReviewFrame(preview, true, route, () => true),
@@ -562,6 +638,19 @@ it.each([
           expect(initialPick?.()).toBe(false);
           expect(held?.timeline?.capturePickAuthority?.()()).toBe(false);
           expect(held?.canCopyAdmittedComparison?.(preview)).toBe(false);
+          // The clock moved after the last admitted draw, before this hold.
+          expect(store.getState().playback.elapsed).toBe(1);
+          renderVisibility();
+          expect.soft(graphics.draw).toHaveBeenNthCalledWith(1, false);
+          act(() => screen.getByRole("button", { name: "Restart" }).click());
+          expect(store.getState().playback).toMatchObject({
+            elapsed: 0,
+            playing: false,
+          });
+          expect(store.getState().heldCommentAfter).toBe(preview);
+          renderVisibility();
+          expect.soft(graphics.draw).toHaveBeenNthCalledWith(2, false);
+          expect(graphics.pick()?.isCurrent()).toBe(false);
           act(() => held?.onReducedFrame?.(preview));
           expect(store.getState().heldCommentAfter).toBe(preview);
         }
@@ -859,6 +948,18 @@ it.each([
             expect(settled?.timeline?.canSubmit()).toBe(true);
             expect(settled?.timeline?.capturePickAuthority?.()()).toBe(true);
             expect(initialPick?.()).toBe(false);
+            renderVisibility();
+            expect(graphics.draw).toHaveBeenNthCalledWith(3, true);
+            expect(settled?.timeline?.owner.readPresented()).toMatchObject({
+              revision: 8,
+              elapsedSeconds: 0,
+            });
+            expect(graphics.pick()?.isCurrent()).toBe(true);
+            act(() =>
+              actions.setPlaybackFrame({ elapsed: 3, pathPosition: 0 }),
+            );
+            renderVisibility();
+            expect(graphics.draw).toHaveBeenNthCalledWith(4, false);
           }
         } else {
           await act(async () =>

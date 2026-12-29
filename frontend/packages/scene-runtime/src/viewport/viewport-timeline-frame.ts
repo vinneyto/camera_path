@@ -101,7 +101,8 @@ export class ViewportTimelineFrame {
     report,
   }: {
     source: ViewportTimelineSource | undefined;
-    elapsedSeconds: number;
+    /** A display-only hold reuses the admitted sample for this exact source. */
+    elapsedSeconds: number | "last-presented";
     camera: ViewportCamera;
     draw: () => void;
     /** Must still own the default canvas immediately before and after the draw. */
@@ -113,9 +114,23 @@ export class ViewportTimelineFrame {
     requestFrame?: () => void;
     report?: (message?: string) => void;
   }): ViewportTimelineAdmission {
-    if (source && (!Number.isFinite(elapsedSeconds) || elapsedSeconds < 0))
+    const retained = elapsedSeconds === "last-presented";
+    if (
+      source &&
+      !retained &&
+      (!Number.isFinite(elapsedSeconds) || elapsedSeconds < 0)
+    )
       return false;
-    const frame = source && this.runtime.prepare(source, elapsedSeconds);
+    const frame =
+      source &&
+      (retained
+        ? this.runtime.readPresented()
+        : this.runtime.prepare(source, elapsedSeconds));
+    if (
+      retained &&
+      (capture || (source && (source !== this.hitSource || !frame)))
+    )
+      return false;
     const visibility =
       source && resolveViewportTimelineVisibility(source.objects, frame);
     if (!canDraw(visibility)) return false;
@@ -230,6 +245,12 @@ export class ViewportTimelineFrame {
       if (capture) return true;
       if (!frame) {
         this.reset();
+        this.status(report);
+        return true;
+      }
+      if (retained) {
+        // The held display cannot publish a sample or a new pick snapshot.
+        this.retirePick();
         this.status(report);
         return true;
       }

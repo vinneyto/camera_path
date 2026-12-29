@@ -343,7 +343,7 @@ export function SceneContents({
     successorVisibilitySource,
   ]);
   // A reply may advance one cached query before the others. Do not apply a
-  // new revision's visibility to the old, display-only After graph.
+  // new revision's visibility or live clock to the old, display-only graph.
   const visibilitySource = heldDisplay
     ? drawnVisibility?.presentation === heldDisplay
       ? drawnVisibility.source
@@ -725,6 +725,7 @@ export function SceneContents({
                 ? {
                     owner: timelineOwner,
                     source: visibilitySource,
+                    retainPresentedVisibility: !!heldDisplay,
                     canSubmit: () => {
                       const live = store.getState();
                       if (holding)
