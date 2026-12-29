@@ -30,7 +30,8 @@ export function PlaybackTimelineTracks({
   const axis = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
   const { timeline } = trajectory;
-  const { duration, secondsAtLegacyProgress } = getProjectClock(trajectory);
+  const { duration, seekableSecondsAtLegacyProgress } =
+    getProjectClock(trajectory);
   const { camera_progress, orientation, depth_of_field } = timeline ?? {};
   const visibilityTracks = timeline?.visibility_tracks ?? [];
   const tracks = [
@@ -230,7 +231,7 @@ export function PlaybackTimelineTracks({
         <LegacyTimelinePlayback.Provider
           value={{
             ...seek,
-            secondsAtProgress: secondsAtLegacyProgress,
+            secondsAtProgress: seekableSecondsAtLegacyProgress,
             position,
             onSeek,
           }}

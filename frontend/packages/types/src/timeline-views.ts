@@ -55,4 +55,5 @@ export type PlaybackTrajectory = Pick<
   | "duration_seconds"
   | "motion_profile"
   | "timeline"
->;
+> &
+  Partial<Pick<CompiledTrajectory, "camera_track">>;

@@ -418,12 +418,15 @@ it("keeps nearby and co-located seconds markers individually seekable", () => {
     ),
   );
   const focus = button("Depth of field: Bokeh 8 at 2.05 s · Center-weighted");
-  expect(same.style.left).toBe(first.style.left);
-  expect(focus.style.left).toBe(near.style.left);
-  expect(later.style.top).toBe(first.style.top);
-  expect(new Set([first.style.top, same.style.top, near.style.top]).size).toBe(
-    3,
+  expect(parseFloat(first.style.left)).toBeLessThan(
+    parseFloat(same.style.left),
   );
+  expect(parseFloat(same.style.left)).toBeLessThan(parseFloat(near.style.left));
+  // The unclustered key on a different rail stays at its real time coordinate.
+  expect(parseFloat(focus.style.left)).toBeCloseTo((2.05 / 30) * 100);
+  expect(
+    new Set([first, same, near, later].map((marker) => marker.style.top)).size,
+  ).toBe(1);
   for (const [marker, time] of [
     [same, 2],
     [near, 2.05],
