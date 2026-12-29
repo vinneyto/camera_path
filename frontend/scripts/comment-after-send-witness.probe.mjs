@@ -11,6 +11,23 @@ import {
 } from "./comment-after-send-witness.mjs";
 
 const path = "/api/v1/projects/probe/comment-scene-diffs";
+const assetPath = "/api/v1/library/fixture-asset";
+const proposal = {
+  proposal_id: "proposal",
+  revision: 9,
+  operations: [
+    {
+      op: "create_model",
+      object_id: "object",
+      data: { asset: { asset_id: "fixture-asset", file_id: "fixture-file" } },
+    },
+  ],
+};
+let file = {
+  id: "fixture-file",
+  format: "glb",
+  download_url: "/model?lease=1",
+};
 const gates = discoveryGates(2, 3);
 // Directly test cancellation independent of when CDP can report a failed
 // intercepted request. The browser case below also aborts its real fetch.
@@ -134,6 +151,15 @@ const {
 const incoming = [];
 const server = createServer((request, response) => {
   if (request.url === path) incoming.push(response);
+  else if (request.url === assetPath)
+    response
+      .writeHead(200, {
+        "Content-Type": "application/json",
+        "Cache-Control": "no-store",
+      })
+      .end(
+        JSON.stringify({ id: "fixture-asset", status: "ready", files: [file] }),
+      );
   else if (request.url === "/fixture.js")
     response
       .writeHead(200, { "Content-Type": "text/javascript" })
@@ -151,13 +177,18 @@ const errors = [];
 async function upstream(index) {
   for (let i = 0; i < 250 && !incoming[index]; i++) await delay(10);
   assert.ok(incoming[index], `upstream ${index} not contacted`);
-  return (revision) =>
+  return (revision, currentProposal = proposal) =>
     incoming[index]
       .writeHead(200, {
         "Content-Type": "application/json",
         "Cache-Control": "no-store",
       })
-      .end(JSON.stringify({ scene_revision: revision }));
+      .end(
+        JSON.stringify({
+          scene_revision: revision,
+          proposals: [currentProposal],
+        }),
+      );
 }
 try {
   browser = await chromium.launch({
@@ -165,9 +196,11 @@ try {
     args: ["--enable-unsafe-swiftshader", "--use-angle=swiftshader"],
   });
   const page = await browser.newPage();
+  let gateResponses = true;
   await page.addInitScript(installAfterSettlement, path);
   page.on("requestfailed", (request) => gates.cancel(request));
   await page.route(origin + path, (route) => {
+    if (!gateResponses) return route.continue();
     const entry = gates.enroll(route.request());
     const job = (async () => {
       const response = await route.fetch({ timeout: 5000 });
@@ -206,6 +239,17 @@ try {
     page.evaluate(
       ([name, producer]) => window.start(name, producer),
       [name, producer],
+    );
+  const abort = (producer) =>
+    page.evaluate((name) => window.controllers[name].abort(), producer);
+  const readAsset = (producer) =>
+    page.evaluate(
+      async ([assetPath, producer]) => {
+        const { signal } = window.controllers[producer];
+        const response = await fetch(assetPath, { signal, cache: "no-store" });
+        return (await response.json()).files[0];
+      },
+      [assetPath, producer],
     );
   const wait = async (name) => {
     const handle = await page.waitForFunction(
@@ -257,6 +301,7 @@ try {
     null,
     "First read of a replacement is not confirmation",
   );
+  assert.deepEqual(await readAsset("live"), file);
   await start(["confirm", "live"]);
   (await upstream(5))(3);
   assert.equal((await wait("confirm")).value, 3);
@@ -306,7 +351,7 @@ try {
     "newest qualifying draw, not the first ack",
     positive.frame.number,
   );
-  await page.evaluate(() => window.controllers.live.abort());
+  await abort("live");
   assert.equal((await obs()).sequence, positive.frame.observation.sequence);
   await accept("confirming signal aborted without redraw", null);
   assert.equal(
@@ -315,26 +360,113 @@ try {
     "New draws cannot borrow a canceled producer",
   );
 
-  async function confirm(producer, index) {
-    for (const [k, suffix] of ["first", "confirmed"].entries()) {
-      const name = producer + "-" + suffix;
-      await start([name, producer]);
-      (await upstream(index + k))(3);
-      assert.equal((await wait(name)).value, 3);
-    }
+  let nextRequest = 6;
+  async function discover(producer, name, body) {
+    await start([name, producer]);
+    (await upstream(nextRequest++))(3, body);
+    assert.equal((await wait(name)).value, 3);
   }
+  async function confirm(producer, body) {
+    await discover(producer, `${producer}-first`, body);
+    assert.deepEqual(await readAsset(producer), file);
+    await discover(producer, `${producer}-confirmed`, body);
+  }
+  await discover("renewal", "renewal-first");
+  await accept("renewal first read is not confirmation", null);
+  assert.equal((await draw("later")).qualified, false);
+  // This is a new download URL for exactly the same ready GLB, as on the
+  // producer's ordinary renewal path. Do not restamp or reset rendered.
+  file = { ...file, download_url: "/model?lease=2" };
+  assert.deepEqual(await readAsset("renewal"), file);
+  await start(["renewal-confirmed", "renewal"]);
+  const confirmRenewal = await upstream(nextRequest++);
+  await accept("held confirmation has no continued authority", null);
+  confirmRenewal(3);
+  assert.equal((await wait("renewal-confirmed")).value, 3);
+  const renewal = await obs();
+  assert.ok(renewal.rendered);
+  assert.equal(renewal.presentation, positive.frame.observation.presentation);
+  assert.notEqual(
+    renewal.confirmation.second,
+    positive.frame.observation.confirmation.second,
+  );
+  await accept("confirmed renewal cannot use pre-confirmation paint", null);
+  await draw("held"); // Real pixels, but no new native sequence.
+  await accept("renewed producer still needs native completion", null);
+  const repainted = await draw("later");
+  assert.equal(repainted.frame.observation.presentation, renewal.presentation);
+  assert.ok(repainted.frame.observation.rendered);
+  await accept(
+    "same presentation repainted after ordinary renewal",
+    repainted.frame.number,
+  );
+
   const restamp = () =>
     page.evaluate(() => {
       const { preview } = window.fixture;
       preview.presentation = { ...preview.presentation };
       preview.rendered = false;
     });
-  await confirm("fresh", 6);
+  async function freshAck(producer, label) {
+    await confirm(producer);
+    await restamp();
+    const frame = await draw("ack");
+    assert.ok(frame.qualified);
+    await accept(label, frame.frame.number);
+    return frame;
+  }
+  await abort("renewal");
+  await accept("renewed producer aborted without redraw", null);
+  const validFile = file;
+  file = { ...file, id: "replacement-file" };
+  await confirm("changed-lease");
+  await draw("later");
+  await accept(
+    "same body with a different library file cannot inherit ack",
+    null,
+  );
+  await abort("changed-lease");
+  file = validFile;
+
+  await confirm("recovered-lease");
+  await draw("later");
+  await accept("restored file cannot revive the retired ack", null);
   await restamp();
-  const fresh = await draw("ack");
-  assert.ok(fresh.qualified);
-  await accept("fresh current acknowledgement after abort", fresh.frame.number);
-  await confirm("same-revision", 8);
+  const recovered = await draw("ack");
+  assert.ok(recovered.qualified);
+  await accept("restored file with its own native ack", recovered.frame.number);
+  await abort("recovered-lease");
+
+  // Only for the body faults, let differing real JSON reach the browser
+  // witness without the separate revision gate's strict repeated-body check.
+  gateResponses = false;
+  const [operation] = proposal.operations;
+  const changed = {
+    ...proposal,
+    operations: [
+      { ...operation, data: { ...operation.data, position: [1, 0, 0] } },
+    ],
+  };
+  await confirm("changed", changed);
+  await draw("later");
+  await accept("equal-revision changed body cannot inherit native ack", null);
+  await abort("changed");
+
+  await freshAck("pre-mismatch", "fresh native ack before inconsistent pair");
+  await abort("pre-mismatch");
+  await discover("mismatched", "mismatched-first");
+  assert.deepEqual(await readAsset("mismatched"), file);
+  await discover("mismatched", "mismatched-second", changed);
+  await draw("later");
+  await accept("different bodies on one signal do not confirm", null);
+  await abort("mismatched");
+  gateResponses = true;
+  const fresh = await freshAck(
+    "fresh",
+    "fresh current acknowledgement after abort",
+  );
+  await abort("fresh");
+  await confirm("same-revision");
   const liveReplacement = await obs();
   assert.equal(liveReplacement.sequence, fresh.frame.observation.sequence);
   assert.notEqual(
@@ -368,6 +500,8 @@ try {
   await page.evaluate(() => window.fixture.retireRenderer());
   assert.equal((await obs()).sequence, restamped.frame.observation.sequence);
   await accept("renderer generation retired without redraw", null);
+  await draw("later");
+  await accept("new renderer paint without its native ack", null);
   await restamp();
   const remounted = await draw("ack");
   assert.ok(remounted.qualified);
@@ -381,7 +515,7 @@ try {
   await accept("fresh frame on replacement canvas", newCanvas.frame.number, 2);
 
   await start(["next"]);
-  const next = await upstream(10); // Enrolled while the old Send still owned the driver.
+  const next = await upstream(nextRequest++); // Enrolled while the old Send still owned the driver.
   const send4 = gates.arm(4);
   next(4);
   assert.equal((await send4.held).scene_revision, 4);
@@ -391,7 +525,7 @@ try {
 
   await start(["teardown"]);
   const send5 = gates.arm(5);
-  (await upstream(11))(5);
+  (await upstream(nextRequest++))(5);
   await send5.held;
   gates.close();
   assert.equal((await wait("teardown")).error, "TypeError");
