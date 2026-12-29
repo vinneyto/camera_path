@@ -11,6 +11,13 @@ export function TimelineLane({
   error?: Error | null;
 }) {
   const playback = useContext(LegacyTimelinePlayback);
+  const seekableKeys =
+    track && playback
+      ? track.keyframes.flatMap((key) => {
+          const seconds = playback.secondsAtProgress(key.pathPosition);
+          return seconds === null ? [] : [{ key, seconds }];
+        })
+      : [];
   return (
     <>
       {track && playback && (
@@ -23,22 +30,18 @@ export function TimelineLane({
               className: playback.className,
               width: playback.width,
               onKey: (id) => {
-                const key = track.keyframes.find((key) => key.id === id);
-                if (key)
-                  playback.onSeek(playback.secondsAtProgress(key.pathPosition));
+                const target = seekableKeys.find(({ key }) => key.id === id);
+                if (target) playback.onSeek(target.seconds);
               },
             }}
             track={{
               ...track,
               lineY: 12,
-              keyframes: track.keyframes.map((key) => {
-                const seconds = playback.secondsAtProgress(key.pathPosition);
-                return {
-                  ...key,
-                  pathPosition: playback.position(seconds),
-                  tooltip: `${Number(seconds.toFixed(3))} s · ${key.tooltip}`,
-                };
-              }),
+              keyframes: seekableKeys.map(({ key, seconds }) => ({
+                ...key,
+                pathPosition: playback.position(seconds),
+                tooltip: `${Number(seconds.toFixed(3))} s · ${key.tooltip}`,
+              })),
               renderMarker: () => (
                 <span
                   aria-hidden="true"
