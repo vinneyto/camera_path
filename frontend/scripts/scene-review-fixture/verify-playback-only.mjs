@@ -879,8 +879,32 @@ export async function verifyPlaybackOnly({
     await patch({ orientation: "legacy", camera_progress: "legacy" });
     await present();
     await change("PATCH", "/camera/orientation", { yaw_deg: 0 });
-    await patch({ camera_progress: null });
-    await absent("last track removed while the timeline is expanded");
+    phase = "retire the last track with the saved route selected";
+    // Frame the interior of the saved spline, away from either anchor.
+    await page.evaluate(async () => {
+      await window.editor.ready();
+      window.editor.setCamera({
+        ...window.editor.getCamera(),
+        position: [8, 6, 12],
+        target: [0, 0, 1],
+      });
+      await window.editor.waitForFrame();
+    });
+    const hit = await page.evaluate(() => window.placementSample([0, 0, 1]));
+    assert.equal(hit.onCanvas, true);
+    assert.equal(await page.evaluate(() => window.readReviewChatMessage()), "");
+    if (mobile) await page.touchscreen.tap(hit.x, hit.y);
+    else await page.mouse.click(hit.x, hit.y);
+    assert.equal(
+      await page.evaluate(() => window.readReviewChatMessage()),
+      "@Trajectory ",
+      "Native pick must select the saved route before last-track removal",
+    );
+    assert.equal(await expandedToggle.getAttribute("aria-expanded"), "true");
+    const lastRemoved = await patch({ camera_progress: null });
+    assert.deepEqual(lastRemoved.position_segments, routed.position_segments);
+    await panel.waitFor({ state: "detached" });
+    await absent("last track removed with route selected and panel expanded");
     assert.equal(await page.evaluate(() => window.playbackOnlyDocument), true);
     assert.deepEqual(writes, []);
     assert.deepEqual(errors, []);

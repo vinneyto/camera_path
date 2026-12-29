@@ -333,7 +333,7 @@ export async function verifyTimelineReview({ browser, origin, token, config }) {
       await window.editor.waitForFrame();
     });
   }
-  async function selectRoute() {
+  async function selectRoute({ preview }) {
     await page.waitForFunction((x) => {
       const f = window.readReviewFrame?.();
       return (
@@ -342,9 +342,36 @@ export async function verifyTimelineReview({ browser, origin, token, config }) {
         Math.abs(f.x - x) < 1e-6
       );
     }, config.independentX);
+    if (preview) {
+      assert.equal((await frame()).selectedTrajectory, false);
+    } else {
+      await page.waitForFunction(
+        () => window.readReviewSession?.()?.session_id,
+      );
+      assert.equal(
+        await page.evaluate(() => window.readReviewChatMessage()),
+        "",
+      );
+    }
     const hit = await page.evaluate(() => window.placementSample([1, 1, 0]));
     assert.equal(hit.onCanvas, true);
     await page.mouse.click(hit.x, hit.y);
+    if (preview) {
+      await page.waitForFunction(
+        () => window.readReviewFrame().selectedTrajectory === true,
+      );
+    } else {
+      // The named reference is appended by ordinary saved-object selection.
+      assert.equal(
+        await page.evaluate(() => window.readReviewChatMessage()),
+        "@Trajectory ",
+      );
+    }
+    assert.equal(
+      await button("Expand timeline").getAttribute("aria-expanded"),
+      "false",
+      "Selecting the route does not expand the timeline",
+    );
   }
   async function verifyScrub(side) {
     // Chromium canonicalizes high precision range strings; Playwright fill
@@ -401,8 +428,9 @@ export async function verifyTimelineReview({ browser, origin, token, config }) {
     await frameOrbit();
     await button(`Open comment: ${title}`).click({ timeout: 45000 });
     await pressed("After").waitFor();
-    await selectRoute();
+    await selectRoute({ preview: true });
     await button("Expand timeline").click();
+    assert.equal((await frame()).selectedTrajectory, true);
     await page.getByText("Read-only comparison", { exact: true }).waitFor();
     await checkLanes("after");
     assert.equal(
@@ -504,7 +532,7 @@ export async function verifyTimelineReview({ browser, origin, token, config }) {
         );
         await frameOrbit();
         await savedAnchor.waitFor();
-        await selectRoute();
+        await selectRoute({ preview: false });
         await button("Expand timeline").click();
         await checkLanes("after");
         assert.equal(

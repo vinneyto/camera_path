@@ -311,6 +311,9 @@ export async function verifyTrajectoryReview({
       );
       const sheet = page.locator(".mobile-point-sheet");
       const scrub = page.getByRole("slider", { name: "Playback position" });
+      const expand = button("Expand timeline");
+      const collapse = button("Collapse timeline");
+      const restart = button("Restart");
       await waitRoute(true);
       await page.evaluate(async () => {
         await window.editor.ready();
@@ -359,7 +362,14 @@ export async function verifyTrajectoryReview({
         frames.beforeOrbitPlay = await frame();
         await button("Pause").tap();
         await sheet.waitFor();
-        await button("Restart").tap();
+        assert.equal(await restart.count(), 0, "Restart is expanded-only");
+        await expand.tap();
+        assert.equal(await collapse.getAttribute("aria-expanded"), "true");
+        await restart.tap();
+        // Restore the compact bar for the inherited Camera View gestures.
+        await collapse.tap();
+        assert.equal(await expand.getAttribute("aria-expanded"), "false");
+        await verifySelection();
         await toggle.tap();
         await sheet.waitFor({ state: "hidden" });
         await checkPose(4, -3.1, -2.9);
@@ -401,8 +411,11 @@ export async function verifyTrajectoryReview({
         await checkPose(0, -3.1, -2.9);
       }
       await pressed("After").waitFor();
-      await button("Expand timeline").tap();
+      await expand.tap();
+      assert.equal(await collapse.getAttribute("aria-expanded"), "true");
       await page.getByText("Read-only comparison", { exact: true }).waitFor();
+      assert.equal(await orbit.isEnabled(), true);
+      await verifySelection();
       assert.equal(await apply.count(), 0);
       frames.afterCamera = await frame();
       await screenshot("after-camera-view");
