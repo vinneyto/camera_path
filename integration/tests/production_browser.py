@@ -7,6 +7,7 @@ import subprocess
 import time
 from contextlib import contextmanager
 from pathlib import Path
+from tempfile import mkdtemp
 from urllib.parse import urlsplit
 from uuid import uuid4
 
@@ -110,13 +111,20 @@ def wait_for_project(origin, project):
 def production_browser_session(tmp_path_factory):
     directory = tmp_path_factory.mktemp("production-browser")
     artifacts = Path(os.environ.get("CP491_ARTIFACTS", directory / "artifacts")).resolve()
-    artifacts.mkdir(parents=True, exist_ok=True)
+    # Modules register the session fixture separately. Keep service logs
+    # under the upload root without one instance replacing another's logs.
+    service_root = artifacts / "services"
+    service_root.mkdir(parents=True, exist_ok=True)
+    service_logs = Path(mkdtemp(prefix=f"{directory.name}-", dir=service_root))
+    print(f"Production browser service logs: {service_logs}", flush=True)
     backend = Backend(directory)
     try:
         backend.setup()
         backend.login()
-        with production_frontend(backend.url, artifacts) as origin:
+        with production_frontend(backend.url, service_logs) as origin:
             yield backend, origin, artifacts
     finally:
-        backend.close()
-        shutil.copyfile(directory / "backend.log", artifacts / "backend.log")
+        try:
+            backend.close()
+        finally:
+            shutil.copyfile(directory / "backend.log", service_logs / "backend.log")

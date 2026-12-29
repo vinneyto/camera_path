@@ -11,6 +11,7 @@ on:
       - "integration/tests/servers.py"
       - "integration/tests/production_browser.py"
       - "integration/tests/test_comment_capture_next_browser.py"
+      - "integration/tests/test_preview_comment_capture_next_browser.py"
       - "integration/tests/test_comment_after_send_next_browser.py"
       - "integration/tests/glb_fixtures.py"
       - "integration/tests/test_production_browser_ci491.py"
@@ -31,6 +32,7 @@ on:
       - "integration/tests/servers.py"
       - "integration/tests/production_browser.py"
       - "integration/tests/test_comment_capture_next_browser.py"
+      - "integration/tests/test_preview_comment_capture_next_browser.py"
       - "integration/tests/test_comment_after_send_next_browser.py"
       - "integration/tests/glb_fixtures.py"
       - "integration/tests/test_production_browser_ci491.py"
@@ -128,6 +130,7 @@ jobs:
           integration/.venv/bin/python -m pytest -c integration/pyproject.toml -s \
             integration/tests/test_production_browser_ci491.py \
             integration/tests/test_comment_capture_next_browser.py \
+            integration/tests/test_preview_comment_capture_next_browser.py \
             integration/tests/test_comment_after_send_next_browser.py \
             --api-report="$CP491_ARTIFACTS/api-coverage.json"
       - uses: actions/upload-artifact@v4

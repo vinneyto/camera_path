@@ -3,6 +3,7 @@ import { useEditorActions } from "@camera-path/actions";
 import { connectPendingScenePreview } from "@camera-path/actions/connect-pending-scene-preview";
 import type { ScenePreviewAccess } from "@camera-path/actions/scene-preview-types";
 import {
+  getGetProjectQueryKey,
   getGetPublicCommentThreadQueryKey,
   getListSceneObjectsQueryKey,
   type listAnchorsResponse,
@@ -78,7 +79,10 @@ export function useSceneReviewLifetime(
         projectKeys.anchors(projectId),
       );
       const etag = scene?.data?.headers.get("ETag");
-      const project = readViewportProject(client, projectId);
+      const project = readViewportProject(
+        client.getQueryState(getGetProjectQueryKey(projectId)),
+        projectId,
+      );
       return scene?.status === "success" &&
         scene.data?.status === 200 &&
         etag &&
@@ -102,7 +106,10 @@ export function useSceneReviewLifetime(
       // Only a dispatched comment can use these split snapshots, and only for
       // drawing. readBase still requires both live ETags to agree for actions.
       const scene = client.getQueryState<listSceneObjectsResponse>(key);
-      const project = readViewportProject(client, projectId);
+      const project = readViewportProject(
+        client.getQueryState(getGetProjectQueryKey(projectId)),
+        projectId,
+      );
       const next = `"${revision + 1}"`;
       const sceneEtag = scene?.data?.headers.get("ETag");
       const projectEtag = project?.headers.get("ETag");

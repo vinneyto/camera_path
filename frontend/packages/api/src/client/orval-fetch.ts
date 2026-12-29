@@ -4,6 +4,7 @@ import type { ErrorResponse } from "@camera-path/types/api";
 
 const revisions = new Map<string, number>();
 const announcedRevisions = new Map<string, number>();
+const revisionListeners = new Map<string, Set<() => void>>();
 
 export class ApiError extends Error {
   constructor(
@@ -18,12 +19,16 @@ export class ApiError extends Error {
 export class ProjectRevisionUnavailableError extends Error {}
 
 export function rememberProjectRevision(projectId: string, revision: number) {
+  const previous = getLatestObservedProjectRevision(projectId);
   revisions.set(projectId, Math.max(revision, revisions.get(projectId) ?? -1));
+  notifyProjectRevision(projectId, previous);
 }
 
 export function forgetProjectRevision(projectId: string) {
+  const previous = getLatestObservedProjectRevision(projectId);
   revisions.delete(projectId);
   announcedRevisions.delete(projectId);
+  notifyProjectRevision(projectId, previous);
 }
 
 export function getProjectRevision(projectId: string) {
@@ -34,10 +39,12 @@ export function rememberAnnouncedProjectRevision(
   projectId: string,
   revision: number,
 ) {
+  const previous = getLatestObservedProjectRevision(projectId);
   announcedRevisions.set(
     projectId,
     Math.max(revision, announcedRevisions.get(projectId) ?? -1),
   );
+  notifyProjectRevision(projectId, previous);
 }
 
 export function getLatestObservedProjectRevision(projectId: string) {
@@ -46,6 +53,25 @@ export function getLatestObservedProjectRevision(projectId: string) {
     revisions.get(projectId) ?? -1,
     announcedRevisions.get(projectId) ?? -1,
   );
+}
+
+export function observeProjectRevision(
+  projectId: string,
+  listener: () => void,
+) {
+  const listeners = revisionListeners.get(projectId) ?? new Set<() => void>();
+  revisionListeners.set(projectId, listeners);
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+    if (!listeners.size && revisionListeners.get(projectId) === listeners)
+      revisionListeners.delete(projectId);
+  };
+}
+
+function notifyProjectRevision(projectId: string, previous: number) {
+  if (getLatestObservedProjectRevision(projectId) !== previous)
+    revisionListeners.get(projectId)?.forEach((listener) => listener());
 }
 
 export function orvalFetch<T>(url: string, options: RequestInit): Promise<T> {
