@@ -15,6 +15,7 @@ export function createTileViewportFadeMaterial(
   if (!base) return;
   const material = base.clone();
   const alpha = uniform(1);
+  const cutoff = uniform(authored.alphaTest);
   const authoredOutput = (base.outputNode ?? output) as Node<"vec4">;
   const fadeOutput = vec4(vec3(authoredOutput), alpha);
 
@@ -28,6 +29,11 @@ export function createTileViewportFadeMaterial(
       material.transparent = true;
       material.depthWrite = false;
       material.premultipliedAlpha = false;
+      // Make the cutoff part of the node graph so opaque and masked fades
+      // cannot share a shader that has no discard operation.
+      material.alphaTestNode =
+        base.alphaTestNode ?? (authored.alphaTest > 0 ? cutoff : null);
+      cutoff.value = authored.alphaTest;
       material.outputNode = fadeOutput;
       alpha.value = factor;
     },
