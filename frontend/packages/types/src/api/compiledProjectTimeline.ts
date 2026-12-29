@@ -8,6 +8,7 @@
 import type { CameraProgressTrack } from './cameraProgressTrack';
 import type { CompiledSecondsDepthOfFieldTrack } from './compiledSecondsDepthOfFieldTrack';
 import type { SecondsOrientationTrack } from './secondsOrientationTrack';
+import type { VisibilityTrack } from './visibilityTrack';
 
 export interface CompiledProjectTimeline {
   camera_progress?: CameraProgressTrack | 'legacy' | null;
@@ -15,4 +16,14 @@ export interface CompiledProjectTimeline {
   /** @exclusiveMinimum 0 */
   duration_seconds: number;
   orientation?: SecondsOrientationTrack | 'legacy';
+  /**
+     * Retained tracks for unavailable targets. Never use these for playback.
+     * @maxItems 512
+     */
+  readonly stale_visibility_tracks?: readonly VisibilityTrack[];
+  /**
+     * Visibility tracks for exact saved targets. Absent when there are none.
+     * @maxItems 512
+     */
+  visibility_tracks?: VisibilityTrack[];
 }

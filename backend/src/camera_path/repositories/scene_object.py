@@ -7,8 +7,14 @@ from sqlalchemy import Select, delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm.attributes import flag_modified
 
+from camera_path.models import StoredProjectTimeline, VisibilityTargetKind
 from camera_path.persistence.project_bounds import refresh_project_bbox
-from camera_path.persistence.records import CommentPinRecord, ProjectRecord, SceneObjectRecord
+from camera_path.persistence.records import (
+    CommentPinRecord,
+    ProjectRecord,
+    ProjectTimelineRecord,
+    SceneObjectRecord,
+)
 from camera_path.repositories.exceptions import ProjectNotFoundError, ReferenceConflictError
 from camera_path.scene_group_planner import (
     PlacementMove,
@@ -25,6 +31,42 @@ _TRANSFORM_FIELDS = _TRS_FIELDS | {"local_matrix"}
 class SceneObjectRepository:
     def __init__(self, sessions: async_sessionmaker[AsyncSession]) -> None:
         self.sessions = sessions
+
+    @staticmethod
+    async def visibility_target_kinds(
+        session: AsyncSession, project_id: str, target_ids: set[str]
+    ) -> dict[str, VisibilityTargetKind]:
+        if not target_ids:
+            return {}
+        rows = await session.execute(
+            select(SceneObjectRecord.id, SceneObjectRecord.is_group).where(
+                SceneObjectRecord.project_id == project_id,
+                SceneObjectRecord.id.in_(target_ids),
+                SceneObjectRecord.light.is_(None),
+                SceneObjectRecord.is_skybox.is_(False),
+            )
+        )
+        return {id_: "group" if group else "placement" for id_, group in rows}
+
+    @staticmethod
+    async def _retire_visibility_targets(
+        session: AsyncSession, project_id: str, removed_ids: set[str] | None = None
+    ) -> None:
+        # Retain exact authored keys for repair. Never bind a track for a removed
+        # placement to a new placement that later takes the same public ID.
+        record = await session.get(ProjectTimelineRecord, project_id)
+        if record is None or not record.data.get("visibility_tracks"):
+            return
+        timeline = StoredProjectTimeline.model_validate(record.data)
+        retired = set(timeline.retired_visibility_target_ids)
+        retired.update(
+            track.target.id
+            for track in timeline.visibility_tracks
+            if removed_ids is None or track.target.id in removed_ids
+        )
+        if len(retired) != len(timeline.retired_visibility_target_ids):
+            timeline.retired_visibility_target_ids = sorted(retired)
+            record.data = timeline.model_dump(mode="json")
 
     async def list(self, project_id: str) -> tuple[list[SceneObjectRecord], int]:
         async with self.sessions() as session:
@@ -355,6 +397,7 @@ class SceneObjectRepository:
             raise ReferenceConflictError("Move or remove the object's children before deleting it")
         # The FK clears this association on deletion; capture affected visible pins first.
         comments = await self._referencing_comments(session, project_id, {object_id})
+        await self._retire_visibility_targets(session, project_id, {object_id})
         await session.delete(record)
         await session.flush()
         await self._reorder(session, project_id, [item for item in objects if item.id != object_id])
@@ -364,6 +407,7 @@ class SceneObjectRepository:
 
     @staticmethod
     async def clear_project(session: AsyncSession, project_id: str) -> None:
+        await SceneObjectRepository._retire_visibility_targets(session, project_id)
         await session.execute(
             delete(SceneObjectRecord).where(SceneObjectRecord.project_id == project_id)
         )
@@ -384,10 +428,13 @@ class SceneObjectRepository:
                 )
             ).all()
         )
-        removed_ids = {item.id for item in targets}
-        project_ids = sorted({item.project_id for item in targets})
+        removed_by_project: dict[str, set[str]] = {}
+        for item in targets:
+            removed_by_project.setdefault(item.project_id, set()).add(item.id)
+        project_ids = sorted(removed_by_project)
         for project_id in project_ids:
             objects = await self._list(session, project_id)
+            removed_ids = removed_by_project[project_id]
             if any(
                 item.parent_id in removed_ids and item.id not in removed_ids for item in objects
             ):
@@ -410,6 +457,9 @@ class SceneObjectRepository:
                 update(ProjectRecord)
                 .where(ProjectRecord.id == project_id)
                 .values(revision=ProjectRecord.revision + 1)
+            )
+            await self._retire_visibility_targets(
+                session, project_id, removed_by_project[project_id]
             )
             # The deferred parent FK permits deleting an entire selected subtree in one statement.
             await session.execute(

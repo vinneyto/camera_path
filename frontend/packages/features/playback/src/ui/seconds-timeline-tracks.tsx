@@ -41,6 +41,14 @@ export function SecondsTimelineTracks({
               : "Center-weighted",
         })),
       },
+    ...(timeline.visibility_tracks ?? []).map(({ target, keys, enabled }) => ({
+      title: `Visibility · ${target.kind} ${target.id}`,
+      disabled: enabled === false,
+      keys: keys.map((key) => ({
+        ...key,
+        label: key.value ? "Show" : "Hide",
+      })),
+    })),
   ].filter((track) => !!track);
   if (!tracks.length) return null;
 

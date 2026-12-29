@@ -1,6 +1,7 @@
 "use client";
 import type { SceneObject } from "@camera-path/types/api";
 import type {
+  PublishedSceneApply,
   ScenePresentation,
   SceneReviewBase,
 } from "@camera-path/store/editor-store";
@@ -9,12 +10,22 @@ import { createContext, useContext, type ReactNode } from "react";
 import type { GaussianRenderingBackend, SceneSurfaceReady } from "../surface";
 import type { ReadPublicSceneAsset } from "../surface/model/scene-surface-types";
 import type { ScenePanorama } from "./read-scene-panorama";
+import type { ViewportTimelineFrame } from "./viewport-timeline-frame";
+export type ObserveApplyRendererRetirement = (retire: () => void) => () => void;
 export interface SceneServices {
   backend: GaussianRenderingBackend;
   renderObjects?: readonly SceneObject[];
+  timelineVisibility?: Pick<
+    ViewportTimelineFrame,
+    "readPresented" | "captureHit"
+  >;
   panorama?: ScenePanorama;
   reviewAfter?: ScenePresentation;
   capturePresentation?: ScenePresentation;
+  publishedApply?: PublishedSceneApply & {
+    canTransfer?: () => boolean;
+    observeRetirement?: ObserveApplyRendererRetirement;
+  };
   applyHandoff?: {
     heldBase?: SceneReviewBase;
     heldAnchorOverlay?: {
@@ -25,6 +36,12 @@ export interface SceneServices {
     successorAnchors?: { items: readonly Anchor[]; etag: string };
     successor?: ScenePresentation;
     successorObjects?: readonly SceneObject[];
+    /** Effective visibility for staging loaders only; never used to draw the held display. */
+    successorVisibility?: ReadonlyMap<string, boolean>;
+    canReportSuccessorModels?: () => boolean;
+    canFinishPublishedModels?: () => boolean;
+    observePublishedModelRetirement?: ObserveApplyRendererRetirement;
+    canRecoverSuccessorModel?: (id: string) => boolean;
     successorPanorama?: ScenePanorama;
     assetRetry?: object;
   };

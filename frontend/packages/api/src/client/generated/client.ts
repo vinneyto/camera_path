@@ -2259,7 +2259,7 @@ export const getGetProjectTimelineCapabilityUrl = () => {
 }
 
 /**
- * Advertise the seconds timeline create and patch contract for mixed-version clients.
+ * Advertise the seconds timeline create and patch contract and visibility authoring support for mixed-version clients.
  * @summary Read project timeline authoring support
  */
 export const getProjectTimelineCapability = async ( options?: Parameters<typeof orvalFetch>[1]): Promise<getProjectTimelineCapabilityResponse> => {
@@ -20272,7 +20272,7 @@ export const getPatchProjectTimelineUrl = (projectId: string,) => {
 }
 
 /**
- * Set the project duration or replace individual seconds tracks without changing saved route geometry. Omitted fields are unchanged. Null removes camera progress; legacy selects the corresponding route-relative source. Returns the revised compiled snapshot.
+ * Set the project duration or replace individual seconds tracks without changing saved route geometry. Omitted fields are unchanged. Null removes camera progress; legacy selects the corresponding route-relative source. A visibility list replaces all visibility tracks for saved objects and groups, without changing their saved state; an empty list removes all of them. Returns the revised compiled snapshot.
  * @summary Edit the project timeline in seconds
  */
 export const patchProjectTimeline = async (projectId: string,

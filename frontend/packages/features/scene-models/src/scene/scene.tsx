@@ -336,6 +336,7 @@ export function SceneModels() {
     <>
       <SceneClouds
         clouds={displayedClouds}
+        timelineVisibility={services.timelineVisibility}
         scope={scope ?? undefined}
         explodedOffsets={exploded.offsets}
         groupCommentPlacement={
@@ -369,6 +370,7 @@ export function SceneModels() {
           )
         }
         boundsSource={presented}
+        publishedApply={services.publishedApply}
         meshBoundsBeforeFrame={services.meshBoundsBeforeFrame}
         interactionDisabled={!!review || !!capture || !!handoff}
         preparing={
@@ -376,7 +378,13 @@ export function SceneModels() {
             ? {
                 clouds: preparedClouds,
                 boundsSource: successor,
+                effectiveVisibility: handoff?.successorVisibility,
                 retry: handoff?.assetRetry,
+                canReport: handoff?.canReportSuccessorModels,
+                canFinishPublished: handoff?.canFinishPublishedModels,
+                observePublishedRetirement:
+                  handoff?.observePublishedModelRetirement,
+                canRecover: handoff?.canRecoverSuccessorModel,
                 resourceKeyForCloud: (id) =>
                   resourceKeyForCloud(
                     preparedById.get(id)!,
@@ -391,10 +399,8 @@ export function SceneModels() {
                   ),
                 onLoading: (id) =>
                   services.reportPresentationBounds?.(successor, id, null),
-                onError: (id, error) => {
-                  services.reportPresentationBounds?.(successor, id, null);
-                  services.failReview?.(successor, error, preparedById.get(id));
-                },
+                onError: (id, error) =>
+                  services.failReview?.(successor, error, preparedById.get(id)),
               }
             : undefined
         }
@@ -461,11 +467,17 @@ export function SceneModels() {
             visuallyHidden: true,
           });
         }}
-        onError={(id, error) => {
-          if (presented)
-            services.reportPresentationBounds?.(presented, id, null, "error");
-          if (after && !canonicalGeometry(id))
-            return services.failReview?.(after, error, displayedById.get(id));
+        onError={(id, error, kind) => {
+          if (kind === "hidden-published-glb") {
+            // This terminal outcome belongs to the saved owner, not to the
+            // remaining proposal or its already-admitted visible bounds.
+            if (!canonicalGeometry(id)) return;
+          } else {
+            if (presented)
+              services.reportPresentationBounds?.(presented, id, null, "error");
+            if (after && !canonicalGeometry(id))
+              return services.failReview?.(after, error, displayedById.get(id));
+          }
           ready.current.delete(id);
           errors.current.add(id);
           errorMessages.current.set(id, error.message);

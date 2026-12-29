@@ -253,6 +253,7 @@ export function useCanonicalViewportFrame({
     evidenceCurrent,
     captureHasCamera,
     authoritativeTrajectory: trajectory as CompiledTrajectory | undefined,
+    lastPairedTrajectory: lastPairedCamera as CompiledTrajectory | undefined,
     authoritativeAnchors: anchors,
     authoritativeLidar: lidar,
   };

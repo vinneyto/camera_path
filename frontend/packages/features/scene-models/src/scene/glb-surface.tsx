@@ -44,14 +44,18 @@ type GlbSurfaceProps = Pick<
     url: string | null | undefined;
     selected: boolean;
     focusOutside?: boolean;
-    retry?: object;
+    load: object;
+    retirementSignal: AbortSignal;
+    isLoadCurrent: () => boolean;
   };
 
 export function GlbSurface({
   fileKey,
   sceneObjectId,
   url,
-  retry,
+  load: attempt,
+  retirementSignal,
+  isLoadCurrent,
   selected,
   focusOutside,
   onReady,
@@ -78,15 +82,15 @@ export function GlbSurface({
     fileKey?: string;
     root: Group;
   } | null>(null);
-  const reportReady = useEffectEvent(
-    (value: Parameters<NonNullable<typeof onReady>>[0]) => onReady?.(value),
-  );
-  const reportLoading = useEffectEvent(() => onLoading?.());
-  const reportProgress = useEffectEvent(
-    (progress: Parameters<NonNullable<typeof onProgress>>[0]) =>
-      onProgress?.(progress),
-  );
-  const reportError = useEffectEvent((error: Error) => onError?.(error));
+  // Capture the producer callbacks at start. Its recipient may first enroll
+  // that same live attempt; a retired attempt cannot use a new listener.
+  const loadCallbacks = useEffectEvent(() => ({
+    isLoadCurrent,
+    onReady,
+    onLoading,
+    onProgress,
+    onError,
+  }));
   const downloadUrl = useEffectEvent(() => url);
   const currentLease = useEffectEvent(
     (key: string, owner: typeof modelSources) =>
@@ -97,39 +101,72 @@ export function GlbSurface({
   const acquirePublicFile = useEffectEvent(
     (source: string, signal: AbortSignal) => readPublicAsset?.(source, signal),
   );
+  const stillAuthorized = useEffectEvent(
+    (owner: typeof modelSources, signal: typeof authorization) =>
+      modelSources === owner && authorization === signal,
+  );
   const hasUrl = Boolean(url);
   useGroupFocusLayer(outlineTarget?.root, focusOutside);
 
   useEffect(() => {
-    if (modelSources === null || modelSources?.signal.aborted) return;
+    const callbacks = loadCallbacks();
+    if (
+      modelSources === null ||
+      modelSources?.signal.aborted ||
+      retirementSignal.aborted ||
+      authorization?.aborted ||
+      !callbacks.isLoadCurrent()
+    )
+      return;
     const parent = group.current;
     const source = downloadUrl();
     if (!source) {
-      reportError(new Error("Missing GLB download URL"));
+      callbacks.onError?.(new Error("Missing GLB download URL"));
       return;
     }
     if (!parent || !hasUrl) return;
     const controller = new AbortController();
-    const lifetime = modelSources
-      ? AbortSignal.any([controller.signal, modelSources.signal])
-      : controller.signal;
+    const lifetime = AbortSignal.any([
+      controller.signal,
+      retirementSignal,
+      ...(modelSources ? [modelSources.signal] : []),
+    ]);
     const publicFile = acquirePublicFile(source, lifetime);
-    const signal = publicFile?.signal ?? lifetime;
+    const signal = publicFile
+      ? AbortSignal.any([lifetime, publicFile.signal])
+      : lifetime;
+    const current = () =>
+      !signal.aborted &&
+      !lifetime.aborted &&
+      !authorization?.aborted &&
+      stillAuthorized(modelSources, authorization) &&
+      callbacks.isLoadCurrent();
+    function reportProgress(
+      value: Parameters<NonNullable<typeof onProgress>>[0],
+    ) {
+      if (current()) callbacks.onProgress?.(value);
+    }
     const transfer = new AbortController();
     const transferSignal = AbortSignal.any([signal, transfer.signal]);
     let markSourceReady: (() => void) | undefined;
     let resource: GLTF | undefined;
     let unregisterOutlineDepth: (() => void) | undefined;
-    reportLoading();
+    callbacks.onLoading?.();
 
     function releaseResource() {
       if (!resource) return;
-      const { scene } = resource;
-      unregisterOutlineDepth?.();
-      scene.removeFromParent();
-      disposeGlb(resource);
+      const released = resource;
       resource = undefined;
-      setOutlineTarget((current) => (current?.root === scene ? null : current));
+      const { scene } = released;
+      const attached = !!unregisterOutlineDepth;
+      unregisterOutlineDepth?.();
+      unregisterOutlineDepth = undefined;
+      scene.removeFromParent();
+      disposeGlb(released);
+      if (attached)
+        setOutlineTarget((current) =>
+          current?.root === scene ? null : current,
+        );
     }
 
     function download(source: string) {
@@ -148,7 +185,7 @@ export function GlbSurface({
           initialUrl,
           transferSignal,
           reportProgress,
-          () => currentLease(fileKey, modelSources),
+          () => (current() ? currentLease(fileKey, modelSources) : undefined),
         );
         markSourceReady = lease.ready;
         return lease.promise;
@@ -156,18 +193,21 @@ export function GlbSurface({
       try {
         return await download(initialUrl);
       } catch (error) {
+        if (!current()) throw error;
         const latestUrl = downloadUrl();
-        if (signal.aborted || !latestUrl || latestUrl === initialUrl)
-          throw error;
+        if (!latestUrl || latestUrl === initialUrl) throw error;
         return download(latestUrl);
       }
     }
 
     async function load(target: Group, initialUrl: string) {
-      const bytes = publicFile
-        ? await (await publicFile.promise).arrayBuffer()
+      if (!current()) return;
+      const file = publicFile && (await publicFile.promise);
+      if (!current()) return;
+      const bytes = file
+        ? await file.arrayBuffer()
         : await downloadWithRenewal(initialUrl);
-      if (signal.aborted) return;
+      if (!current()) return;
       const manager = new LoadingManager();
       let textureFailed = false;
       manager.onError = () => {
@@ -179,7 +219,7 @@ export function GlbSurface({
         throw new Error("GLB files must embed all buffers and textures");
       });
       const loaded = await new GLTFLoader(manager).parseAsync(bytes, "");
-      if (signal.aborted) {
+      if (!current()) {
         disposeGlb(loaded);
         return;
       }
@@ -203,11 +243,16 @@ export function GlbSurface({
         object.receiveShadow = true;
       });
       target.add(resource.scene);
+      // Three's attachment events can retire the renderer synchronously.
+      if (!current()) {
+        releaseResource();
+        return;
+      }
       unregisterOutlineDepth = registerMeshOutlineDepth(resource.scene);
       setOutlineTarget({ fileKey, root: resource.scene });
       markSourceReady?.();
       publicFile?.ready();
-      reportReady({
+      callbacks.onReady?.({
         bounds: {
           center: sphere.center.toArray(),
           radius: sphere.radius,
@@ -221,8 +266,8 @@ export function GlbSurface({
     void load(parent, source)
       .catch((error: unknown) => {
         releaseResource();
-        if (!signal.aborted) {
-          reportError(
+        if (current()) {
+          callbacks.onError?.(
             error instanceof Error
               ? error
               : new Error("Could not load the GLB model"),
@@ -237,7 +282,7 @@ export function GlbSurface({
       releaseResource();
     };
     // A renewed signed URL points to the same immutable file.
-  }, [fileKey, hasUrl, retry, authorization, modelSources]);
+  }, [fileKey, hasUrl, attempt, authorization, modelSources, retirementSignal]);
 
   useLayoutEffect(() => {
     // The shared placement raycaster visits registered surfaces, not arbitrary
