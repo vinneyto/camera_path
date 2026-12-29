@@ -1,245 +1,186 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
-import { installAfterSettlement } from "./comment-after-send-witness.mjs";
+import { installPreviewPlacementTrace } from "./comment-after-send-witness.mjs";
 
 function fixture() {
-  class Canvas {}
-  class Response {
-    status = 200;
-    constructor(body) {
-      this.body = body;
-    }
-    async json() {
-      return this.body;
-    }
-  }
-  const canvas = new Canvas();
-  canvas.isConnected = true;
   const window = new EventTarget();
-  const discovery = "/discovery";
-  window.fetch = async (url) =>
-    new Response(
-      url === discovery
-        ? {
-            scene_revision: 3,
-            proposals: [
-              {
-                operations: [
-                  {
-                    op: "create_model",
-                    data: { asset: { asset_id: "asset", file_id: "file" } },
-                  },
-                ],
-              },
-            ],
-          }
-        : {
-            id: "asset",
-            status: "ready",
-            files: [{ id: "file", format: "glb", download_url: "/mesh" }],
-          },
-    );
-  const document = { elementFromPoint: () => canvas };
-  runInNewContext(
-    `(${installAfterSettlement})({ discovery, placement: true })`,
-    {
-      window,
-      AbortController,
-      HTMLCanvasElement: Canvas,
-      discovery,
-      document,
-      Response,
-      URL,
-      location: new URL("http://127.0.0.1"),
-      performance,
-    },
-  );
-  const presentation = {};
-  const state = {
-    heldCommentAfter: null,
-    commentSurfaceEpoch: 5,
-    pendingScenePreview: {
-      presentation,
-      etag: '"3"',
-      rendered: true,
-      pairedCommentCamera: { revision: 3 },
-    },
-    tool: { activeTool: "comment" },
+  const nativeListen = window.addEventListener.bind(window);
+  window.addEventListener = (type, fn, options) => {
+    assert.equal(options.capture, true);
+    assert.equal(options.passive, true);
+    assert.ok(options.signal);
+    nativeListen(type, fn, options);
   };
-  const subscriptions = new Map();
-  const changes = new Set();
-  const events = {
-    subscribe(type, fn) {
-      subscriptions.set(type, fn);
-      return () => subscriptions.delete(type);
-    },
-  };
-  let sequence = 9;
   const point = { x: 10, y: 20 };
-  const object = "triangle";
-  const frameCapture = {
-    readFrame: () => ({ sequence }),
-    rendererGeneration: 2,
+  const expires = new AbortController();
+  let tick = 0;
+  runInNewContext(`(${installPreviewPlacementTrace})()`, {
+    window,
+    AbortController,
+    AbortSignal: { any: AbortSignal.any, timeout: () => expires.signal },
+    performance: { now: () => ++tick },
+  });
+  let state = {
+    heldCommentAfter: null,
+    pendingScenePreview: { etag: '"3"', rendered: true },
+    desktopCommentDraft: null,
   };
-  function fiber(values) {
-    return values.reduceRight(
-      (parent, value) => ({ memoizedProps: { value }, return: parent }),
-      null,
-    );
-  }
-  canvas.__reactFiber$test = fiber([
-    {
-      getState: () => state,
-      getInitialState: () => state,
-      subscribe(fn) {
-        changes.add(fn);
-        return () => changes.delete(fn);
-      },
-    },
-    { frameCapture, orbitCamera: {}, events },
-    { captureCommentSurface: () => () => !state.heldCommentAfter },
-  ]);
-  const models = {
-    boundsSource: presentation,
-    interactionDisabled: false,
-    canonicalGeometry: () => assert.fail("observer must not call pick guards"),
-    previewCommentSurfaces: new Map([[object, {}]]),
+  const calls = [];
+  const changes = new Set();
+  const forbidden = (name) => () => {
+    calls.push(name);
+    throw new Error(name);
   };
-  const current = {
-    memoizedProps: {
-      readOrdinaryCommentScope: () =>
-        assert.fail("observer must not invoke capture"),
-      after: presentation,
-      readOnlyReview: false,
-    },
-    child: {
+  const canvas = {
+    isConnected: true,
+    __reactFiber$test: {
       memoizedProps: {
         value: {
-          reportPresentationBounds: () =>
-            assert.fail("observer must not update renderer"),
-          reviewAfter: presentation,
+          getInitialState: () => state,
+          getState: () => state,
+          setState: forbidden("setState"),
+          subscribe(fn) {
+            changes.add(fn);
+            return () => changes.delete(fn);
+          },
+          captureCommentSurface: forbidden("captureCommentSurface"),
+          readCommentPreviewHit: forbidden("readCommentPreviewHit"),
+          captureHit: forbidden("captureHit"),
+          events: { subscribe: forbidden("surface events") },
         },
       },
-      child: { memoizedProps: models },
     },
   };
-  window.__REACT_DEVTOOLS_GLOBAL_HOOK__.onCommitFiberRoot(1, {
-    current,
-    containerInfo: { getState: () => ({ gl: { domElement: canvas } }) },
-  });
-  function pointer(type, hit, native = {}) {
+  const { arm, collect } = window.previewPlacementTrace;
+  const dispatch = (
+    type,
+    { target = canvas, trusted = true, ...init } = {},
+  ) => {
     const event = Object.assign(new Event(type, { cancelable: true }), {
       clientX: point.x,
       clientY: point.y,
       ctrlKey: true,
       button: 0,
       isPrimary: true,
-      ...native,
+      pointerId: 7,
+      ...init,
     });
-    Object.defineProperty(event, "target", { value: canvas });
-    assert.equal(
-      window.dispatchEvent(event),
-      true,
-      "dutifully forwards the event",
-    );
-    if (hit)
-      subscriptions.get(
-        type === "pointerdown" ? "surfacePointerDown" : "surfacePointerUp",
-      )?.({
-        event: { nativeEvent: event },
-        hit: {
-          commentPreview: { placementId: object, presentation },
-          groupCommentPlacement: {},
-        },
-      });
-  }
+    Object.defineProperties(event, {
+      target: { value: target },
+      isTrusted: { value: trusted },
+    });
+    assert.equal(window.dispatchEvent(event), true);
+    assert.equal(event.defaultPrevented, false);
+  };
   return {
-    state,
-    models,
-    window,
-    subscriptions,
-    pointer,
-    discovery,
+    calls,
     changes,
+    dispatch,
+    expire: () => expires.abort(),
+    listen: nativeListen,
+    arm: (index) => arm(index, canvas, point, "fixture-proposal-object"),
+    collect: () => JSON.parse(JSON.stringify(collect())),
     update(patch) {
-      const previous = { ...state };
-      Object.assign(state, patch);
+      const previous = state;
+      state = { ...state, ...patch };
       changes.forEach((fn) => fn(state, previous));
     },
-    watch: () => window.afterSettlement.watchPlacement(canvas, point, object),
-    nextFrame: () => sequence++,
   };
 }
 
-const plain = (value) => JSON.parse(JSON.stringify(value));
-
-test("captures the held refusal before a later ordinary frame, without swallowing input", () => {
+test("keeps first held DOM evidence separate from later recovery; does not decide a native miss", () => {
   const f = fixture();
-  f.state.heldCommentAfter = f.state.pendingScenePreview.presentation;
-  f.models.interactionDisabled = true;
-  const finish = f.watch();
-  f.pointer("pointerdown", false, { clientX: 123 }); // unrelated input
-  f.pointer("pointerdown", false);
-  f.pointer("pointerup", false);
+  f.update({ heldCommentAfter: {} });
+  f.arm(0);
+  let delivered = 0;
+  f.listen("pointerdown", () => delivered++);
+  f.dispatch("pointerdown", { trusted: false });
+  f.dispatch("pointerdown", { clientX: 123 });
+  f.dispatch("pointerdown");
+  f.dispatch("pointerup", { pointerId: 8 });
+  f.dispatch("pointerup");
   f.update({ heldCommentAfter: null });
-  f.models.interactionDisabled = false;
-  f.nextFrame();
-  const trace = plain(finish());
+  const [trace] = f.collect();
+  assert.equal(delivered, 3);
+  assert.equal(trace.boundary, "dom-and-store-only");
+  assert.equal(trace.storeObserved, true);
+  assert.equal(trace.ended, "collection");
   assert.deepEqual(
-    trace.pointer.map((p) => p.type),
+    trace.pointer.map(({ type }) => type),
     ["pointerdown", "pointerup"],
   );
-  assert.ok(trace.pointer.every((p) => p.held === p.preview && !p.placement));
   assert.ok(
-    trace.pointer.every((p) => p.draw.pickDisabled && p.sequence === 9),
+    trace.pointer.every(
+      (p) => p.canvasTarget && p.state.held && p.state.draft === null,
+    ),
   );
-  assert.deepEqual(trace.surface, []);
   assert.deepEqual(
-    trace.transitions.map((change) => change.held),
-    [null],
+    trace.transitions.map(({ held, draft }) => [held, draft]),
+    [[false, null]],
   );
-  assert.equal(trace.result.sequence, 10);
-  assert.equal(trace.result.placement, true);
-  assert.equal(trace.result.draft, null);
-  assert.equal(f.subscriptions.size, 0);
+  assert.ok(trace.pointer[1].at < trace.transitions[0].at);
+  assert.ok(!("surface" in trace) && !("denial" in trace));
+  assert.deepEqual(f.calls, []);
   assert.equal(f.changes.size, 0);
-  f.pointer("pointerdown", true);
-  assert.equal(trace.pointer.length, 2);
 });
 
-test("separates ordinary contact from a pending same-revision renewal and records no replay", async () => {
+test("observes the first matching committed proposal draft without borrowing from the next gesture", () => {
   const f = fixture();
-  const signal = AbortSignal.timeout(1000);
-  const fetch = async (url, signal) =>
-    (await f.window.fetch(url, { signal })).json();
-  await fetch(f.discovery, signal);
-  await fetch("/api/v1/library/asset", signal);
-  await fetch(f.discovery, signal);
-  const finish = f.watch();
-  f.pointer("pointerdown", true);
-  await fetch(f.discovery, new AbortController().signal);
-  f.pointer("pointerup", true);
-  f.update({ desktopCommentDraft: { kind: "surface" } });
-  const trace = plain(finish());
-  const [down, up] = trace.pointer;
-  assert.ok(
-    down.draw.aligned && down.draw.proposalSurface && down.acknowledged,
+  f.arm(0);
+  f.dispatch("pointerdown");
+  // Model downstream commit on the actual observed release, not a later sample.
+  f.listen(
+    "pointerup",
+    () =>
+      f.update({
+        desktopCommentDraft: {
+          kind: "surface",
+          hit: { preview: { placementId: "fixture-proposal-object" } },
+        },
+      }),
+    { once: true },
   );
-  assert.equal(down.discovery.confirmation.revision, 3);
-  assert.notEqual(up.discovery.generation, down.discovery.generation);
-  assert.equal(up.discovery.confirmation, undefined);
-  assert.equal(up.discovery.attempts.length, 1);
-  assert.equal(down.preview, up.preview);
-  assert.ok(!down.held && !up.held && down.placement && up.placement);
+  f.dispatch("pointerup");
+  f.update({ desktopCommentDraft: null });
+  f.dispatch("pointerdown", { ctrlKey: false });
+  assert.equal(f.changes.size, 0);
+  f.update({ desktopCommentDraft: { kind: "surface", hit: {} } });
+  f.arm(1);
+  const overlay = {};
+  f.dispatch("pointerdown", { target: overlay });
+  f.dispatch("pointercancel", { target: overlay });
+  const [first, second] = f.collect();
   assert.deepEqual(
-    trace.surface.map((p) => p.phase),
-    ["pointerdown", "pointerup"],
+    first.transitions.map(({ draft, proposalDraft }) => [draft, proposalDraft]),
+    [
+      ["surface", true],
+      [null, false],
+    ],
   );
-  assert.ok(trace.surface.every((p) => p.proposalHit && p.nativeLease));
-  assert.deepEqual(
-    trace.transitions.map((change) => change.draft),
-    ["surface"],
-  );
-  assert.equal(trace.result.draft, "surface");
+  assert.ok(first.pointer[1].at < first.transitions[0].at);
+  assert.equal(first.ended, "next-pointerdown");
+  assert.equal(second.pointer[0].canvasTarget, false);
+  assert.equal(second.pointer[1].type, "pointercancel");
+  assert.equal(second.pointer[0].state.proposalDraft, false);
+  assert.deepEqual(second.transitions, []);
+  assert.deepEqual(f.calls, []);
+});
+
+test("bounds transitions and releases the subscription even without teardown collection", () => {
+  const f = fixture();
+  f.arm(0);
+  f.dispatch("pointerdown");
+  for (let i = 0; i < 16; i++)
+    f.update({ heldCommentAfter: i % 2 ? null : {} });
+  f.expire();
+  assert.equal(f.changes.size, 0);
+  f.dispatch("pointerup");
+  const [trace] = f.collect();
+  assert.equal(trace.transitions.length, 12);
+  assert.equal(trace.transitions[0].held, true);
+  assert.equal(trace.transitionsTruncated, true);
+  assert.equal(trace.ended, "expired");
+  assert.equal(trace.pointer.length, 1);
+  assert.deepEqual(f.calls, []);
 });

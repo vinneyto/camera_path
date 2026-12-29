@@ -98,7 +98,7 @@ export function discoveryGates(initialRevision, count) {
 // extra GETs, captures or renderer invalidations. Keep the actual fetch/json
 // promises; observe the body the app read, not Playwright route completion.
 export function installAfterSettlement(config) {
-  const { discovery, annotated, placement } =
+  const { discovery, annotated } =
     typeof config === "string" ? { discovery: config } : config;
   const nativeFetch = window.fetch;
   const nativeJson = Response.prototype.json;
@@ -227,7 +227,7 @@ export function installAfterSettlement(config) {
   let presentationId = 0;
   let rendererId = 0;
   const sceneRoots = new WeakMap();
-  if ((annotated || placement) && !window.__REACT_DEVTOOLS_GLOBAL_HOOK__) {
+  if (annotated && !window.__REACT_DEVTOOLS_GLOBAL_HOOK__) {
     // R3F is a separate reconciler. Observe its committed root via the same
     // callback available in production; do not schedule work or publish ports.
     let renderer = 0;
@@ -253,7 +253,7 @@ export function installAfterSettlement(config) {
     const key = Object.keys(canvas).find((key) =>
       key.startsWith("__reactFiber$"),
     );
-    let state, store, viewport, actions;
+    let state, viewport, actions;
     for (
       let fiber = canvas[key];
       fiber && !(state && viewport && (!withActions || actions));
@@ -262,16 +262,13 @@ export function installAfterSettlement(config) {
       const value = fiber.memoizedProps?.value;
       if (!state && value?.getState && value.getInitialState) {
         const candidate = value.getState();
-        if (candidate && "heldCommentAfter" in candidate) {
-          state = candidate;
-          store = value;
-        }
+        if (candidate && "heldCommentAfter" in candidate) state = candidate;
       }
       if (!viewport && value?.frameCapture?.readFrame && value.orbitCamera)
         viewport = value;
       if (withActions && value?.captureCommentSurface) actions ??= value;
     }
-    return { state, store, viewport, actions };
+    return { state, viewport, actions };
   }
 
   function read(canvas, live = false, includeView = false) {
@@ -336,7 +333,7 @@ export function installAfterSettlement(config) {
     };
   }
 
-  function readAnnotationDraw(canvas, placementId) {
+  function readAnnotationDraw(canvas) {
     const root = sceneRoots.get(canvas)?.current;
     let capture, services, models;
     // Match committed prop shapes, not compiler/minifier component names.
@@ -376,10 +373,6 @@ export function installAfterSettlement(config) {
       interactive: services.interactive,
       canEdit: services.canEdit,
       pickDisabled: models.interactionDisabled,
-      ...(placementId && {
-        proposalSurface:
-          models.previewCommentSurfaces?.has(placementId) === true,
-      }),
     };
   }
 
@@ -600,142 +593,6 @@ export function installAfterSettlement(config) {
     return inspectCurrent(selector, expected, false)?.decision || false;
   }
 
-  // Unlike the Send witness, this does not need the After button (the thread
-  // is closed). Never call the provenance/pick readers here: even a read can
-  // mint a hit lease or retire a stale native pick snapshot.
-  function watchPlacement(canvas, point, placementId) {
-    const pointer = [];
-    const surface = [];
-    const transitions = [];
-    const eventKinds = new WeakMap();
-    const scope = new AbortController();
-    const { store, viewport } = readOwners(canvas);
-    const events = viewport?.events;
-    const unsubscribe = ["surfacePointerDown", "surfacePointerUp"].map((type) =>
-      events?.subscribe(type, ({ event: { nativeEvent }, hit }) => {
-        const phase = eventKinds.get(nativeEvent);
-        if (!phase || surface.length >= 8) return;
-        surface.push({
-          phase,
-          at: performance.now(),
-          proposalHit: hit.commentPreview?.placementId === placementId,
-          presentation: idOf(hit.commentPreview?.presentation),
-          nativeLease: !!hit.groupCommentPlacement,
-        });
-      }),
-    );
-    unsubscribe.push(
-      store?.subscribe?.((state, previous) => {
-        const current = state.pendingScenePreview;
-        const former = previous.pendingScenePreview;
-        if (
-          transitions.length >= 12 ||
-          (state.desktopCommentDraft === previous.desktopCommentDraft &&
-            state.heldCommentAfter === previous.heldCommentAfter &&
-            current?.presentation === former?.presentation &&
-            current?.rendered === former?.rendered)
-        )
-          return;
-        transitions.push({
-          at: performance.now(),
-          draft: state.desktopCommentDraft?.kind ?? null,
-          held: idOf(state.heldCommentAfter),
-          preview: idOf(current?.presentation),
-          revision: current?.etag,
-          acknowledged: current?.rendered === true,
-        });
-      }),
-    );
-    function sample() {
-      const { state, viewport, actions } = readOwners(canvas, true);
-      const preview = state?.pendingScenePreview;
-      const producer = currentProducer;
-      const frame = viewport?.frameCapture.readFrame();
-      return {
-        at: performance.now(),
-        canvasConnected: canvas.isConnected,
-        owners: { store: !!state, viewport: !!viewport, placement: !!actions },
-        tool: state?.tool?.activeTool,
-        cameraMode: state?.camera?.cameraMode,
-        playing: state?.playback?.playing,
-        selection: state?.sceneInteraction?.selectedTarget?.kind ?? null,
-        draft: state?.desktopCommentDraft?.kind ?? null,
-        review: !!state?.sceneReview,
-        applyHandoff: !!state?.sceneApplyHandoff,
-        held: idOf(state?.heldCommentAfter),
-        cameraOnly: state?.heldCommentAfterCameraOnly,
-        epoch: state?.commentSurfaceEpoch,
-        writeEpoch: state?.sceneWriteEpoch,
-        placement: actions?.captureCommentSurface()(),
-        preview: idOf(preview?.presentation),
-        revision: preview?.etag,
-        cameraRevision: preview?.pairedCommentCamera?.revision,
-        before: !!preview?.before,
-        acknowledged: preview?.rendered === true,
-        sequence: frame?.sequence,
-        renderer: viewport?.frameCapture.rendererGeneration,
-        draw: readAnnotationDraw(canvas, placementId),
-        discovery: producer && {
-          generation: producer.generation,
-          aborted: producer.signal.aborted,
-          confirmation: producer.confirmation,
-          fileReadAt: producer.fileReadAt,
-          attempts: producer.attempts
-            .slice(-3)
-            .map(({ id, status, revision, started, at }) => ({
-              id,
-              status,
-              revision,
-              started,
-              at,
-            })),
-        },
-      };
-    }
-    function observe(event) {
-      if (
-        event.clientX !== point.x ||
-        event.clientY !== point.y ||
-        pointer.some(({ type }) => type === event.type)
-      )
-        return;
-      eventKinds.set(event, event.type);
-      let owners;
-      try {
-        owners = sample();
-      } catch {
-        owners = { sampleUnavailable: true };
-      }
-      pointer.push({
-        type: event.type,
-        trusted: event.isTrusted,
-        canvasTarget: event.target === canvas,
-        canvasExposed: document.elementFromPoint(point.x, point.y) === canvas,
-        ctrl: event.ctrlKey,
-        primary: event.isPrimary,
-        button: event.button,
-        ...owners,
-      });
-    }
-    for (const type of ["pointerdown", "pointerup"])
-      window.addEventListener(type, observe, {
-        capture: true,
-        passive: true,
-        signal: scope.signal,
-      });
-    return () => {
-      scope.abort();
-      unsubscribe.forEach((remove) => remove?.());
-      return {
-        eventOwner: !!events,
-        pointer,
-        surface,
-        transitions,
-        result: sample(),
-      };
-    };
-  }
-
   window.afterSettlement = {
     read,
     completed,
@@ -743,7 +600,6 @@ export function installAfterSettlement(config) {
     current,
     inspectCurrent,
     ...(annotated && { readAnnotationDraw, readAnnotationControls }),
-    ...(placement && { watchPlacement }),
     discoveryLog: () =>
       attempts.map(({ signal, id, generation, status, revision, at }) => ({
         id,
@@ -753,6 +609,143 @@ export function installAfterSettlement(config) {
         at,
         aborted: signal.aborted,
       })),
+  };
+}
+
+// Browser-fixture observation only. The DOM target and store are not native
+// pick authority: without ingress at previewHandler a missing draft leaves
+// ray miss, native filtering, provenance/lease refusal and tap unresolved.
+export function installPreviewPlacementTrace() {
+  const traces = [];
+  let stop = () => {};
+
+  function projectStore(canvas) {
+    const key = Object.keys(canvas).find((key) =>
+      key.startsWith("__reactFiber$"),
+    );
+    for (let fiber = key && canvas[key]; fiber; fiber = fiber.return) {
+      const value = fiber.memoizedProps?.value;
+      if (
+        value?.getInitialState &&
+        typeof value.subscribe === "function" &&
+        "heldCommentAfter" in (value.getState?.() ?? {})
+      )
+        return value;
+    }
+  }
+
+  function arm(index, canvas, point, placementId) {
+    stop("next-placement");
+    if (!canvas || traces.length >= 4) return;
+    const trace = {
+      index,
+      boundary: "dom-and-store-only",
+      storeObserved: false,
+      pointer: [],
+      transitions: [],
+      transitionsTruncated: false,
+    };
+    traces.push(trace);
+    const owner = new AbortController();
+    const close = (reason) => owner.abort(reason);
+    stop = close;
+    const signal = AbortSignal.any([owner.signal, AbortSignal.timeout(20000)]);
+    let pointerId, store, unsubscribe;
+    signal.addEventListener(
+      "abort",
+      () => {
+        trace.ended = owner.signal.aborted ? owner.signal.reason : "expired";
+        unsubscribe?.();
+      },
+      { once: true },
+    );
+
+    function summarize(state) {
+      if (!state) return null;
+      const { heldCommentAfter, pendingScenePreview, desktopCommentDraft } =
+        state;
+      return {
+        held: !!heldCommentAfter,
+        previewRevision: pendingScenePreview?.etag ?? null,
+        previewRendered: pendingScenePreview?.rendered === true,
+        draft: desktopCommentDraft?.kind ?? null,
+        proposalDraft:
+          desktopCommentDraft?.hit?.preview?.placementId === placementId,
+      };
+    }
+
+    function observe(event) {
+      if (!event.isTrusted) return;
+      const { type, clientX: x, clientY: y } = event;
+      if (type === "pointerdown") {
+        if (trace.pointer.length) return close("next-pointerdown");
+        if (
+          !event.isPrimary ||
+          event.button !== 0 ||
+          !event.ctrlKey ||
+          x !== point.x ||
+          y !== point.y
+        )
+          return;
+        pointerId = event.pointerId;
+      } else if (trace.pointer.length !== 1 || event.pointerId !== pointerId)
+        return;
+      const sample = {
+        type,
+        at: performance.now(),
+        canvasTarget: event.target === canvas,
+        canvasConnected: canvas.isConnected,
+        ctrl: event.ctrlKey,
+        x,
+        y,
+        state: null,
+      };
+      trace.pointer.push(sample);
+      try {
+        if (type === "pointerdown") {
+          store = projectStore(canvas);
+          unsubscribe = store?.subscribe((state, previous) => {
+            if (
+              state.desktopCommentDraft === previous.desktopCommentDraft &&
+              state.heldCommentAfter === previous.heldCommentAfter &&
+              state.pendingScenePreview?.etag ===
+                previous.pendingScenePreview?.etag &&
+              state.pendingScenePreview?.rendered ===
+                previous.pendingScenePreview?.rendered
+            )
+              return;
+            if (trace.transitions.length === 12) {
+              trace.transitionsTruncated = true;
+              return;
+            }
+            trace.transitions.push({
+              at: performance.now(),
+              ...summarize(state),
+            });
+          });
+          trace.storeObserved = !!store;
+        }
+        sample.state = summarize(store?.getState());
+      } catch {
+        trace.storeUnavailable = true;
+        close("store-unavailable");
+      }
+    }
+
+    for (const type of ["pointerdown", "pointerup", "pointercancel"])
+      window.addEventListener(type, observe, {
+        capture: true,
+        passive: true,
+        signal,
+      });
+  }
+
+  window.previewPlacementTrace = {
+    arm,
+    collect() {
+      stop("collection");
+      return traces;
+    },
   };
 }
 

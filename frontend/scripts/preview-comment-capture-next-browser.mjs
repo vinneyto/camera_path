@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { chromium } from "playwright";
-import { installAfterSettlement } from "./comment-after-send-witness.mjs";
+import { installPreviewPlacementTrace } from "./comment-after-send-witness.mjs";
 import {
   finishDiscoveryRoute,
   withResponseWaits,
@@ -127,10 +127,7 @@ async function exercise() {
       httpOnly: true,
     },
   ]);
-  await context.addInitScript(installAfterSettlement, {
-    discovery: pending,
-    placement: true,
-  });
+  await context.addInitScript(installPreviewPlacementTrace);
   await context.addInitScript(() => {
     const sample = document.createElement("canvas");
     sample.width = 80;
@@ -382,12 +379,12 @@ async function exercise() {
       draftOpened: false,
     };
     placements.push(receipt);
-    const previousHits = await scene.evaluate(
-      (canvas, { point, placementId }) => {
-        window.finishPreviewPlacement = null;
+    const previousHits = await page.evaluate(
+      ({ index, point, placementId }) => {
         try {
-          window.finishPreviewPlacement = window.afterSettlement.watchPlacement(
-            canvas,
+          window.previewPlacementTrace?.arm(
+            index,
+            window.previewCaptureViewport,
             point,
             placementId,
           );
@@ -396,7 +393,7 @@ async function exercise() {
         }
         return window.previewCaptureHits.length;
       },
-      { point: p, placementId: proposalObject },
+      { index: i, point: p, placementId: proposalObject },
     );
     try {
       if (held) assert.equal(activeHoldId(held), held.proof.requestId);
@@ -422,19 +419,6 @@ async function exercise() {
     } finally {
       receipt.holdAtResult = activeHoldId(held);
       receipt.writesAfter = writes.length;
-      // Collect before the failure screenshot/route teardown. A closed or
-      // stalled page must not mask the original failure or prolong the gate.
-      const timeout = AbortSignal.timeout(1000);
-      receipt.trace = await Promise.race([
-        page
-          .evaluate(() => window.finishPreviewPlacement?.() ?? null)
-          .catch(() => null),
-        new Promise((resolve) =>
-          timeout.addEventListener("abort", () => resolve(null), {
-            once: true,
-          }),
-        ),
-      ]);
     }
   }
   async function photo(phase, text, expectCopy, held) {
@@ -777,14 +761,35 @@ try {
 } catch (error) {
   firstFailure = error;
   exerciseLifetime.abort(error);
-  if (page)
-    await page
-      .screenshot({
-        path: join(output, "preview-capture-failure.png"),
-        timeout: 3000,
-      })
-      .catch(() => {});
 }
+// Read the finite in-page trace only after the scenario is over. Issue this
+// best-effort snapshot alongside existing teardown (not ahead of gate release
+// on the awaited path). A dead page cannot mask the assertion or delay close
+// beyond this independent bound.
+const placementTraces =
+  page && placements.length
+    ? Promise.race([
+        page
+          .evaluate(() => window.previewPlacementTrace?.collect())
+          .catch(() => null),
+        new Promise((resolve) =>
+          AbortSignal.timeout(1000).addEventListener(
+            "abort",
+            () => resolve(null),
+            {
+              once: true,
+            },
+          ),
+        ),
+      ])
+    : Promise.resolve(null);
+if (firstFailure && page)
+  await page
+    .screenshot({
+      path: join(output, "preview-capture-failure.png"),
+      timeout: 3000,
+    })
+    .catch(() => {});
 const discovery = gates.map((gate) => ({
   revision: gate.revision,
   canceled: gate.canceled,
@@ -797,6 +802,10 @@ for (const gate of gates) releaseDiscovery(gate);
 await Promise.allSettled(remaining.map(({ done }) => done));
 // Route callbacks record terminal failures even during teardown.
 if (routeErrors.length) firstFailure ??= await routingFailure.promise;
+const collected = await placementTraces;
+for (const receipt of placements)
+  receipt.trace =
+    collected?.find(({ index }) => index === receipt.index) ?? null;
 const cleanupErrors = [];
 try {
   await browser.close();
