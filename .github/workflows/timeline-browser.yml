@@ -1,0 +1,63 @@
+name: Timeline browser
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/timeline-browser.yml"
+      - "frontend/**"
+      - "backend/**"
+      - "integration/**"
+
+permissions:
+  contents: read
+
+jobs:
+  timeline-browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      CP_TEST_TRAJECTORY_PREVIEW: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+        working-directory: frontend
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.10.3"
+      - run: |
+          uv sync --frozen --project backend
+          uv sync --frozen --project integration
+      - name: Install Chromium
+        working-directory: frontend
+        run: npx --no-install playwright install --with-deps --only-shell chromium
+      - name: Run seven mounted timeline cases
+        shell: bash
+        run: |
+          git log -1 --format=%H
+          mkdir -p "$RUNNER_TEMP/timeline-browser"
+          integration/.venv/bin/python -m pytest -c integration/pyproject.toml -vv -s \
+            'integration/tests/test_playback_only_timeline.py::test_mounted_playback_only_timeline[desktop]' \
+            'integration/tests/test_playback_only_timeline.py::test_mounted_playback_only_timeline[mobile]' \
+            'integration/tests/test_comment_trajectory_proposal.py::test_trajectory_proposal_browser[saved-mobile]' \
+            'integration/tests/test_comment_trajectory_proposal.py::test_trajectory_proposal_browser[empty-mobile]' \
+            'integration/tests/test_comment_timeline_proposal.py::test_timeline_proposal_browser[editor]' \
+            'integration/tests/test_comment_timeline_proposal.py::test_timeline_proposal_browser[guest]' \
+            'integration/tests/test_comment_timeline_proposal.py::test_timeline_proposal_browser[lidar-successor]' \
+            --junitxml="$RUNNER_TEMP/timeline-browser/results.xml" \
+            2>&1 | tee "$RUNNER_TEMP/timeline-browser/pytest.log"
+      - name: Require all seven cases to pass without skips
+        run: |
+          python3 -c 'import sys, xml.etree.ElementTree as ET; cases = ET.parse(sys.argv[1]).findall(".//testcase"); sys.exit(0 if len(cases) == 7 and all(all(case.find(tag) is None for tag in ("skipped", "failure", "error")) for case in cases) else "Expected seven passing, unskipped browser cases")' \
+            "$RUNNER_TEMP/timeline-browser/results.xml"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: timeline-browser-results
+          path: ${{ runner.temp }}/timeline-browser/
+          retention-days: 7
+          if-no-files-found: ignore

@@ -130,8 +130,7 @@ function mount(
 
 const panel = () =>
   document.querySelector<HTMLElement>("[data-project-timeline]");
-const button = (name: string) =>
-  screen.getByRole("button", { name, exact: true });
+const button = (name: string) => screen.getByRole("button", { name });
 const click = (name: string) => fireEvent.click(button(name));
 
 it("does not mount or measure a timeline before any tracks are available", () => {
