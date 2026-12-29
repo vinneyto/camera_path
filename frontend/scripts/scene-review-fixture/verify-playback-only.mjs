@@ -193,6 +193,64 @@ export async function verifyPlaybackOnly({
     await page.evaluate(() => new Promise(requestAnimationFrame));
   };
   const frame = () => page.evaluate(() => window.readReviewFrame());
+  const isFocused = (key) =>
+    key.evaluate((node) => node === document.activeElement);
+  const railLine = (lane) =>
+    lane.locator("svg line").evaluate((line) => {
+      const { x, y, width, height } = line.getBoundingClientRect();
+      return { x, y, width, height };
+    });
+  const center = async (key) => {
+    const { x, y, width, height } = await key.boundingBox();
+    return { x: x + width / 2, y: y + height / 2 };
+  };
+  async function verifyNearbyKeys(lane, first, second, duration) {
+    await first.waitFor();
+    await second.waitFor();
+    const saved = await read();
+    const rail = await railLine(lane);
+    const authoredX = (t) => rail.x + (rail.width * t) / duration;
+    const a = await center(first);
+    const b = await center(second);
+    assert.ok(Math.abs(a.y - rail.y) < 1, "first key must sit on the rail");
+    assert.ok(Math.abs(b.y - rail.y) < 1, "second key must sit on the rail");
+    assert.ok(a.x < authoredX(2) - 1, "first key must move slightly left");
+    assert.ok(b.x > authoredX(2.05) + 1, "second key must move slightly right");
+    assert.ok(authoredX(2) - a.x <= 24 && b.x - authoredX(2.05) <= 24);
+    await seek(0);
+    for (const [key, time] of [
+      [second, 2.05],
+      [first, 2],
+    ]) {
+      assert.equal(
+        await key.evaluate((node) => {
+          const box = node.getBoundingClientRect();
+          return (
+            document
+              .elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)
+              ?.closest("button") === node
+          );
+        }),
+        true,
+        "each key's native center must hit its own button",
+      );
+      await press(key);
+      await page.waitForFunction(
+        (expected) => window.readReviewFrame().playback.elapsed === expected,
+        time,
+      );
+      assert.equal((await frame()).playback.elapsed, time);
+      const playhead = await panel
+        .locator("[data-seconds-playhead]")
+        .boundingBox();
+      assert.ok(Math.abs(playhead.x - authoredX(time)) < 1);
+    }
+    assert.deepEqual(await read(), saved);
+    assert.deepEqual(writes, []);
+    console.log(
+      `CP510_NEARBY_KEYS=${JSON.stringify({ layout, lane: await lane.getAttribute("aria-label"), rail, a, b, times: [2, 2.05] })}`,
+    );
+  }
   const angle = (a, b) =>
     2 *
     Math.acos(
@@ -684,20 +742,18 @@ export async function verifyPlaybackOnly({
     const nearby = lane.getByRole("button", {
       name: "Visibility: Show at 2.05 s",
     });
-    const show = lane.getByRole("button", { name: "Visibility: Show at 6 s" });
+    const show = lane.getByRole("button", { name: "Visibility: Show at 10 s" });
+    const visibilityTrack = {
+      property: "visible",
+      target: { kind: "placement", id: visibilityTarget },
+      keys: [
+        { id: "hide", time_seconds: 2, value: false },
+        { id: "show", time_seconds: 10, value: true },
+      ],
+    };
     const visibility = await patch({
       duration_seconds: 30,
-      visibility_tracks: [
-        {
-          property: "visible",
-          target: { kind: "placement", id: visibilityTarget },
-          keys: [
-            { id: "hide", time_seconds: 2, value: false },
-            { id: "nearby", time_seconds: 2.05, value: true },
-            { id: "show", time_seconds: 6, value: true },
-          ],
-        },
-      ],
+      visibility_tracks: [visibilityTrack],
     });
     assert.deepEqual(visibility.position_segments, []);
     await present();
@@ -721,39 +777,54 @@ export async function verifyPlaybackOnly({
     assert.notEqual((await layoutState()).inset, compact.inset);
     assert.equal(await button("Restart").count(), 0);
     assert.ok(!(await panel.innerText()).includes(visibilityTarget));
-    const rail = await lane.locator("svg line").evaluate((line) => {
-      const { x, y, width, height } = line.getBoundingClientRect();
-      return { x, y, width, height };
-    });
+    const rail = await railLine(lane);
     const range = await scrub.boundingBox();
     assert.ok(rail.width > 0);
     assert.ok(rail.height < 1);
     assert.ok(Math.abs(rail.x - range.x - 12) < 1);
     assert.ok(Math.abs(rail.width - (range.width - 24)) < 1);
-    for (const [key, time] of [
-      [show, 6],
-      [nearby, 2.05],
-      [hide, 2],
-    ]) {
-      const { x, width } = await key.boundingBox();
-      assert.ok(
-        Math.abs(x + width / 2 - (rail.x + (rail.width * time) / 30)) < 1,
-      );
-      await press(key);
-      assert.equal((await frame()).playback.elapsed, time);
-      const playhead = await panel
-        .locator("[data-seconds-playhead]")
-        .boundingBox();
-      assert.ok(Math.abs(playhead.x - (x + width / 2)) < 1);
-    }
-    assert.ok((await nearby.boundingBox()).y > (await hide.boundingBox()).y);
+    assert.ok(
+      Math.abs((await center(hide)).x - (rail.x + rail.width / 15)) < 1,
+    );
+    const showCenter = await center(show);
+    assert.ok(Math.abs(showCenter.x - (rail.x + rail.width / 3)) < 1);
+    const heightBefore = (await lane.boundingBox()).height;
+    if (!mobile) await hide.focus();
+    await patch({
+      visibility_tracks: [
+        {
+          ...visibilityTrack,
+          keys: [
+            visibilityTrack.keys[0],
+            { id: "nearby", time_seconds: 2.05, value: true },
+            visibilityTrack.keys[1],
+          ],
+        },
+      ],
+    });
+    await nearby.waitFor();
+    assert.equal((await lane.boundingBox()).height, heightBefore);
+    assert.deepEqual(await center(show), showCenter);
     if (!mobile) {
-      await show.focus();
+      assert.equal(
+        await isFocused(hide),
+        true,
+        "moving the focused key must not blur it",
+      );
+      await page.keyboard.press("Tab");
+      assert.equal(await isFocused(nearby), true, "Tab follows elapsed order");
+      await page.keyboard.press("Space");
+      assert.equal((await frame()).playback.elapsed, 2.05);
+      assert.equal(await isFocused(nearby), true);
+    }
+    await verifyNearbyKeys(lane, hide, nearby, 30);
+    if (!mobile) {
       await show.press("Enter");
-      assert.equal((await frame()).playback.elapsed, 6);
+      assert.equal((await frame()).playback.elapsed, 10);
       await hide.focus();
-      await hide.press("Space");
+      await page.keyboard.press("Space");
       assert.equal((await frame()).playback.elapsed, 2);
+      assert.equal(await isFocused(hide), true);
     }
     await press(button("Play"));
     await page.waitForFunction(
@@ -804,6 +875,7 @@ export async function verifyPlaybackOnly({
           bokeh_scale: 8,
           focus: { kind: "scene_point", scene_point_id: focusId },
         },
+        { id: "nearby-focus", time_seconds: 2.05, bokeh_scale: 9 },
       ],
     };
     const keyed = await patch({ duration_seconds: 8, depth_of_field: focus });
@@ -835,19 +907,13 @@ export async function verifyPlaybackOnly({
     const key = dof.getByRole("button", {
       name: "Depth of field: Bokeh 8 at 2 s · Missing target · center fallback",
     });
-    await key.waitFor();
-    const dofRail = await dof.locator("svg line").evaluate((line) => {
-      const { x, width } = line.getBoundingClientRect();
-      return { x, width };
-    });
-    const dofKey = await key.boundingBox();
-    assert.ok(
-      Math.abs(dofKey.x + dofKey.width / 2 - (dofRail.x + dofRail.width / 4)) <
-        1,
-    );
-    await press(key);
-    await page.waitForFunction(
-      () => window.readReviewFrame().playback.elapsed === 2,
+    await verifyNearbyKeys(
+      dof,
+      key,
+      dof.getByRole("button", {
+        name: "Depth of field: Bokeh 9 at 2.05 s · Center-weighted",
+      }),
+      8,
     );
     await seek(4);
     await press(button("Play"));

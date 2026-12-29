@@ -19197,6 +19197,7 @@
         "packages/ui-kit/src/timeline/keyframe-timeline.tsx",
         "packages/ui-kit/src/timeline/legacy-timeline-playback.ts",
         "packages/ui-kit/src/timeline/path-position-from-client-x.ts",
+        "packages/ui-kit/src/timeline/space-playback-keys.ts",
         "packages/ui-kit/src/timeline/timeline-lane.tsx",
         "packages/ui-kit/src/timeline/timeline-panel-disclosure.ts",
         "packages/ui-kit/src/timeline/timeline-stack.tsx",

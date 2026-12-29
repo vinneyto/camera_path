@@ -42,7 +42,7 @@ export function TimelineLane({
               renderMarker: () => (
                 <span
                   aria-hidden="true"
-                  className="pointer-events-none absolute inset-0.5"
+                  className="pointer-events-none absolute left-1/2 top-1/2 size-5 -translate-1/2"
                 >
                   {track.renderMarker()}
                 </span>

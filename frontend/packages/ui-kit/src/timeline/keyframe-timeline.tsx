@@ -7,7 +7,8 @@ import { graphLeft } from "@camera-path/ui-kit/timeline/graph-layout";
 
 interface PositionedTimelineKeyframe extends TimelineKeyframe {
   top: number;
-  stem?: number;
+  visualPosition?: number;
+  hitWidth?: number;
 }
 
 interface KeyframeTimelineProps {
@@ -35,7 +36,7 @@ export function KeyframeTimeline({
           }
           className={
             onSeekKey
-              ? "group absolute z-30 size-6 -translate-x-1/2 -translate-y-1/2 cursor-pointer rounded-sm outline-none focus-visible:z-40 focus-visible:ring-2 focus-visible:ring-ring hover:z-40"
+              ? "group absolute z-30 size-[24px] -translate-x-1/2 -translate-y-1/2 cursor-pointer rounded-sm outline-none focus-visible:z-40 focus-visible:ring-2 focus-visible:ring-ring hover:z-40"
               : "group absolute z-30 size-5 -translate-x-1/2 -translate-y-1/2 rounded-sm outline-none aria-pressed:ring-2 aria-pressed:ring-ring"
           }
           data-keyframe-id={keyframe.id}
@@ -47,19 +48,13 @@ export function KeyframeTimeline({
           onPointerDown={(event) => event.stopPropagation()}
           style={{
             left: onSeekKey
-              ? `${keyframe.pathPosition * 100}%`
+              ? `${(keyframe.visualPosition ?? keyframe.pathPosition) * 100}%`
               : graphLeft(keyframe.pathPosition),
             top: keyframe.top,
+            width: keyframe.hitWidth,
           }}
           type="button"
         >
-          {!!keyframe.stem && (
-            <span
-              aria-hidden="true"
-              className="pointer-events-none absolute bottom-1/2 left-1/2 w-px bg-current opacity-30"
-              style={{ height: keyframe.stem }}
-            />
-          )}
           {renderMarker()}
           <span
             aria-hidden="true"

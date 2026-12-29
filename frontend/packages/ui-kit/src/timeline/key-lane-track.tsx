@@ -6,6 +6,7 @@ import {
 } from "@camera-path/ui-kit/timeline/graph-layout";
 import { KeyframeTimeline } from "@camera-path/ui-kit/timeline/keyframe-timeline";
 import { TimelineTrackHeader } from "@camera-path/ui-kit/timeline/timeline-track-header";
+import { PLAYBACK_KEY_SIZE, spacePlaybackKeys } from "./space-playback-keys";
 
 interface KeyLaneTrackProps {
   track: KeyframeTrackDescriptor;
@@ -17,23 +18,38 @@ interface KeyLaneTrackProps {
 }
 
 export function KeyLaneTrack({ track, seek }: KeyLaneTrackProps) {
-  // Match the native button's 24px hit box. Stagger colliding targets without
-  // shifting their time coordinates or turning adjacent keys into one action.
-  const markerSize = 24;
-  const lastXByRow: number[] = [];
   const keys = seek
-    ? track.keyframes.toSorted((a, b) => a.pathPosition - b.pathPosition)
+    ? track.keyframes.toSorted(
+        (a, b) =>
+          a.pathPosition - b.pathPosition ||
+          (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+      )
     : track.keyframes;
-  const positioned = keys.map((key) => {
-    if (!seek) return { ...key, top: track.lineY };
-    const x = key.pathPosition * seek.width;
-    const freeRow = lastXByRow.findIndex((last) => x - last >= markerSize);
-    const row = freeRow === -1 ? lastXByRow.length : freeRow;
-    lastXByRow[row] = x;
-    const stem = row * markerSize;
-    return { ...key, top: track.lineY + stem, stem };
+  const width = seek?.width ?? 0;
+  const xs = width > 0 ? keys.map((key) => key.pathPosition * width) : [];
+  const centers = spacePlaybackKeys(xs, width);
+  const positioned = keys.map((key, index) => {
+    const top = track.lineY;
+    if (width <= 0) return { ...key, top };
+    const x = centers[index];
+    // Narrow only the hit areas that can't fit side by side. Keep the glyph
+    // a consistent size and keep every key in the tab order even at high density.
+    const hitWidth = Math.max(
+      1,
+      Math.min(
+        PLAYBACK_KEY_SIZE,
+        x - (centers[index - 1] ?? -Infinity),
+        (centers[index + 1] ?? Infinity) - x,
+      ),
+    );
+    return {
+      ...key,
+      top,
+      visualPosition: x === xs[index] ? undefined : x / width,
+      hitWidth,
+    };
   });
-  const height = track.height + Math.max(0, lastXByRow.length - 1) * markerSize;
+  const { height } = track;
   const start = seek ? 0 : PLOT_LEFT;
   const end = seek ? GRAPH_WIDTH : PLOT_RIGHT;
   return (
