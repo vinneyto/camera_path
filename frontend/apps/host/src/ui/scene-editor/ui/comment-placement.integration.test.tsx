@@ -15,9 +15,10 @@ import { downloadSceneFile } from "@camera-path/scene-runtime/surface/model/down
 import { useSceneEvent } from "@camera-path/scene-runtime/viewport/use-scene-event";
 import { useSurfaceEvents } from "@camera-path/scene-runtime/viewport/use-surface-events";
 import { useEditorTool } from "@camera-path/store";
+import { useEditorStoreApi } from "@camera-path/store/store-provider";
 import type { SceneObject } from "@camera-path/types/api";
 import { advance, createRoot, extend } from "@react-three/fiber";
-import { act } from "react";
+import { act, useLayoutEffect } from "react";
 import {
   GridHelper,
   Group,
@@ -160,6 +161,7 @@ it.each(["touch", "mouse"] as const)(
     const move = vi.fn();
     const onReady = vi.fn();
     const onError = vi.fn();
+    let retireSurfaceHits: () => void;
     function PlacementScene({
       clouds,
       previewId,
@@ -168,6 +170,16 @@ it.each(["touch", "mouse"] as const)(
       previewId?: string;
     }) {
       useCommentPlacementShortcut(canvas);
+      const store = useEditorStoreApi();
+      useLayoutEffect(() => {
+        retireSurfaceHits = () => {
+          store.setState((state) => ({
+            heldCommentAfter: { objects: [] },
+            commentSurfaceEpoch: state.commentSurfaceEpoch + 1,
+          }));
+          store.setState({ heldCommentAfter: null });
+        };
+      }, [store]);
       const { activeTool } = useEditorTool();
       const desktopPlacement = !mobile && activeTool === "comment";
       useDesktopCommentPlacement(desktopPlacement, selectDesktop);
@@ -251,6 +263,16 @@ it.each(["touch", "mouse"] as const)(
         selectDesktop.mockClear();
       }
     }
+    async function placeAcrossHold() {
+      await pointer("pointerdown");
+      await act(async () => {
+        retireSurfaceHits();
+        if (mobile) vi.advanceTimersByTime(MOBILE_LONG_PRESS_MS);
+      });
+      await pointer("pointerup");
+      expect(selectMobile).not.toHaveBeenCalled();
+      expect(selectDesktop).not.toHaveBeenCalled();
+    }
     function physicalHits() {
       const ray = new Raycaster();
       configureInteractiveRaycasterLayers(ray);
@@ -289,6 +311,8 @@ it.each(["touch", "mouse"] as const)(
           normal: [0, 1, 0],
         });
       }
+      // Exercise the held transition against the native GLB ray before the grid path.
+      await placeAcrossHold();
       await place(terrain.id, glb.point);
       // The grid is not an escape hatch around a preview, even when the grid
       // itself is closer than both the preview and the saved model.
@@ -318,6 +342,7 @@ it.each(["touch", "mouse"] as const)(
         { ...cube, visible: false },
         { ...terrain, visible: false },
       ]);
+      await placeAcrossHold();
       await place(null, grid.point);
     } finally {
       vi.useRealTimers();

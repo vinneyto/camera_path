@@ -118,7 +118,9 @@ export function SceneModels() {
       )
     );
   }
-  const canEdit = useAuth().canEdit && !review;
+  const editor = useAuth().canEdit;
+  const canEdit = editor && !review && services.canEdit;
+  const heldDisplay = !!after && editor && !services.canEdit && !review;
   const mode = useCameraState().cameraMode;
   const tool = useEditorTool();
   const mobile = useMobileScene();
@@ -372,7 +374,7 @@ export function SceneModels() {
         boundsSource={presented}
         publishedApply={services.publishedApply}
         meshBoundsBeforeFrame={services.meshBoundsBeforeFrame}
-        interactionDisabled={!!review || !!capture || !!handoff}
+        interactionDisabled={!!review || !!capture || !!handoff || heldDisplay}
         preparing={
           successor && preparedClouds && preparedById
             ? {
@@ -408,7 +410,9 @@ export function SceneModels() {
         occludeCommentPlacement={canPickMobilePoint || canPickDesktopComment}
         previewCommentHit={after && ((id) => readCommentPreviewHit(after, id))}
         previewCommentSurfaces={after?.commentSurfaces}
-        transformInteraction={review || capture ? undefined : transform}
+        transformInteraction={
+          review || capture || heldDisplay ? undefined : transform
+        }
         transformEditable={
           !exploded.inspecting &&
           canEdit &&

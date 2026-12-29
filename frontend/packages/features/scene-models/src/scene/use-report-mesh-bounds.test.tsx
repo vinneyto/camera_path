@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import type { SceneSurfaceBounds } from "@camera-path/scene-runtime/surface";
 import { cleanup, render } from "@testing-library/react";
-import { useLayoutEffect } from "react";
+import { useLayoutEffect, useMemo } from "react";
 import { Matrix4 } from "three";
 import { afterEach, expect, it } from "vitest";
 import { useReportMeshBounds } from "./use-report-mesh-bounds";
@@ -28,9 +28,13 @@ function Mesh({
   hasBounds?: boolean;
   events: string[];
 }) {
+  const worldMatrix = useMemo(
+    () => new Matrix4().makeTranslation(x, 0, 0),
+    [x],
+  );
   useReportMeshBounds(hasBounds ? localBounds : null, {
     id: "mesh",
-    worldMatrix: new Matrix4().makeTranslation(x, 0, 0),
+    worldMatrix,
     effectiveVisible: true,
     boundsSource: stamp,
     meshBoundsBeforeFrame: beforeFrame,
@@ -68,4 +72,43 @@ it("keeps non-comparison reports passive and does not report an unready mesh", (
     <Mesh x={22} stamp={{}} beforeFrame hasBounds={false} events={events} />,
   );
   expect(events).toEqual(["committed: 20", "bounds: 20", "committed: 22"]);
+});
+
+it("reports a move, a new presentation, and a replacement asset owner independently", () => {
+  const events: string[] = [];
+  const stamp = {};
+  const replacement = {};
+  const { rerender } = render(
+    <Mesh key="asset-v1" x={20} stamp={stamp} beforeFrame events={events} />,
+  );
+  rerender(
+    <Mesh key="asset-v1" x={22} stamp={stamp} beforeFrame events={events} />,
+  );
+  rerender(
+    <Mesh
+      key="asset-v1"
+      x={22}
+      stamp={replacement}
+      beforeFrame
+      events={events}
+    />,
+  );
+  rerender(
+    <Mesh
+      key="asset-v2"
+      x={22}
+      stamp={replacement}
+      beforeFrame
+      events={events}
+    />,
+  );
+  expect(events).toEqual([
+    "bounds: 20",
+    "committed: 20",
+    "bounds: 22",
+    "committed: 22",
+    "bounds: 22",
+    "bounds: 22",
+    "committed: 22",
+  ]);
 });

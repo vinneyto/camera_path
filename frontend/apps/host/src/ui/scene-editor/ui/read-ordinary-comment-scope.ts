@@ -17,6 +17,7 @@ export function readOrdinaryCommentScope(
     active !== selection ||
     state.sceneReview ||
     state.sceneApplyHandoff ||
+    state.heldCommentAfter ||
     (state.tool.activeTool !== null && state.tool.activeTool !== "comment")
   )
     return;
@@ -37,6 +38,7 @@ export function readOrdinaryCommentScope(
       current.sceneWriteEpoch === state.sceneWriteEpoch &&
       !current.sceneReview &&
       !current.sceneApplyHandoff &&
+      !current.heldCommentAfter &&
       current.tool.activeTool === state.tool.activeTool &&
       (readDesktopCommentSelection(current) === active ||
         current.mobilePointSelection === active)

@@ -30,6 +30,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useSceneWriteMutation } from "../../use-scene-write-mutation";
 import { useRef } from "react";
 import { CommentDispatchBlockedError } from "./comment-dispatch-blocked-error";
+import type { createPendingScenePreviewActions } from "../../create-pending-scene-preview-actions";
 
 type Submission = (
   | { kind: "create"; body: CommentThreadCreate }
@@ -39,8 +40,18 @@ type Submission = (
   reviewedSessionId?: string;
   canonicalSessionBoundSend?: boolean;
 };
+type DisplayReceipt = ReturnType<
+  ReturnType<
+    typeof createPendingScenePreviewActions
+  >["beginCommentAfterRefresh"]
+>;
 
-export function useSubmitCommentThreadMessage() {
+export function useSubmitCommentThreadMessage(
+  display?: Pick<
+    ReturnType<typeof createPendingScenePreviewActions>,
+    "captureCommentAfterRefresh" | "beginCommentAfterRefresh"
+  >,
+) {
   const projectId = useProjectId();
   const client = useQueryClient();
   // Recovery resubmits the same immutable submission, even after changing pins.
@@ -58,10 +69,12 @@ export function useSubmitCommentThreadMessage() {
         projectId,
         submission,
         assertDispatch,
+        holdAfter,
       }: {
         projectId: string;
         submission: Submission;
-        assertDispatch?: () => void;
+        assertDispatch?: () => false | void;
+        holdAfter?: (revision: number) => DisplayReceipt;
       },
       _context,
       assertAllowed,
@@ -83,8 +96,9 @@ export function useSubmitCommentThreadMessage() {
       // TanStack may start a queued mutation much later. Authorize the exact
       // dispatch before handing the prepared request to the transport.
       assertAllowed();
+      let mayHoldAfter: boolean;
       try {
-        assertDispatch?.();
+        mayHoldAfter = assertDispatch?.() !== false;
       } catch (cause) {
         throw new CommentDispatchBlockedError(
           cause instanceof Error
@@ -105,6 +119,9 @@ export function useSubmitCommentThreadMessage() {
       const session = client.getQueryData(editorSessionQueryKey);
       const { reviewedSessionId } = submission;
       const reviewed = reviewedSessionId !== undefined;
+      const finishDisplay = mayHoldAfter
+        ? holdAfter?.(expectedRevision)
+        : undefined;
       try {
         const response =
           await orvalFetchWithReviewedRevision<createCommentThreadResponse>(
@@ -132,8 +149,13 @@ export function useSubmitCommentThreadMessage() {
             "The save receipt did not confirm the original files",
           );
         }
+        finishDisplay?.({
+          revision: revision(response.headers),
+          pinId: response.data.pin.id,
+        });
         return { response, expectedRevision, session };
       } catch (error) {
+        finishDisplay?.();
         if (
           !hasFiles &&
           error instanceof ApiError &&
@@ -234,11 +256,27 @@ export function useSubmitCommentThreadMessage() {
   });
   async function submitWithReceipt(
     submission: Submission,
-    assertDispatch?: () => void,
+    assertDispatch?: () => false | void,
   ) {
+    const ownsAfter = display?.captureCommentAfterRefresh();
+    function holdAfter(revision: number) {
+      if (!ownsAfter?.()) return;
+      return display?.beginCommentAfterRefresh(
+        projectId,
+        revision,
+        submission.kind === "create"
+          ? submission.body
+          : { pinId: submission.pinId },
+      );
+    }
     const {
       response: { data, headers },
-    } = await mutation.mutateAsync({ projectId, submission, assertDispatch });
+    } = await mutation.mutateAsync({
+      projectId,
+      submission,
+      assertDispatch,
+      holdAfter,
+    });
     const pins = client.getQueryData<listCommentPinsResponseSuccess>(
       projectKeys.commentPins(projectId),
     );
@@ -254,7 +292,10 @@ export function useSubmitCommentThreadMessage() {
   }
   return {
     submitWithReceipt,
-    submit: async (submission: Submission, assertDispatch?: () => void) => {
+    submit: async (
+      submission: Submission,
+      assertDispatch?: () => false | void,
+    ) => {
       const { data, pinMissing } = await submitWithReceipt(
         submission,
         assertDispatch,

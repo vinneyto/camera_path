@@ -1,5 +1,11 @@
 // @vitest-environment happy-dom
-import { QueryClient } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, renderHook } from "@testing-library/react";
+import { createElement, type PropsWithChildren } from "react";
+import {
+  forgetProjectRevision,
+  rememberProjectRevision,
+} from "@camera-path/api/client/orval-fetch";
 import {
   getListCommentPinsQueryKey,
   getListSceneObjectsQueryKey,
@@ -16,13 +22,16 @@ import type {
   SceneObject,
 } from "@camera-path/types/api";
 import type { SceneReviewBase } from "@camera-path/store/editor-store";
-import { createEditorStore } from "@camera-path/store";
+import { createEditorStore, ResourceScopeProvider } from "@camera-path/store";
 import { afterEach, expect, it, vi } from "vitest";
 import { connectPendingScenePreview } from "./connect-pending-scene-preview";
 import { createPendingScenePreviewActions } from "./create-pending-scene-preview-actions";
 import { readPendingSceneAssets } from "./read-pending-scene-assets";
+import { samePendingSceneBase } from "./same-pending-scene-base";
+import { useSubmitCommentThreadMessage } from "./mutations/comment-pins/use-submit-comment-thread-message";
 
-vi.mock("@camera-path/api/client/generated/client", () => ({
+vi.mock("@camera-path/api/client/generated/client", async (load) => ({
+  ...(await load<typeof import("@camera-path/api/client/generated/client")>()),
   listPendingCommentSceneDiffs: vi.fn(),
   listPublicPendingScenePreviews: vi.fn(),
   getLibraryAsset: vi.fn(),
@@ -37,6 +46,7 @@ vi.mock("./read-pending-scene-assets", async (original) => ({
 }));
 
 afterEach(() => {
+  forgetProjectRevision("project");
   vi.resetAllMocks();
   vi.unstubAllGlobals();
   vi.useRealTimers();
@@ -418,6 +428,30 @@ function setup(publicPreview = false, panorama = false, sibling = false) {
     () => base,
     (id) => id === selection.id || id === "route",
     () => (!publicPreview && access.isCurrent() ? access : undefined),
+    undefined,
+    (previous, revision) => {
+      const current = base;
+      if (
+        !current ||
+        (current.etag !== previous.etag &&
+          current.etag !== `"${revision + 1}"`) ||
+        !samePendingSceneBase(previous, { ...current, etag: previous.etag })
+      )
+        return;
+      // These connector probes assume the paired compiled read is ready. The
+      // mounted host tests vary this independently of scene and discovery.
+      const camera = routeProposal().camera_projection!.trajectory!.before;
+      return {
+        base: current,
+        camera: {
+          ...camera,
+          revision: Number(current.etag.slice(1, -1)),
+          position_segments: [],
+          duration_seconds: 0,
+          total_length: 0,
+        },
+      };
+    },
   );
   const publish = vi.spyOn(actions, "providePendingScenePreview");
   const clear = vi.spyOn(actions, "clearPendingScenePreview");
@@ -433,6 +467,7 @@ function setup(publicPreview = false, panorama = false, sibling = false) {
   return {
     publish,
     clear,
+    client,
     store,
     metadata,
     discovery,
@@ -456,6 +491,13 @@ function setup(publicPreview = false, panorama = false, sibling = false) {
       owner.abort();
       actions.clearPendingScenePreview();
     },
+    advanceCanonical: (etag = '"8"', changed = false) => {
+      base = {
+        objects: [changed ? { ...saved, visible: false } : saved],
+        etag,
+      };
+      client.setQueryData(sceneKey, base);
+    },
     renewCanonicalUrl: () => {
       base = {
         objects: [{ ...saved, download_url: "/new-scene-url" }],
@@ -474,6 +516,494 @@ function setup(publicPreview = false, panorama = false, sibling = false) {
     },
   };
 }
+
+it("keeps the qualified After while a dispatched peer create advances the saved revision before discovery", async () => {
+  const h = setup();
+  try {
+    await vi.waitFor(() => expect(h.eligible()).toBe(1));
+    const after = h.preview().presentation;
+    h.actions.recordPendingSceneFrame(after, true, null, () => true);
+    const hit = h.actions.readCommentPreviewHit(after, objectId)!;
+    expect(h.actions.isCommentPreviewHitCurrent(hit)).toBe(true);
+    const finish = h.actions.beginCommentAfterRefresh?.("project", 7, {
+      preview_hit: { proposal_id: "pin", revision: 1 },
+    });
+    const oldDiscovery = h.discovery.getMockImplementation()!;
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    h.discovery.mockImplementation(async (...args) => {
+      await held;
+      const response = await oldDiscovery(...args);
+      if (response.status !== 200) throw new Error("Expected 200");
+      const [proposal] = response.data.proposals;
+      return {
+        ...response,
+        data: {
+          ...response.data,
+          scene_revision: 8,
+          proposals: [
+            { ...proposal, pin_id: "new-peer", pin_ids: ["new-peer", "pin"] },
+          ],
+        },
+      };
+    });
+    h.advanceCanonical();
+    expect(h.preview()).toBeNull();
+    expect(h.store.getState().heldCommentAfter).toBe(after);
+    expect(h.actions.getPendingReviewedPair(after, h.selection)).toBeNull();
+    expect(h.actions.isCommentPreviewHitCurrent(hit)).toBe(false);
+    expect(h.actions.readCommentPreviewHit(after, objectId)).toBeUndefined();
+    finish?.({ revision: 8, pinId: "new-peer" });
+    expect(h.store.getState().heldCommentAfter).toBe(after);
+    release();
+    await vi.waitFor(() => expect(h.preview()?.etag).toBe('"8"'));
+    expect(h.store.getState().heldCommentAfter).toBeNull();
+    expect(h.actions.isCommentPreviewHitCurrent(hit)).toBe(false);
+    expect(h.actions.getPendingReviewedPair(after, h.selection)).toBeNull();
+    expect(
+      h.actions.getPendingReviewedPair(h.preview().presentation, h.selection)
+        ?.pinIds,
+    ).toEqual(["new-peer", "pin"]);
+  } finally {
+    h.stop();
+  }
+});
+
+it.each([
+  "proposal",
+  "removal",
+  "file-revocation",
+  "canonical",
+  "newer",
+  "renderer",
+  "session",
+] as const)(
+  "retires the held After on %s and cannot mint a hit from it",
+  async (change) => {
+    const h = setup();
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    try {
+      await vi.waitFor(() => expect(h.eligible()).toBe(1));
+      const after = h.preview().presentation;
+      let rendererCurrent = true;
+      h.actions.recordPendingSceneFrame(
+        after,
+        true,
+        null,
+        () => rendererCurrent,
+      );
+      const hit = h.actions.readCommentPreviewHit(after, objectId)!;
+      const finish = h.actions.beginCommentAfterRefresh("project", 7, {
+        preview_hit: { proposal_id: "pin", revision: 1 },
+      });
+      expect(finish).toBeTypeOf("function");
+      const original = h.discovery.getMockImplementation()!;
+      const discovered = await original("project");
+      if (discovered.status !== 200) throw new Error("Expected 200");
+      const [proposal] = discovered.data.proposals;
+      const current = {
+        ...discovered,
+        data: {
+          ...discovered.data,
+          scene_revision: 8,
+          proposals: [
+            { ...proposal, pin_id: "new-peer", pin_ids: ["new-peer", "pin"] },
+          ],
+        },
+      };
+      if (change === "proposal")
+        current.data.proposals = [{ ...proposal, revision: 2 }];
+      if (change === "removal") current.data.proposals = [];
+      const retireBeforeConfirmation =
+        change === "file-revocation" || change === "proposal";
+      const waiting = new Promise<void>(() => {});
+      let reads = 0;
+      h.discovery.mockImplementation(async () => {
+        await held;
+        if (retireBeforeConfirmation && reads++) await waiting;
+        return current;
+      });
+      if (change === "file-revocation") h.metadata.mockResolvedValue(new Map());
+      h.advanceCanonical();
+      expect(h.store.getState().heldCommentAfter).toBe(after);
+      if (change === "canonical") {
+        h.advanceCanonical('"8"', true);
+        h.actions.checkPendingScenePreview();
+      } else if (change === "newer") {
+        h.advanceCanonical('"9"');
+        h.actions.checkPendingScenePreview();
+      } else if (change === "renderer") {
+        rendererCurrent = false;
+        h.actions.checkPendingScenePreview();
+      } else if (change === "session") {
+        h.revokeProject();
+      } else {
+        release();
+      }
+      await vi.waitFor(() =>
+        expect(h.store.getState().heldCommentAfter).toBeNull(),
+      );
+      finish?.({ revision: 8, pinId: "new-peer" });
+      expect(h.store.getState().heldCommentAfter).toBeNull();
+      expect(h.actions.isCommentPreviewHitCurrent(hit)).toBe(false);
+      expect(h.actions.getPendingReviewedPair(after, h.selection)).toBeNull();
+      expect(h.actions.readCommentPreviewHit(after, objectId)).toBeUndefined();
+      if (retireBeforeConfirmation) expect(h.preview()).toBeNull();
+    } finally {
+      h.stop();
+      release();
+    }
+  },
+);
+
+it.each([
+  "reply",
+  "exact-retry",
+  "reviewed",
+  "changed-file",
+  "session",
+  "rebound-display",
+  "rebound-composer",
+  "camera-restamp",
+  "camera-change",
+  "camera-clock-change",
+  "camera-stale-side",
+  "camera-foreign",
+  "camera-consistent-foreign",
+  "camera-mismatched-project",
+  "camera-missing-project",
+  "camera-revoked",
+] as const)(
+  "keeps display-only After at the real append POST boundary (%s)",
+  async (mode) => {
+    const h = setup();
+    const conflictingCamera = mode.startsWith("camera-");
+    const selection = conflictingCamera
+      ? ({ kind: "comment", id: "route" } as const)
+      : h.selection;
+    if (conflictingCamera) {
+      h.store.setState({ mobilePointSelection: selection });
+      const source = h.discovery.getMockImplementation()!;
+      h.discovery.mockImplementation(async (...args) => {
+        const response = await source(...args);
+        if (response.status !== 200) return response;
+        const route = routeProposal();
+        const camera = route.camera_projection!;
+        const trajectory = camera.trajectory!;
+        const clock = { duration_seconds: 10 };
+        const trajectoryProject =
+          mode === "camera-consistent-foreign" ? "foreign" : "project";
+        const [model] = response.data.proposals;
+        return {
+          ...response,
+          data: {
+            ...response.data,
+            proposals: [
+              {
+                ...model,
+                operations: [
+                  ...model.operations,
+                  {
+                    op: "set_viewport_background",
+                    changes: { light: "#112233" },
+                  },
+                ],
+              },
+              {
+                ...route,
+                operations: [
+                  ...route.operations,
+                  {
+                    op: "set_viewport_background",
+                    changes: { light: "#445566" },
+                  },
+                ],
+                camera_projection: {
+                  ...camera,
+                  trajectory: {
+                    before: {
+                      ...trajectory.before,
+                      timeline: clock,
+                      project_id: trajectoryProject,
+                    },
+                    after: {
+                      ...trajectory.after,
+                      timeline: clock,
+                      project_id: trajectoryProject,
+                    },
+                  },
+                },
+              },
+            ],
+          },
+        };
+      });
+    }
+    const discoveryGate = Promise.withResolvers<void>();
+    const secondDiscovery = Promise.withResolvers<void>();
+    const post = Promise.withResolvers<Response>();
+    const clientMessageId = "4969366c-fe26-4d83-a117-38c402f6a195";
+    const submission = {
+      kind: "append" as const,
+      pinId: selection.id,
+      body: { text: "Exact reply", client_message_id: clientMessageId },
+      ...(mode === "reviewed" && { reviewedSessionId: "reviewed-session" }),
+    };
+    function Wrapper({ children }: PropsWithChildren) {
+      return createElement(
+        QueryClientProvider,
+        { client: h.client },
+        createElement(
+          ResourceScopeProvider,
+          { projectId: "project" } as Parameters<
+            typeof ResourceScopeProvider
+          >[0],
+          children,
+        ),
+      );
+    }
+    const { result, unmount } = renderHook(
+      () => useSubmitCommentThreadMessage(h.actions),
+      { wrapper: Wrapper },
+    );
+    const fetch = vi
+      .fn<(url: string, init?: RequestInit) => Promise<Response>>()
+      .mockReturnValue(post.promise);
+    vi.stubGlobal("fetch", fetch);
+    let response: ReturnType<typeof result.current.submit> | undefined;
+    try {
+      await vi.waitFor(() => expect(h.eligible()).toBe(1));
+      const after = h.preview().presentation;
+      if (conflictingCamera) {
+        expect(h.preview().status.get(selection.id)).toMatchObject(
+          mode === "camera-consistent-foreign"
+            ? {
+                state: "canonical-conflict",
+                reason: expect.stringMatching(/trajectory/),
+              }
+            : {
+                state: "preview-conflict",
+                reason: expect.stringMatching(/viewport appearance/),
+              },
+        );
+        expect(after.trajectory).toBeUndefined();
+        expect(after.appearance?.background?.light).toBe("#112233");
+        expect(after.objects.some(({ id }) => id === objectId)).toBe(true);
+      }
+      h.actions.recordPendingSceneFrame(after, true, null, () => true);
+      const hit = h.actions.readCommentPreviewHit(after, objectId)!;
+      expect(h.actions.isCommentPreviewHitCurrent(hit)).toBe(true);
+      h.client.setQueryData(getListCommentPinsQueryKey("project"), {
+        status: 200,
+        headers: new Headers({ ETag: '"7"' }),
+        data: [
+          { id: h.selection.id },
+          ...(conflictingCamera ? [{ id: selection.id }] : []),
+        ],
+      });
+      rememberProjectRevision("project", 7);
+      if (mode === "exact-retry") {
+        fetch.mockRejectedValueOnce(new Error("unacknowledged original"));
+        await act(async () => {
+          await expect(
+            result.current.submit(submission, () => {}),
+          ).rejects.toThrow("unacknowledged original");
+        });
+        await vi.waitFor(() => expect(h.preview()?.presentation).toBe(after));
+      }
+      const old = await h.discovery.getMockImplementation()!("project");
+      if (old.status !== 200) throw new Error("Expected 200");
+      const successor = { ...old, data: { ...old.data, scene_revision: 8 } };
+      if (conflictingCamera) {
+        const [model, route] = old.data.proposals;
+        const camera = route.camera_projection!;
+        const trajectory = camera.trajectory!;
+        const after = {
+          ...trajectory.after,
+          ...((mode === "camera-foreign" ||
+            mode === "camera-mismatched-project") && { project_id: "foreign" }),
+          ...(mode === "camera-change" && {
+            position_segments: routeProposal(1, 8).camera_projection!
+              .trajectory!.after.position_segments,
+          }),
+        };
+        const before = {
+          ...trajectory.before,
+          ...(mode === "camera-foreign" && { project_id: "foreign" }),
+          ...(mode === "camera-clock-change" && {
+            timeline: { duration_seconds: 11 },
+          }),
+        };
+        if (mode === "camera-missing-project")
+          Reflect.deleteProperty(after, "project_id");
+        successor.data.proposals = [
+          model,
+          {
+            ...route,
+            camera_projection:
+              mode === "camera-revoked"
+                ? null
+                : {
+                    ...camera,
+                    scene_revision: 8,
+                    trajectory: {
+                      before: {
+                        ...before,
+                        revision: mode === "camera-stale-side" ? 7 : 8,
+                      },
+                      after: { ...after, revision: 8 },
+                    },
+                  },
+          },
+        ];
+      }
+      if (mode === "changed-file") {
+        const [proposal] = successor.data.proposals;
+        const [op] = proposal.operations;
+        if (op.op !== "create_model" || !op.data.asset)
+          throw new Error("Expected a preview file");
+        successor.data.proposals = [
+          {
+            ...proposal,
+            operations: [
+              {
+                ...op,
+                data: {
+                  ...op.data,
+                  asset: { ...op.data.asset, file_id: "replacement" },
+                },
+              },
+            ],
+          },
+        ];
+      }
+      let discoveryReads = 0;
+      h.discovery.mockImplementation(async (_projectId, options) => {
+        await discoveryGate.promise;
+        options?.signal?.throwIfAborted();
+        if ((mode === "changed-file" || conflictingCamera) && discoveryReads++)
+          await secondDiscovery.promise;
+        return successor;
+      });
+      act(() => {
+        response = result.current.submit(submission, () =>
+          mode === "rebound-composer" ? false : undefined,
+        );
+        if (mode === "rebound-display") {
+          h.actions.setPendingScenePreviewSide(h.selection, "before");
+          h.actions.setPendingScenePreviewSide(h.selection, "after");
+          const replacement = h.preview().presentation;
+          expect(replacement).not.toBe(after);
+          h.actions.recordPendingSceneFrame(
+            replacement,
+            true,
+            null,
+            () => true,
+          );
+          expect(
+            h.actions.readCommentPreviewHit(replacement, objectId),
+          ).toBeDefined();
+        }
+      });
+      await vi.waitFor(() =>
+        expect(fetch).toHaveBeenCalledTimes(mode === "exact-retry" ? 2 : 1),
+      );
+      const [url, init] = fetch.mock.lastCall!;
+      expect(url).toBe(
+        `/api/v1/projects/project/comment-pins/${selection.id}/thread${mode === "reviewed" ? "/reviewed-send" : ""}`,
+      );
+      expect(init?.method).toBe("POST");
+      expect(new Headers(init?.headers).get("If-Match")).toBe('"7"');
+      expect(JSON.parse(String(init?.body))).toEqual(submission.body);
+      h.advanceCanonical(); // fresher read before 201 and discovery reach the client
+      expect(h.preview()).toBeNull();
+      const rebound = mode === "rebound-display" || mode === "rebound-composer";
+      expect(h.store.getState().heldCommentAfter).toBe(rebound ? null : after);
+      expect(h.actions.isCommentPreviewHitCurrent(hit)).toBe(false);
+      expect(h.actions.getPendingReviewedPair(after, h.selection)).toBeNull();
+
+      if (mode === "session") h.revokeProject();
+      await act(async () => {
+        post.resolve(
+          Response.json(
+            {
+              pin: { id: selection.id },
+              message: { id: "message", text: submission.body.text },
+            },
+            {
+              status: 201,
+              headers: { ETag: '"8"' },
+            },
+          ),
+        );
+        await expect(response).resolves.toMatchObject({
+          message: { id: "message" },
+        });
+      });
+      expect(h.store.getState().heldCommentAfter).toBe(
+        mode === "session" || rebound ? null : after,
+      );
+      discoveryGate.resolve();
+      if (conflictingCamera) {
+        await vi.waitFor(() =>
+          expect(h.metadata).toHaveBeenCalledWith(
+            successor.data,
+            expect.any(AbortSignal),
+          ),
+        );
+        expect(h.preview()).toBeNull();
+        expect(h.store.getState().heldCommentAfter).toBe(
+          mode === "camera-restamp" ? after : null,
+        );
+        expect(h.store.getState().mobilePointSelection).toBe(selection);
+        secondDiscovery.resolve();
+      }
+      if (mode === "session" || mode === "changed-file") {
+        await vi.waitFor(() =>
+          expect(h.store.getState().heldCommentAfter).toBeNull(),
+        );
+        expect(h.preview()).toBeNull();
+      } else {
+        await vi.waitFor(() => expect(h.preview()?.etag).toBe('"8"'));
+        expect(h.store.getState().heldCommentAfter).toBeNull();
+        expect(h.actions.isCommentPreviewHitCurrent(hit)).toBe(false);
+        if (conflictingCamera) {
+          expect(h.preview().status.get(selection.id)?.state).toBe(
+            mode === "camera-foreign" ||
+              mode === "camera-consistent-foreign" ||
+              mode === "camera-mismatched-project" ||
+              mode === "camera-missing-project" ||
+              mode === "camera-revoked"
+              ? "canonical-conflict"
+              : "preview-conflict",
+          );
+          expect(h.preview().presentation.trajectory).toBeUndefined();
+          expect(
+            h.actions.getPendingReviewedPair(
+              h.preview().presentation,
+              selection,
+            ),
+          ).toBeNull();
+          h.store.setState({ mobilePointSelection: h.selection });
+        }
+        expect(
+          h.actions.getPendingReviewedPair(
+            h.preview().presentation,
+            h.selection,
+          )?.etag,
+        ).toBe('"8"');
+      }
+    } finally {
+      post.resolve(new Response(null, { status: 503 }));
+      h.stop();
+      discoveryGate.resolve();
+      secondDiscovery.resolve();
+      await response?.catch(() => undefined);
+      unmount();
+    }
+  },
+);
 
 function routeProposal(revision = 1, z = 4): CommentSceneProposal {
   function compiled(z: number): CompiledTrajectory {

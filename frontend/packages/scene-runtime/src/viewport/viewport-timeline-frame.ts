@@ -45,6 +45,7 @@ export class ViewportTimelineFrame {
   private hitLeases = new WeakMap<Object3D, object>();
   private pickGeometry?: ReturnType<typeof captureViewportPickGeometry>;
   private pickValues?: ReadonlyMap<Object3D, boolean>;
+  private canPick?: () => boolean;
   private pickRetired = false;
   private pickEpoch = {};
   private pending?: {
@@ -94,24 +95,42 @@ export class ViewportTimelineFrame {
     draw,
     canDraw,
     capture,
+    canPick,
     allowReduced = true,
     requestFrame,
     report,
   }: {
     source: ViewportTimelineSource | undefined;
-    elapsedSeconds: number;
+    /** A display-only hold reuses the admitted sample for this exact source. */
+    elapsedSeconds: number | "last-presented";
     camera: ViewportCamera;
     draw: () => void;
     /** Must still own the default canvas immediately before and after the draw. */
     canDraw: (visibility?: ReadonlyMap<string, boolean>) => boolean;
     capture: boolean;
+    /** A display-only draw, or a later hold, must not authorize this snapshot. */
+    canPick?: () => boolean;
     allowReduced?: boolean;
     requestFrame?: () => void;
     report?: (message?: string) => void;
   }): ViewportTimelineAdmission {
-    if (source && (!Number.isFinite(elapsedSeconds) || elapsedSeconds < 0))
+    const retained = elapsedSeconds === "last-presented";
+    if (
+      source &&
+      !retained &&
+      (!Number.isFinite(elapsedSeconds) || elapsedSeconds < 0)
+    )
       return false;
-    const frame = source && this.runtime.prepare(source, elapsedSeconds);
+    const frame =
+      source &&
+      (retained
+        ? this.runtime.readPresented()
+        : this.runtime.prepare(source, elapsedSeconds));
+    if (
+      retained &&
+      (capture || (source && (source !== this.hitSource || !frame)))
+    )
+      return false;
     const visibility =
       source && resolveViewportTimelineVisibility(source.objects, frame);
     if (!canDraw(visibility)) return false;
@@ -229,6 +248,12 @@ export class ViewportTimelineFrame {
         this.status(report);
         return true;
       }
+      if (retained) {
+        // The held display cannot publish a sample or a new pick snapshot.
+        this.retirePick();
+        this.status(report);
+        return true;
+      }
       if (!this.runtime.publishPresented(frame)) return false;
       const preserveGestures =
         source === this.hitSource &&
@@ -248,6 +273,7 @@ export class ViewportTimelineFrame {
       this.hitSource = source;
       this.pickGeometry = captureViewportPickGeometry(this.scene);
       this.pickValues = applied;
+      this.canPick = canPick;
       this.pickRetired = false;
       const geometry = this.pickGeometry;
       const pickCamera = camera.clone();
@@ -262,6 +288,7 @@ export class ViewportTimelineFrame {
         includes: (object) =>
           this.pickGeometry === geometry &&
           !this.pickRetired &&
+          this.canPick?.() !== false &&
           geometry.matches(object),
       });
       this.status(report);
@@ -280,6 +307,7 @@ export class ViewportTimelineFrame {
     this.retirePick();
     this.pickGeometry = undefined;
     this.pickValues = undefined;
+    this.canPick = undefined;
     this.pending = undefined;
     this.nativeValues = undefined;
     this.runtime = createTimelineFrameRuntime({
@@ -296,6 +324,10 @@ export class ViewportTimelineFrame {
 
   private pickCurrent = () => {
     if (this.pickRetired || !this.pickGeometry) return false;
+    if (this.canPick?.() === false) {
+      this.retirePick();
+      return false;
+    }
     this.scene.updateMatrixWorld(true);
     if (this.pickGeometry.paintedModelsCurrent()) return true;
     this.retirePick();

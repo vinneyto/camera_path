@@ -21,6 +21,7 @@ export function connectPendingScenePreview(
   {
     providePendingScenePreview,
     clearPendingScenePreview,
+    checkCommentAfterDiscovery,
     recordPendingSceneProposalPins,
     renewPendingSceneAssets,
     confirmPublicSceneAssets,
@@ -28,6 +29,7 @@ export function connectPendingScenePreview(
     ReturnType<typeof createPendingScenePreviewActions>,
     | "providePendingScenePreview"
     | "clearPendingScenePreview"
+    | "checkCommentAfterDiscovery"
     | "recordPendingSceneProposalPins"
     | "renewPendingSceneAssets"
     | "confirmPublicSceneAssets"
@@ -36,7 +38,9 @@ export function connectPendingScenePreview(
 ) {
   const key = getListSceneObjectsQueryKey(projectId);
   const pinsKey = getListCommentPinsQueryKey(projectId);
-  let request: AbortController | undefined;
+  // Keep the generation alive past the last GET: a verified result may still
+  // be staged while the comment receipt or its compiled camera is pending.
+  let request: { controller: AbortController; pending: boolean } | undefined;
   let disposed = false;
   let queued = false;
   let confirmingFiles: AbortSignal | undefined;
@@ -62,12 +66,12 @@ export function connectPendingScenePreview(
     queueMicrotask(() => {
       queued = false;
       if (disposed || !access.isCurrent()) return;
-      request?.abort();
-      const active = new AbortController();
+      request?.controller.abort();
+      const active = { controller: new AbortController(), pending: true };
       request = active;
-      const signal = AbortSignal.any([active.signal, access.signal]);
+      const signal = AbortSignal.any([active.controller.signal, access.signal]);
       void load(signal).finally(() => {
-        if (request === active) request = undefined;
+        active.pending = false;
       });
     });
   }
@@ -95,6 +99,7 @@ export function connectPendingScenePreview(
           ))
       )
         throw new Error("Pending proposals are unavailable.");
+      checkCommentAfterDiscovery(response.data, access, signal);
       return response.data;
     }
     function retireIfChanged(
@@ -132,11 +137,12 @@ export function connectPendingScenePreview(
         base = readBase();
       }
       if (!base || base.etag !== `"${discovery.scene_revision}"`) {
-        retire();
+        retire({ revalidate: true });
         return;
       }
       const assets = await readPendingSceneAssets(discovery, signal);
       signal.throwIfAborted();
+      checkCommentAfterDiscovery(discovery, access, signal, assets);
       // Proposal updates do not advance the scene revision. A held asset read
       // must not publish the earlier proposal revision after a replacement.
       const confirmed = discovery.proposals.length
@@ -191,7 +197,16 @@ export function connectPendingScenePreview(
         renewPendingSceneAssets(assets, access)
       )
         return;
-      if (providePendingScenePreview(base, discovery, assets, access)) {
+      if (
+        providePendingScenePreview(
+          base,
+          discovery,
+          assets,
+          access,
+          undefined,
+          signal,
+        )
+      ) {
         refreshingRoute = undefined;
         published = {
           base,
@@ -211,8 +226,8 @@ export function connectPendingScenePreview(
     const next = readBase();
     const current = authorized ?? published ?? refreshingRoute;
     if (current && !samePendingSceneBase(current.base, next)) {
-      request?.abort();
-      retire();
+      request?.controller.abort();
+      retire({ revalidate: true });
     }
     // Pin invalidation is also the existing comment-event/reconnect path.
     if (
@@ -231,7 +246,7 @@ export function connectPendingScenePreview(
   // while focused; Apply separately checks the exact pin before sending.
   const interval = window.setInterval(() => {
     if (
-      (!request || (confirmingFiles && !confirmingFiles.aborted)) &&
+      (!request?.pending || (confirmingFiles && !confirmingFiles.aborted)) &&
       document.visibilityState === "visible"
     )
       refresh();
@@ -239,7 +254,7 @@ export function connectPendingScenePreview(
   refresh();
   return () => {
     disposed = true;
-    request?.abort();
+    request?.controller.abort();
     unsubscribe();
     window.clearInterval(interval);
     window.removeEventListener("focus", refresh);

@@ -3,7 +3,12 @@ import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { chromium } from "playwright";
 import {
+  installAfterSettlement,
+  installPreviewPlacementTrace,
+} from "./comment-after-send-witness.mjs";
+import {
   finishDiscoveryRoute,
+  matchesDiscoveryHold,
   withResponseWaits,
 } from "./preview-capture-network.mjs";
 
@@ -13,6 +18,7 @@ const {
   project,
   source,
   proposal,
+  proposalObject,
   proposalRevision,
   sendCount,
   held,
@@ -32,6 +38,7 @@ const writes = [];
 const violations = [];
 const completed = [];
 const cameras = [];
+const placements = [];
 const phases = [];
 const gates = [];
 const discoveryIds = new WeakMap();
@@ -54,10 +61,12 @@ async function reached(promise, message) {
     ),
   ]);
 }
-function holdDiscovery(revision) {
+function holdDiscovery(revision, { afterRequestId = 0, identity } = {}) {
   const release = Promise.withResolvers();
   const gate = {
     revision,
+    afterRequestId,
+    identity,
     release,
     changed: Promise.withResolvers(),
     outstanding: new Map(),
@@ -124,6 +133,11 @@ async function exercise() {
       httpOnly: true,
     },
   ]);
+  await context.addInitScript(installPreviewPlacementTrace);
+  await context.addInitScript(installAfterSettlement, {
+    discovery: pending,
+    placement: true,
+  });
   await context.addInitScript(() => {
     const sample = document.createElement("canvas");
     sample.width = 80;
@@ -221,7 +235,10 @@ async function exercise() {
       if (new URL(request.url()).pathname !== pending) return route.continue();
       const requestId = ++lastDiscoveryId;
       discoveryIds.set(request, requestId);
-      if (!gates.some((gate) => !gate.released)) return route.continue();
+      if (
+        !gates.some((gate) => !gate.released && requestId > gate.afterRequestId)
+      )
+        return route.continue();
       const controller = new AbortController();
       const { signal } = controller;
       const done = finishDiscoveryRoute(
@@ -230,8 +247,8 @@ async function exercise() {
         async (response, canceled) => {
           const data = await response.json();
           if (signal.aborted) return;
-          const gate = gates.find(
-            (gate) => !gate.released && data.scene_revision === gate.revision,
+          const gate = gates.find((gate) =>
+            matchesDiscoveryHold(gate, requestId, data),
           );
           if (!gate) return;
           const peer = completed[0]?.pin;
@@ -356,7 +373,81 @@ async function exercise() {
       { canvas: scene, after },
     );
   }
-  async function place(i, held) {
+  const placementScope = (revision) => ({
+    project,
+    revision,
+    peers: [source, ...completed.map(({ pin }) => pin)],
+    object: proposalObject,
+    proposal,
+    proposalRevision,
+  });
+  function actWhileLive(dispatch) {
+    exerciseLifetime.signal.throwIfAborted();
+    return dispatch();
+  }
+  async function boundedPlacementRead(read, timeout) {
+    const signal = AbortSignal.any([
+      exerciseLifetime.signal,
+      AbortSignal.timeout(timeout),
+    ]);
+    signal.throwIfAborted();
+    const canceled = Promise.withResolvers();
+    const cancel = () => canceled.reject(signal.reason);
+    signal.addEventListener("abort", cancel, { once: true });
+    try {
+      return await Promise.race([
+        Promise.resolve().then(() => {
+          signal.throwIfAborted();
+          return read();
+        }),
+        canceled.promise,
+      ]);
+    } finally {
+      signal.removeEventListener("abort", cancel);
+    }
+  }
+  async function waitForPlacement(expected, successor) {
+    const args = { canvas: scene, expected, successor };
+    try {
+      return await boundedPlacementRead(async () => {
+        const handle = await page.waitForFunction(
+          ({ canvas, expected, successor }) =>
+            window.afterSettlement.inspectPlacement(canvas, expected, successor)
+              .ready,
+          args,
+        );
+        try {
+          return await handle.jsonValue();
+        } finally {
+          await handle.dispose();
+        }
+      }, 16000);
+    } catch (cause) {
+      exerciseLifetime.signal.throwIfAborted();
+      const last = await boundedPlacementRead(
+        () =>
+          page.evaluate(
+            ({ canvas, expected, successor }) =>
+              window.afterSettlement.inspectPlacement(
+                canvas,
+                expected,
+                successor,
+              ),
+            args,
+          ),
+        1000,
+      ).catch(() => null);
+      exerciseLifetime.signal.throwIfAborted();
+      throw new Error(
+        `${successor ? "The held duplicate must not retire the admitted ordinary successor" : "No current ordinary After before placement"} at revision ${expected.revision}: ${JSON.stringify(last)}`,
+        { cause },
+      );
+    }
+  }
+  async function place(i, revision, held, successor) {
+    const expected = placementScope(revision);
+    await waitForPlacement(expected, successor);
+    exerciseLifetime.signal.throwIfAborted();
     await waitForPixels(true);
     const { points } = await scene.evaluate((canvas) =>
       window.samplePreviewCapture(canvas),
@@ -367,29 +458,63 @@ async function exercise() {
     const p = sites[Math.floor(sites.length * [0.26, 0.75, 0.52, 0.9][i])];
     assert.ok(p, "Expected an exposed interior hit on the proposal-only mesh");
     pointerSites.push(p);
+    const receipt = {
+      index: i,
+      point: p,
+      heldRequest: held?.proof.requestId ?? null,
+      writesBefore: writes.length,
+      draftOpened: false,
+    };
+    placements.push(receipt);
     const previousHits = await page.evaluate(
-      () => window.previewCaptureHits.length,
+      ({ index, point, placementId }) => {
+        try {
+          window.previewPlacementTrace?.arm(
+            index,
+            window.previewCaptureViewport,
+            point,
+            placementId,
+          );
+        } catch {
+          // A missing diagnostic owner must not prevent the original gesture.
+        }
+        return window.previewCaptureHits.length;
+      },
+      { index: i, point: p, placementId: proposalObject },
     );
-    if (held) assert.equal(activeHoldId(held), held.proof.requestId);
-    await page.keyboard.down("Control");
     try {
-      await page.mouse.move(p.x, p.y);
-      await page.evaluate(() => new Promise(requestAnimationFrame));
-      await page.mouse.click(p.x, p.y);
+      if (held) assert.equal(activeHoldId(held), held.proof.requestId);
+      await actWhileLive(() => page.keyboard.down("Control"));
+      try {
+        await actWhileLive(() => page.mouse.move(p.x, p.y));
+        await page.evaluate(() => new Promise(requestAnimationFrame));
+        receipt.readyAtClick = await waitForPlacement(expected, successor);
+        receipt.holdAtClick = activeHoldId(held);
+        if (held) assert.equal(receipt.holdAtClick, held.proof.requestId);
+        await actWhileLive(() => page.mouse.click(p.x, p.y));
+      } finally {
+        await page.keyboard.up("Control");
+      }
+      exerciseLifetime.signal.throwIfAborted();
+      await draft.waitFor();
+      exerciseLifetime.signal.throwIfAborted();
+      receipt.draftOpened = true;
+      if (held) assert.equal(activeHoldId(held), held.proof.requestId);
+      assert.deepEqual(
+        await page.evaluate(
+          (from) => window.previewCaptureHits.slice(from),
+          previousHits,
+        ),
+        [true],
+      );
     } finally {
-      await page.keyboard.up("Control");
+      receipt.holdAtResult = activeHoldId(held);
+      receipt.writesAfter = writes.length;
     }
-    await draft.waitFor();
-    if (held) assert.equal(activeHoldId(held), held.proof.requestId);
-    assert.deepEqual(
-      await page.evaluate(
-        (from) => window.previewCaptureHits.slice(from),
-        previousHits,
-      ),
-      [true],
-    );
+    exerciseLifetime.signal.throwIfAborted();
   }
   async function photo(phase, text, expectCopy, held) {
+    exerciseLifetime.signal.throwIfAborted();
     const writesBefore = writes.length;
     assert.equal(await field.inputValue(), text);
     // Sample the renderer's actual drawing buffer and rect before annotation
@@ -409,7 +534,7 @@ async function exercise() {
         held.proof.requestId,
         `${phase} lost its GET before click`,
       );
-    await button("Screenshot").click();
+    await actWhileLive(() => button("Screenshot").click());
     await page
       .getByLabel("Annotation canvas", { exact: true })
       .or(banner)
@@ -449,7 +574,7 @@ async function exercise() {
         const { green, blue } = window.samplePreviewCapture(canvas);
         return { green, blue, width: canvas.width, height: canvas.height };
       });
-      await button("Close annotation").click();
+      await actWhileLive(() => button("Close annotation").click());
     }
     receipt.draftPreserved = (await field.inputValue()) === text;
     assert.equal(receipt.draftPreserved, true);
@@ -487,7 +612,7 @@ async function exercise() {
     waitUntil: "domcontentloaded",
     timeout: 60000,
   });
-  await button("After").click();
+  await actWhileLive(() => button("After").click());
   await page.waitForFunction(
     () => window.editor?.getStatus().state === "ready",
   );
@@ -507,16 +632,16 @@ async function exercise() {
     await window.editor.waitForFrame();
   });
   await waitForPixels(true);
-  await button("Before").click();
+  await actWhileLive(() => button("Before").click());
   await waitForPixels(false);
-  await button("After").click();
+  await actWhileLive(() => button("After").click());
   await waitForPixels(true);
-  await button("Close comment").click();
+  await actWhileLive(() => button("Close comment").click());
   for (let i = 0; i < sendCount; i++) {
-    await place(i);
-    const text = `Preview text-only Send ${i + 1}`;
-    await field.fill(text);
     const baseRevision = cfg.sceneRevision + i;
+    await place(i, baseRevision);
+    const text = `Preview text-only Send ${i + 1}`;
+    await actWhileLive(() => field.fill(text));
     await observe(
       [
         [
@@ -525,20 +650,11 @@ async function exercise() {
             new URL(response.url()).pathname === create &&
             response.request().method() === "POST",
         ],
-        // Observe the application's real discovery refresh; do not fill its cache.
-        [
-          "the post-Send discovery",
-          async (response) =>
-            new URL(response.url()).pathname === pending &&
-            response.request().method() === "GET" &&
-            response.ok() &&
-            (await response.json()).scene_revision === baseRevision + 1,
-        ],
       ],
       async (signal, [saved]) => {
         signal.throwIfAborted();
         permit = { text, etag: `"${baseRevision}"` };
-        await button("Send comment").click();
+        await actWhileLive(() => button("Send comment").click());
         const response = await saved;
         assert.equal(response.status(), 201);
         assert.equal(response.headers().etag, `"${baseRevision + 1}"`);
@@ -566,26 +682,42 @@ async function exercise() {
     await button("After").waitFor();
     // This camera contract intentionally starts after After is visible again.
     // No claim about continuity or loader activity during the Sends.
+    // The following placement (or pre-hold watermark) waits for the app's
+    // consumed discover/confirm pair and a fresh native After at the new
+    // revision with the saved pin. A detached response body read cannot
+    // establish that and can fail even after the app has consumed the body.
     await waitForPixels(true);
-    await button("Close comment").click();
+    await actWhileLive(() => button("Close comment").click());
   }
   const unsent = "Keep this unsent After draft";
+  const revision = cfg.sceneRevision + sendCount;
   if (!held) {
-    await place(sendCount);
-    await field.fill(unsent);
+    await place(sendCount, revision);
+    await actWhileLive(() => field.fill(unsent));
     await photo("settled", unsent, true);
   } else {
-    const revision = cfg.sceneRevision + sendCount;
-    const current = holdDiscovery(revision);
-    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-    const currentRead = await waitForHeld(current);
+    // Let the first discover/confirm pair and its native successor complete.
+    // The routing watermark comes *after* that browser witness: no request
+    // already enrolled (including that pair) can count as the duplicate.
+    const successor = await waitForPlacement(placementScope(revision));
+    const afterRequestId = lastDiscoveryId;
+    const current = holdDiscovery(revision, {
+      afterRequestId,
+      identity: successor.identity,
+    });
+    await actWhileLive(() =>
+      page.evaluate(() => window.dispatchEvent(new Event("focus"))),
+    );
+    const currentRead = await waitForStableHold(current, afterRequestId);
     phases.push({
       label: "current-read-held",
       ...currentRead.proof,
+      afterRequestId,
+      successor,
     });
     // A native hit must be admitted during the held duplicate read, not before.
-    await place(sendCount, currentRead);
-    await field.fill(unsent);
+    await place(sendCount, revision, currentRead, successor);
+    await actWhileLive(() => field.fill(unsent));
     await photo("current-held", unsent, true, currentRead);
     releaseDiscovery(current);
 
@@ -618,11 +750,13 @@ async function exercise() {
         // APIRequestContext does not add the browser's Origin header.
         signal.throwIfAborted();
         const advanceUrl = new URL(api, origin);
-        const advance = await context.request.patch(advanceUrl.href, {
-          headers: { Origin: advanceUrl.origin, "If-Match": `"${revision}"` },
-          data: { name: staleRevisionName },
-          maxRetries: 0,
-        });
+        const advance = await actWhileLive(() =>
+          context.request.patch(advanceUrl.href, {
+            headers: { Origin: advanceUrl.origin, "If-Match": `"${revision}"` },
+            data: { name: staleRevisionName },
+            maxRetries: 0,
+          }),
+        );
         signal.throwIfAborted();
         const advanceProof = {
           label: "independent-advance",
@@ -709,9 +843,9 @@ async function exercise() {
     // The old hit may not borrow authority from a replacement presentation.
     // Keep its text witness, then explicitly re-place on the fresh After.
     assert.equal(await field.inputValue(), unsent);
-    await button("Close comment").click();
-    await place(sendCount + 1);
-    await field.fill(unsent);
+    await actWhileLive(() => button("Close comment").click());
+    await place(sendCount + 1, revision + 1);
+    await actWhileLive(() => field.fill(unsent));
     await photo("fresh-retry", unsent, true);
   }
   assert.equal(writes.length, sendCount);
@@ -729,14 +863,14 @@ try {
 } catch (error) {
   firstFailure = error;
   exerciseLifetime.abort(error);
-  if (page)
-    await page
-      .screenshot({
-        path: join(output, "preview-capture-failure.png"),
-        timeout: 3000,
-      })
-      .catch(() => {});
 }
+if (firstFailure && page)
+  await page
+    .screenshot({
+      path: join(output, "preview-capture-failure.png"),
+      timeout: 3000,
+    })
+    .catch(() => {});
 const discovery = gates.map((gate) => ({
   revision: gate.revision,
   canceled: gate.canceled,
@@ -749,6 +883,26 @@ for (const gate of gates) releaseDiscovery(gate);
 await Promise.allSettled(remaining.map(({ done }) => done));
 // Route callbacks record terminal failures even during teardown.
 if (routeErrors.length) firstFailure ??= await routingFailure.promise;
+// Collection stops the observer immediately, so start it only after the
+// failure screenshot and the original route cleanup, while the page is open.
+const collected =
+  page && placements.length
+    ? await Promise.race([
+        page
+          .evaluate(() => window.previewPlacementTrace?.collect())
+          .catch(() => null),
+        new Promise((resolve) =>
+          AbortSignal.timeout(1000).addEventListener(
+            "abort",
+            () => resolve(null),
+            { once: true },
+          ),
+        ),
+      ])
+    : null;
+for (const receipt of placements)
+  receipt.trace =
+    collected?.find(({ index }) => index === receipt.index) ?? null;
 const cleanupErrors = [];
 try {
   await browser.close();
@@ -765,6 +919,7 @@ try {
         violations,
         completed,
         cameras,
+        placements,
         phases,
         discovery,
         projectRevisions: [...projectRevisions],

@@ -78,6 +78,7 @@ export type PendingScenePreview = Readonly<{
   etag: string;
   presentation: ScenePresentation;
   status: ReadonlyMap<string, CommentSceneProposalStatus>;
+  pairedCommentCamera?: NonNullable<SceneApplyHandoff["heldTrajectory"]>;
   before: SavedReviewSelection | null;
   /** One admitted trajectory proposal, accessible from any of its active peers. */
   trajectoryOwner?: { key: string; pinIds: readonly string[] };
@@ -118,6 +119,13 @@ export interface EditorState {
   /** Last successful discovery in the current editor session, not preview readiness. */
   pendingSceneProposalPins: ReadonlySet<string>;
   pendingScenePreview: PendingScenePreview | null;
+  /** One comment POST's display-only fence and old After identity, never a hit or review receipt. */
+  heldCommentAfter: ScenePresentation | null;
+  heldCommentAfterTrajectory: SceneApplyHandoff["heldTrajectory"];
+  /** The old draw retired on paired camera evidence; keep the write/capture fence. */
+  heldCommentAfterCameraOnly: boolean;
+  /** Retire earlier surface gestures and drafts on bridge entry, even within a batched render. */
+  commentSurfaceEpoch: number;
   sceneApplyHandoff: SceneApplyHandoff | null;
   sceneReviewNotice: SceneReviewNotice | null;
   sceneWriteEpoch: number;
@@ -149,6 +157,10 @@ export function createEditorStore(): EditorStoreApi {
     sceneReview: null,
     pendingSceneProposalPins: new Set<string>(),
     pendingScenePreview: null,
+    heldCommentAfter: null,
+    heldCommentAfterTrajectory: null,
+    heldCommentAfterCameraOnly: false,
+    commentSurfaceEpoch: 0,
     sceneApplyHandoff: null,
     sceneReviewNotice: null,
     sceneWriteEpoch: 0,

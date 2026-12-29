@@ -10,6 +10,12 @@ import { act, cleanup, fireEvent, renderHook } from "@testing-library/react";
 import { PerspectiveCamera } from "three";
 import { afterEach, expect, it, vi } from "vitest";
 import { useDesktopCommentPlacement } from "./use-desktop-comment-placement";
+import {
+  createEditorActions,
+  EditorActionsProvider,
+} from "@camera-path/actions";
+import { createEditorStore, EditorStoreProvider } from "@camera-path/store";
+import type { PropsWithChildren } from "react";
 
 type CanvasState = Pick<RootState, "camera" | "size"> & {
   gl: Pick<RootState["gl"], "domElement">;
@@ -42,6 +48,17 @@ const press = {
 };
 
 function mount(enabled = true) {
+  const store = createEditorStore();
+  const actions = createEditorActions(store);
+  function Wrapper({ children }: PropsWithChildren) {
+    return (
+      <EditorStoreProvider store={store}>
+        <EditorActionsProvider actions={actions}>
+          <ViewportProvider>{children}</ViewportProvider>
+        </EditorActionsProvider>
+      </EditorStoreProvider>
+    );
+  }
   const canvas = document.body.appendChild(document.createElement("canvas"));
   const camera = new PerspectiveCamera(50, 2);
   const select = vi.fn();
@@ -69,7 +86,7 @@ function mount(enabled = true) {
       events: useSurfaceEvents(),
       sceneEvents: useViewportServices().events,
     }),
-    { initialProps: { armed: enabled }, wrapper: ViewportProvider },
+    { initialProps: { armed: enabled }, wrapper: Wrapper },
   );
   function surface(
     type: "pointermove" | "pointerdown" | "pointerup",

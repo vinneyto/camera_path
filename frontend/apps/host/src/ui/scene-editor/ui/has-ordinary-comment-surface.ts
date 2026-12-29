@@ -4,13 +4,19 @@ import type { EditorState } from "@camera-path/store/editor-store";
 export function hasOrdinaryCommentSurface(
   state: Pick<
     EditorState,
-    "sceneReview" | "sceneApplyHandoff" | "tool" | "camera" | "playback"
+    | "sceneReview"
+    | "sceneApplyHandoff"
+    | "heldCommentAfter"
+    | "tool"
+    | "camera"
+    | "playback"
   >,
   mobile: boolean,
 ) {
   return (
     !state.sceneReview &&
     !state.sceneApplyHandoff &&
+    !state.heldCommentAfter &&
     (mobile
       ? state.tool.activeTool === null &&
         state.camera.cameraMode === "orbit" &&

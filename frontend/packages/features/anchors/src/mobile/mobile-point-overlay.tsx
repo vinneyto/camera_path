@@ -91,7 +91,11 @@ export function MobilePointOverlay() {
         {submission.review && (
           <CommentSubmissionReview
             review={submission.review}
-            onReopen={() => submission.reopenReview(selectMobilePoint)}
+            onReopen={() =>
+              submission.reopenReview((target) =>
+                selectMobilePoint(target, { restoreDraft: true }),
+              )
+            }
             onDiscard={submission.discardReview}
           />
         )}

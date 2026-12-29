@@ -105,6 +105,34 @@ function fixture() {
 }
 
 describe("viewport timeline admission", () => {
+  it("draws a held visibility sample without reviving prior or new picks", () => {
+    const { owner, scene, mesh, submit } = fixture();
+    let epoch = 0;
+    const admittedEpoch = epoch;
+    expect(submit(0, { canPick: () => epoch === admittedEpoch })).toBe(true);
+    const original = readViewportPickPresentation(scene)!;
+    const originalHit = owner.captureHit(mesh);
+    expect(original.isCurrent()).toBe(true);
+    expect(originalHit?.()).toBe(true);
+
+    epoch++;
+    expect(original.isCurrent()).toBe(false);
+    expect(originalHit?.()).toBe(false);
+    const heldDraw = vi.fn(() => expect(mesh.visible).toBe(false));
+    expect(submit(1, { canPick: () => false, draw: heldDraw })).toBe(true);
+    expect(heldDraw).toHaveBeenCalledOnce();
+    expect(mesh.visible).toBe(true);
+    const held = readViewportPickPresentation(scene)!;
+    expect(held.isCurrent()).toBe(false);
+    expect(isViewportPickVisible(scene, mesh)).toBe(false);
+    expect(owner.captureHit(mesh)).toBeUndefined();
+
+    expect(submit(2)).toBe(true);
+    expect(owner.captureHit(mesh)?.()).toBe(true);
+    expect(held.isCurrent()).toBe(false);
+    expect(originalHit?.()).toBe(false);
+  });
+
   it("rechecks authored membership after the exit deadline and releases native ownership after drawing", () => {
     const { owner, ready, report, submit, disposeGate } = fixture();
     submit(1);

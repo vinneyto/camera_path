@@ -83,6 +83,7 @@ export function SceneFrameCapture({
     trajectory: NonNullable<ScenePresentation["trajectory"]> | null,
     rendererCurrent: () => boolean,
     visibility?: EffectiveVisibility,
+    source?: ViewportTimelineSource,
   ) => void;
   onReducedFrame?: (after: ScenePresentation) => void;
   readyHandoff?: ScenePresentation;
@@ -91,7 +92,9 @@ export function SceneFrameCapture({
   timeline?: {
     owner: ViewportTimelineFrame;
     source: ViewportTimelineSource | undefined;
+    retainPresentedVisibility?: boolean;
     canSubmit: () => boolean;
+    capturePickAuthority?: () => () => boolean;
     readElapsedSeconds: () => number;
     report: (message?: string) => void;
   };
@@ -133,7 +136,15 @@ export function SceneFrameCapture({
       drawnTrajectory: typeof trajectory,
       rendererCurrent: () => boolean,
       visibility?: EffectiveVisibility,
-    ) => onReviewFrame?.(stamp, drawnTrajectory, rendererCurrent, visibility),
+      source?: ViewportTimelineSource,
+    ) =>
+      onReviewFrame?.(
+        stamp,
+        drawnTrajectory,
+        rendererCurrent,
+        visibility,
+        source,
+      ),
   );
   const reportReducedFrame = useEffectEvent((stamp: ScenePresentation) =>
     onReducedFrame?.(stamp),
@@ -180,9 +191,12 @@ export function SceneFrameCapture({
     let visibility: EffectiveVisibility | undefined;
     const admitted = timeline.owner.submit({
       source: timeline.source,
-      elapsedSeconds: timeline.readElapsedSeconds(),
+      elapsedSeconds: timeline.retainPresentedVisibility
+        ? "last-presented"
+        : timeline.readElapsedSeconds(),
       camera: state.camera,
       capture: !!request,
+      canPick: timeline.capturePickAuthority?.(),
       allowReduced: !canSubmitSuccessor,
       requestFrame: state.invalidate,
       canDraw: (sample) => {
@@ -487,6 +501,7 @@ export function SceneFrameCapture({
           presented.trajectory,
           rendererCurrent,
           presented.visibility,
+          presented.timelineSource,
         );
       if (view && presented.readyHandoff)
         reportHandoffFrame(

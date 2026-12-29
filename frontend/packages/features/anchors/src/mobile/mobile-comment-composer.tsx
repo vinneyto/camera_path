@@ -98,9 +98,9 @@ export function MobileCommentComposer({
     submission.registerComposer(
       selection,
       draft.isCurrent,
-      (version, deleted, savedGroup) => {
-        if (savedGroup && !draft.isCurrent(version))
-          return groupDraft.retainEditsAfterSave(savedGroup);
+      (version, deleted, savedPlacement) => {
+        if (savedPlacement && !draft.isCurrent(version))
+          return groupDraft.retainEditsAfterSave(savedPlacement);
         if (!draft.isCurrent(version))
           return hasDraft || draft.hasUnrenderedEdits();
         if (!deleted) {
@@ -315,10 +315,13 @@ export function MobileCommentComposer({
                   !review &&
                   !blocked &&
                   selection.kind === "surface" &&
-                  selection.placementCurrent &&
+                  (selection.placementCurrent || !selection.hit.preview) &&
                   !selection.browserDraft
                     ? (id) => submission.restoreEditedDraft(id, selection)
                     : undefined
+                }
+                restoreOrdinarySurface={
+                  selection.kind === "surface" && !selection.placementCurrent
                 }
               />
             )}

@@ -2,17 +2,33 @@
 import {
   EditorActionsProvider,
   createEditorActions,
+  useEditorActions,
 } from "@camera-path/actions";
 import {
   getGetProjectQueryKey,
+  getGetCompiledTrajectoryQueryKey,
+  getListCommentPinsQueryKey,
   getListSceneObjectsQueryKey,
   type getProjectResponseSuccess,
+  type getCompiledTrajectoryResponseSuccess,
   type listSceneObjectsResponseSuccess,
 } from "@camera-path/api/client/generated/client";
 import { AuthProvider } from "@camera-path/api/identity/auth-provider";
+import { resolveSceneObjectTransforms } from "@camera-path/feature-scene-models/scene/resolve-scene-object-transforms";
+import { useReportMeshBounds } from "@camera-path/feature-scene-models/scene/use-report-mesh-bounds";
+import { PlaybackControls } from "@camera-path/feature-playback/ui/controls";
+import {
+  getProjectRevision,
+  forgetProjectRevision,
+  rememberProjectRevision,
+} from "@camera-path/api/client/orval-fetch";
+import { useSubmitCommentThreadMessage } from "@camera-path/actions/mutations/comment-pins/use-submit-comment-thread-message";
 import { editorSessionQueryKey } from "@camera-path/api/identity/editor-session-query-key";
 import { useSceneServices } from "@camera-path/scene-runtime/viewport/scene-services-provider";
+import type { SceneFrameCapture } from "@camera-path/scene-runtime/viewport/scene-frame-capture";
+import type { SceneSurfaceBounds } from "@camera-path/scene-runtime/surface";
 import { ViewportProvider } from "@camera-path/scene-runtime/viewport/viewport-provider";
+import { readViewportPickPresentation } from "@camera-path/render-pipeline";
 import { SlotProvider } from "@camera-path/slots";
 import { ResourceScopeProvider, createEditorStore } from "@camera-path/store";
 import { EditorStoreProvider } from "@camera-path/store/store-provider";
@@ -24,38 +40,118 @@ import type {
   ViewportAppearance,
 } from "@camera-path/types/api";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { SceneContents } from "./scene-contents";
+import { readOrdinaryCommentScope } from "./read-ordinary-comment-scope";
+import { FrameTrajectoryContext } from "@camera-path/api/resources/use-displayed-trajectory";
+import { useContext, useMemo, type ComponentProps } from "react";
+import { Matrix4 } from "three";
+import { useSceneModelSources } from "@camera-path/scene-runtime/surface/ui/scene-surface-provider";
+import { sceneModelSourceKey } from "@camera-path/types/scene-model-source-key";
 
-// Only the graphics boundary is stubbed. SceneContents, canonical resource
-// observers, discovery, authority, presentation and render-list actions are real.
+const graphics = vi.hoisted(() => ({
+  frames: vi.fn(),
+  draw: vi.fn<(visible: boolean) => void>(),
+  pick: vi.fn<() => ReturnType<typeof readViewportPickPresentation>>(),
+  ready: true,
+  mountCapture: false,
+}));
+
+// For visibility, mount the real submitter and observe the native scene's
+// mesh membership at the renderer boundary, without a GPU or a frame loop.
 vi.mock("@react-three/fiber", async (load) => {
-  const { PerspectiveCamera } = await import("three");
-  const state = {
+  const { Mesh, PerspectiveCamera, Scene } = await import("three");
+  const { viewportTimelinePlacements } =
+    await import("@camera-path/scene-runtime/viewport/viewport-timeline-placements");
+  const canvas = document.createElement("canvas");
+  canvas.getBoundingClientRect = () =>
+    new DOMRect(0, 0, canvas.width, canvas.height);
+  const scene = new Scene();
+  const mesh = new Mesh();
+  viewportTimelinePlacements.set(mesh, "model");
+  scene.add(mesh);
+  graphics.pick.mockImplementation(() => readViewportPickPresentation(scene));
+  const renderer = {
     gl: {
-      domElement: document.createElement("canvas"),
-      getContext: () => ({ isContextLost: () => false }),
+      domElement: canvas,
+      getContext: () => ({
+        isContextLost: () => false,
+        getContextAttributes: () => ({ preserveDrawingBuffer: true }),
+      }),
+      getRenderTarget: () => null,
+      render: (drawnScene: typeof scene) => {
+        let visible = false;
+        drawnScene.traverseVisible((object) => {
+          if (object === mesh) visible = true;
+        });
+        graphics.draw(visible);
+      },
     },
     camera: new PerspectiveCamera(),
+    scene,
+    invalidate: vi.fn(),
   };
+  const state = { ...renderer, get: () => renderer };
   return {
     ...(await load<typeof import("@react-three/fiber")>()),
     useThree: (select: (s: typeof state) => unknown) => select(state),
-    useFrame: () => {},
+    useFrame: (frame: (s: typeof state) => void, priority: number) => {
+      if (priority === 1) graphics.frames(() => frame(state));
+    },
   };
 });
-vi.mock("@camera-path/scene-runtime/surface", () => ({
-  useGaussianRenderingBackend: () => null,
-  SceneSurfaceProvider: ({ children }: React.PropsWithChildren) => children,
+vi.mock("@camera-path/scene-runtime/surface", async (load) => {
+  const backend = {
+    container: null,
+    invalidate: () => {},
+    beginViewportVisibility: () => ({
+      ready: () => graphics.ready,
+      draw: (draw: () => void) => draw(),
+      dispose: () => {},
+    }),
+    dispose: () => {},
+  };
+  return {
+    ...(await load<typeof import("@camera-path/scene-runtime/surface")>()),
+    useGaussianRenderingBackend: () => backend,
+  };
+});
+const { captureInputs } = vi.hoisted(() => ({
+  captureInputs: vi.fn<(_: ComponentProps<typeof SceneFrameCapture>) => null>(
+    () => null,
+  ),
 }));
-vi.mock("@camera-path/scene-runtime/viewport/scene-frame-capture", () => ({
-  SceneFrameCapture: () => null,
-}));
+vi.mock(
+  "@camera-path/scene-runtime/viewport/scene-frame-capture",
+  async (load) => {
+    const { SceneFrameCapture } =
+      await load<
+        typeof import("@camera-path/scene-runtime/viewport/scene-frame-capture")
+      >();
+    return {
+      SceneFrameCapture: (props: ComponentProps<typeof SceneFrameCapture>) => {
+        captureInputs(props);
+        return graphics.mountCapture ? <SceneFrameCapture {...props} /> : null;
+      },
+    };
+  },
+);
 vi.mock("./scene-hover-effect", () => ({ SceneHoverEffect: () => null }));
 vi.mock("./scene-select-effect", () => ({ SceneSelectEffect: () => null }));
 
-const session = { user_id: "editor", username: "editor" };
+const session = {
+  user_id: "editor",
+  username: "editor",
+  session_id: "lease-session",
+};
 const id = "lease-project";
 const otherId = "other-project";
 const shape: SceneObject = {
@@ -96,6 +192,11 @@ const discovery: PendingCommentSceneDiffs = {
       receipt: null,
       operations: [
         { op: "set_viewport_background", changes: { light: "#ff0000" } },
+        {
+          op: "update_model",
+          object_id: shape.id,
+          changes: { name: "After model", position: [1, 0, 0] },
+        },
       ],
     },
   ],
@@ -103,20 +204,99 @@ const discovery: PendingCommentSceneDiffs = {
 
 function RenderProbe() {
   const { renderObjects, reviewAfter } = useSceneServices();
+  const { trajectory, readOnly } = useContext(FrameTrajectoryContext)!;
+  const source = useSceneModelSources();
   const object = renderObjects?.find(({ id }) => id === shape.id);
   return (
     <output
       data-file={object?.library_asset_file_id}
       data-preview={reviewAfter?.appearance?.background?.light}
+      data-clock={trajectory?.timeline?.duration_seconds}
+      data-camera-revision={trajectory?.revision}
+      data-route={trajectory?.position_segments[0]?.p0[2]}
+      data-read-only={readOnly}
+      data-source={source?.id}
+      data-source-key={object && sceneModelSourceKey(object)}
     >
       {object?.download_url}
     </output>
   );
 }
 
+const localMeshBounds: SceneSurfaceBounds = {
+  center: [0, 0, 0],
+  min: [-1, -1, -1],
+  max: [1, 1, 1],
+  radius: 1,
+};
+const identity = new Matrix4();
+
+// Match SceneModels → SceneClouds: derive matrices from the render-list
+// identity, then let the actual committed mesh reporter feed SceneContents.
+// This represents an already-loaded GLB, without a loader, RAF, or cleanup.
+function MeshBoundsProbe() {
+  const {
+    renderObjects,
+    reviewAfter,
+    meshBoundsBeforeFrame,
+    reportPresentationBounds,
+    renderedSurfaceBounds,
+  } = useSceneServices();
+  const model = useMemo(
+    () => resolveSceneObjectTransforms(renderObjects ?? []).get(shape.id),
+    [renderObjects],
+  );
+  useReportMeshBounds(reviewAfter && model ? localMeshBounds : null, {
+    id: shape.id,
+    worldMatrix: model?.matrix ?? identity,
+    effectiveVisible: model?.visible ?? false,
+    boundsSource: reviewAfter,
+    meshBoundsBeforeFrame,
+    onReady: ({ bounds }) => {
+      if (reviewAfter)
+        reportPresentationBounds?.(reviewAfter, shape.id, bounds);
+    },
+  });
+  return (
+    <output aria-label="Mesh bounds">
+      {renderedSurfaceBounds?.[shape.id]?.center[0]}
+    </output>
+  );
+}
+
+function ReplyProbe() {
+  const actions = useEditorActions();
+  const mutation = useSubmitCommentThreadMessage(actions);
+  return (
+    <button
+      onClick={() =>
+        void mutation
+          .submit({
+            kind: "append",
+            pinId: "pin",
+            body: {
+              text: "Exact pending reply",
+              client_message_id: "fa70a33b-8b5a-42e5-bc95-84b1427fb626",
+            },
+          })
+          .catch(() => undefined)
+      }
+    >
+      Reply
+    </button>
+  );
+}
+
 afterEach(() => {
   cleanup();
+  captureInputs.mockClear();
+  graphics.frames.mockClear();
+  graphics.draw.mockClear();
+  graphics.ready = true;
+  graphics.mountCapture = false;
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
+  forgetProjectRevision(id);
 });
 
 it.each([
@@ -124,17 +304,77 @@ it.each([
   ["custom", "revision", { background: { light: "#d8c8b7" } }],
   ["custom", "file", { vignette: { enabled: true } }],
   ["custom", "session", { background: { dark: "#39302b" } }],
+  ["custom", "held-session", { background: { dark: "#39302b" } }],
+  ["custom", "held-clock", { background: { dark: "#39302b" } }],
+  ["custom", "held-route", { background: { dark: "#39302b" } }],
+  ["custom", "held-restamp", { background: { dark: "#39302b" } }],
+  ["mesh bounds", "held-restamp", undefined],
+  ["mesh bounds", "held-visibility", undefined],
+  ["custom", "held-camera-missing", { background: { dark: "#39302b" } }],
+  ["custom", "held-camera-foreign", { background: { dark: "#39302b" } }],
+  ["custom", "held-camera-old", { background: { dark: "#39302b" } }],
+  ["custom", "held-camera-change", { background: { dark: "#39302b" } }],
+  ["custom", "held-matrix-loading", { background: { dark: "#39302b" } }],
+  ["custom", "held-matrix-empty", { background: { dark: "#39302b" } }],
+  ["custom", "held-matrix-before-change", { background: { dark: "#39302b" } }],
+  ["custom", "held-matrix-before-same", { background: { dark: "#39302b" } }],
+  ["custom", "held-matrix-camera-first", { background: { dark: "#39302b" } }],
+  ["custom", "held-matrix-superseded", { background: { dark: "#39302b" } }],
+  ["custom", "held-matrix-superseded-before-deadline-fresh", undefined],
+  ["custom", "held-matrix-superseded-before-deadline-hung", undefined],
+  ["custom", "held-matrix-superseded-after-deadline-fresh", undefined],
+  ["custom", "held-matrix-superseded-after-deadline-hung", undefined],
+  [
+    "custom",
+    "held-matrix-superseded-change",
+    { background: { dark: "#39302b" } },
+  ],
+  ["custom", "held-file", { background: { dark: "#39302b" } }],
   ["custom", "project", { background: { light: "#d8c8b7" } }],
 ] as const)(
   "renews the %s scene lease without republishing, then fences a changed %s owner",
-  async (_, ending, appearance) => {
+  async (mode, ending, appearance) => {
     const store = createEditorStore();
     const actions = createEditorActions(store);
     const settings = createUserSettingsStore();
     const client = new QueryClient({
       defaultOptions: { queries: { retry: false, staleTime: Infinity } },
     });
-    const features = [{ project: { scene: [RenderProbe] } }];
+    const withBounds = mode === "mesh bounds";
+    const withVisibility = ending === "held-visibility";
+    graphics.mountCapture = withVisibility;
+    const renderVisibility = () =>
+      act(() => graphics.frames.mock.lastCall![0]());
+    const restamped = ending === "held-restamp" || withVisibility;
+    const features = [
+      {
+        project: {
+          scene: withBounds
+            ? [
+                RenderProbe,
+                ReplyProbe,
+                MeshBoundsProbe,
+                ...(withVisibility ? [PlaybackControls] : []),
+              ]
+            : [RenderProbe, ReplyProbe],
+        },
+      },
+    ];
+    const post = Promise.withResolvers<Response>();
+    const refreshedDiscovery = Promise.withResolvers<Response>();
+    const replacementDiscovery = Promise.withResolvers<Response>();
+    const superseded = ending.startsWith("held-matrix-superseded");
+    const deadlineCase = ending.includes("deadline");
+    const afterDeadline = ending.includes("after-deadline");
+    const replacementChanged = ending === "held-matrix-superseded-change";
+    const producers: (AbortSignal | null | undefined)[] = [];
+    let posted = false;
+    let holdDiscovery = false;
+    let blockLaterDiscovery = false;
+    let discoveryReads = 0;
+    const lateCamera = ending.startsWith("held-camera-");
+    const matrix = ending.startsWith("held-matrix-");
+    const provide = vi.spyOn(actions, "providePendingScenePreview");
     // Sample the renderer's query-driven update before the review actions have
     // sampled that same read via their imperative canonical check or discovery.
     let holdReviewSync = false;
@@ -150,12 +390,31 @@ it.each([
     });
     vi.stubGlobal(
       "fetch",
-      vi.fn((path: string) => {
+      vi.fn((path: string, init?: RequestInit) => {
+        if (
+          path === `/api/v1/projects/${id}/comment-pins/pin/thread` &&
+          init?.method === "POST"
+        ) {
+          expect(new Headers(init.headers).get("If-Match")).toBe('"7"');
+          posted = true;
+          holdDiscovery = true;
+          return post.promise;
+        }
         if (
           !holdReviewSync &&
           path === `/api/v1/projects/${id}/comment-scene-diffs`
-        )
-          return Promise.resolve(Response.json(discovery));
+        ) {
+          discoveryReads++;
+          producers.push(init?.signal);
+          if (blockLaterDiscovery && superseded)
+            return replacementDiscovery.promise.then((response) =>
+              response.clone(),
+            );
+          if (blockLaterDiscovery) return new Promise(() => {});
+          return holdDiscovery
+            ? refreshedDiscovery.promise.then((response) => response.clone())
+            : Promise.resolve(Response.json(discovery));
+        }
         return new Promise(() => {});
       }),
     );
@@ -172,15 +431,16 @@ it.each([
     function putProject(
       project: string,
       value: ViewportAppearance | undefined,
+      revision = 7,
     ) {
       client.setQueryData<getProjectResponseSuccess>(
         getGetProjectQueryKey(project),
         {
           status: 200,
-          headers: new Headers({ ETag: '"7"' }),
+          headers: new Headers({ ETag: `"${revision}"` }),
           data: {
             id: project,
-            revision: 7,
+            revision,
             name: "Project",
             anchor_count: 0,
             segment_count: 0,
@@ -188,6 +448,60 @@ it.each([
           },
         },
       );
+    }
+    function putRoute(revision: number, clock = 14, z = 2, projectId = id) {
+      const trajectory: getCompiledTrajectoryResponseSuccess["data"] = {
+        project_id: projectId,
+        revision,
+        duration_seconds: clock ? 4 : 0,
+        timeline: clock
+          ? {
+              duration_seconds: clock,
+              ...(withVisibility && {
+                visibility_tracks: [
+                  {
+                    property: "visible",
+                    target: { kind: "placement", id: shape.id },
+                    keys: [{ id: "hide", time_seconds: 2, value: false }],
+                  },
+                ],
+              }),
+            }
+          : undefined,
+        total_length: clock ? 3 : 0,
+        warnings: [],
+        arc_length_table: [],
+        position_segments: clock
+          ? [
+              {
+                source_segment_id: "segment",
+                p0: [0, 0, z],
+                p1: [1, 0, z],
+                p2: [2, 0, z],
+                p3: [3, 0, z],
+                length: 3,
+              },
+            ]
+          : [],
+        camera_track: {
+          default_aim: { kind: "follow_path" },
+          default_orientation: {},
+          world_up: [0, 1, 0],
+          keyframes: [],
+          orientation_keyframes: [],
+          depth_of_field_keyframes: [],
+        },
+        motion_profile: { default_speed: 1, keyframes: [] },
+      };
+      client.setQueryData<getCompiledTrajectoryResponseSuccess>(
+        getGetCompiledTrajectoryQueryKey(id),
+        {
+          status: 200,
+          headers: new Headers({ ETag: `"${revision}"` }),
+          data: trajectory,
+        },
+      );
+      return trajectory;
     }
     function tree(project: string) {
       return (
@@ -211,12 +525,27 @@ it.each([
       );
     }
     client.setQueryData(editorSessionQueryKey, session);
+    rememberProjectRevision(id, 7);
+    client.setQueryData(getListCommentPinsQueryKey(id), {
+      status: 200,
+      data: [{ id: "pin" }],
+      headers: new Headers({ ETag: '"7"' }),
+    });
     putProject(id, appearance);
     putScene(shape);
+    const route =
+      ending.startsWith("held-") && ending !== "held-matrix-loading"
+        ? putRoute(7, ending === "held-matrix-empty" ? 0 : 14)
+        : null;
     const mounted = render(tree(id));
     try {
-      const output = screen.getByRole("status");
+      const output = screen.getByRole("status", { name: "" });
       await waitFor(() => expect(output.dataset.preview).toBe("#ff0000"));
+      if (withBounds)
+        expect(screen.getByLabelText("Mesh bounds").textContent).toBe("1");
+      const source = output.dataset.source;
+      const sourceKey = output.dataset.sourceKey;
+      expect(source).toBeDefined();
       expect(output.textContent).toBe("/lease-old");
       const preview = store.getState().pendingScenePreview!.presentation;
       const editor = actions.getSceneReviewEditor(id)!;
@@ -227,12 +556,450 @@ it.each([
         actions.readPendingSceneRenderObjects(preview)[0]?.download_url,
       ).toBe("/lease-old");
       await waitFor(() => expect(output.textContent).toBe("/lease-fresh"));
-      expect(screen.getByRole("status")).toBe(output);
+      expect(screen.getByRole("status", { name: "" })).toBe(output);
       expect(store.getState().pendingScenePreview?.presentation).toBe(preview);
       expect(preview.objects[0]?.download_url).toBe("/lease-old");
       expect(output.dataset.file).toBe("file");
 
       holdReviewSync = false;
+      if (ending.startsWith("held-")) {
+        const preHoldEpoch = store.getState().commentSurfaceEpoch;
+        const selected = { kind: "comment", id: "pin" } as const;
+        if (superseded) act(() => actions.selectMobilePoint(selected));
+        const capture = captureInputs.mock.lastCall?.[0];
+        const drawnSource = capture?.timeline?.source;
+        const initialPick = capture?.timeline?.capturePickAuthority?.();
+        if (withVisibility) {
+          expect(drawnSource?.revision).toBe(7);
+          expect(capture?.timeline?.canSubmit()).toBe(true);
+          expect(initialPick?.()).toBe(true);
+          renderVisibility();
+          expect(graphics.draw).toHaveBeenLastCalledWith(true);
+          act(() => actions.setPlaybackFrame({ elapsed: 3, pathPosition: 0 }));
+          renderVisibility();
+          expect(graphics.draw).toHaveBeenLastCalledWith(false);
+          expect(capture?.timeline?.owner.readPresented()?.elapsedSeconds).toBe(
+            3,
+          );
+          // A genuine seek prepares Show, but Spark is not ready to draw it.
+          graphics.ready = false;
+          graphics.draw.mockClear();
+          act(() => actions.setPlaybackFrame({ elapsed: 1, pathPosition: 0 }));
+          renderVisibility();
+          expect(graphics.draw).not.toHaveBeenCalled();
+          expect(capture?.timeline?.owner.readPresented()?.elapsedSeconds).toBe(
+            3,
+          );
+          graphics.ready = true;
+        } else {
+          act(() =>
+            actions.recordSceneReviewFrame(preview, true, route, () => true),
+          );
+        }
+        const initialHit = actions.readCommentPreviewHit(preview, shape.id);
+        if (superseded) {
+          expect(initialHit).toBeDefined();
+          expect(
+            actions.getPendingReviewedPair(preview, selected),
+          ).not.toBeNull();
+        }
+        const schedule = globalThis.setTimeout;
+        let expireHold: (() => void) | undefined;
+        if (deadlineCase) {
+          vi.spyOn(globalThis, "setTimeout").mockImplementation(
+            (callback, delay, ...args) => {
+              if (delay === 15_000) {
+                expect(expireHold).toBeUndefined();
+                expireHold = () => callback(...args);
+                return schedule(() => {}, delay);
+              }
+              return schedule(callback, delay, ...args);
+            },
+          );
+        }
+        act(() => screen.getByRole("button", { name: "Reply" }).click());
+        await waitFor(() => expect(posted).toBe(true));
+        act(() => putScene(fresh, 8)); // only the scene list has caught up
+        expect(store.getState().pendingScenePreview).toBeNull();
+        expect(store.getState().heldCommentAfter).toBe(preview);
+        expect(store.getState().commentSurfaceEpoch).toBe(preHoldEpoch + 1);
+        expect(output.dataset.preview).toBe("#ff0000");
+        expect(output.textContent).toBe("/lease-fresh");
+        expect(output.dataset.source).toBe(source);
+        expect(output.dataset.sourceKey).toBe(sourceKey);
+        expect(screen.getByRole("status", { name: "" })).toBe(output);
+        if (withBounds) {
+          expect(screen.getByLabelText("Mesh bounds").textContent).toBe("1");
+          expect(output.dataset.readOnly).toBe("true");
+          expect(
+            actions.readCommentPreviewHit(preview, shape.id),
+          ).toBeUndefined();
+          expect(actions.captureCommentSurface()()).toBe(false);
+          expect(actions.getPendingReviewedPair(preview, selected)).toBeNull();
+        }
+        if (withVisibility) {
+          const held = captureInputs.mock.lastCall?.[0];
+          expect(held?.readOnlyReview).toBe(true);
+          expect(held?.timeline?.source).toBe(drawnSource);
+          expect(held?.timeline?.canSubmit()).toBe(true);
+          expect(initialPick?.()).toBe(false);
+          expect(held?.timeline?.capturePickAuthority?.()()).toBe(false);
+          expect(held?.canCopyAdmittedComparison?.(preview)).toBe(false);
+          // The clock moved after the last admitted draw, before this hold.
+          expect(store.getState().playback.elapsed).toBe(1);
+          renderVisibility();
+          expect.soft(graphics.draw).toHaveBeenNthCalledWith(1, false);
+          fireEvent.change(
+            screen.getByRole("slider", { name: "Playback position" }),
+            { target: { value: "0" } },
+          );
+          expect(store.getState().playback).toMatchObject({
+            elapsed: 0,
+            playing: false,
+          });
+          expect(store.getState().heldCommentAfter).toBe(preview);
+          renderVisibility();
+          expect.soft(graphics.draw).toHaveBeenNthCalledWith(2, false);
+          expect(graphics.pick()?.isCurrent()).toBe(false);
+          act(() => held?.onReducedFrame?.(preview));
+          expect(store.getState().heldCommentAfter).toBe(preview);
+        }
+        if (restamped) {
+          act(() => putScene({ ...fresh, download_url: "/lease-fresher" }, 8));
+          await waitFor(() =>
+            expect(output.textContent).toBe("/lease-fresher"),
+          );
+          expect(store.getState().heldCommentAfter).toBe(preview);
+          expect(output.dataset.source).toBe(source);
+          expect(output.dataset.sourceKey).toBe(sourceKey);
+          act(() => putScene(fresh, 8));
+        }
+        if (ending === "held-session") {
+          act(() => client.setQueryData(editorSessionQueryKey, null));
+        } else if (ending === "held-file") {
+          act(() =>
+            putScene(
+              {
+                ...fresh,
+                library_asset_file_id: "replacement",
+                download_url: "/lease-replacement",
+              },
+              8,
+            ),
+          );
+          expect(store.getState().heldCommentAfter).toBeNull();
+          expect(
+            actions.readPendingSceneRenderObjects(preview)[0]?.download_url,
+          ).toBe("/lease-old");
+        } else if (matrix) {
+          act(() => putProject(id, appearance, 8));
+          expect(store.getState().heldCommentAfter).toBe(preview);
+        } else if (lateCamera) {
+          act(() => {
+            if (ending === "held-camera-missing")
+              client.removeQueries({
+                queryKey: getGetCompiledTrajectoryQueryKey(id),
+              });
+            if (ending === "held-camera-foreign") putRoute(8, 92, 40, otherId);
+            if (ending === "held-camera-old") putRoute(7, 92, 40);
+            putProject(id, appearance, 8);
+          });
+          expect(store.getState().heldCommentAfter).toBe(preview);
+        } else {
+          act(() =>
+            putRoute(
+              8,
+              ending === "held-clock" ? 22 : 14,
+              ending === "held-route" ? 5 : 2,
+            ),
+          );
+          // A compiled read on its own cannot drive the held graph.
+          expect(store.getState().heldCommentAfter).toBe(preview);
+          await waitFor(() => expect(output.dataset.clock).toBe("14"), {
+            timeout: 500,
+          });
+          expect(output.dataset.route).toBe("2");
+          act(() => putProject(id, appearance, 8));
+          expect(store.getState().heldCommentAfter).toBe(preview);
+          expect(store.getState().heldCommentAfterCameraOnly).toBe(!restamped);
+          await waitFor(() =>
+            expect(output.dataset.clock).toBe(
+              ending === "held-clock" ? "22" : "14",
+            ),
+          );
+          expect(output.dataset.route).toBe(
+            ending === "held-route" ? "5" : "2",
+          );
+        }
+        if (matrix) {
+          const loading = ending === "held-matrix-loading";
+          const empty = ending === "held-matrix-empty";
+          const cameraFirst = ending === "held-matrix-camera-first";
+          const changed = cameraFirst || ending === "held-matrix-before-change";
+          const nextClock = changed ? 22 : empty || loading ? 0 : 14;
+          function successorCamera() {
+            putRoute(8, nextClock, changed ? 5 : 2);
+          }
+          async function acknowledgeReply() {
+            await act(async () =>
+              post.resolve(
+                Response.json(
+                  { pin: { id: "pin" }, message: { id: "reply" } },
+                  { status: 201, headers: { ETag: '"8"' } },
+                ),
+              ),
+            );
+          }
+          if (loading) {
+            act(() => putRoute(8, 92, 40, otherId));
+            await acknowledgeReply();
+          }
+          if (cameraFirst) act(successorCamera);
+          if (ending === "held-matrix-before-change") {
+            // Mark the pin query invalidated before A settles so the POST's
+            // normal invalidation won't start B in this same-request control.
+            await act(async () =>
+              client.invalidateQueries({
+                queryKey: getListCommentPinsQueryKey(id),
+                exact: true,
+                refetchType: "none",
+              }),
+            );
+          }
+          provide.mockClear();
+          await act(async () =>
+            refreshedDiscovery.resolve(
+              Response.json({ ...discovery, scene_revision: 8 }),
+            ),
+          );
+          await waitFor(() => expect(provide).toHaveBeenCalled());
+          expect(store.getState().pendingScenePreview).toBeNull();
+          expect(actions.captureCommentSurface()()).toBe(false);
+          expect(output.dataset.readOnly).toBe("true");
+          if (!cameraFirst) {
+            expect(output.dataset.preview).toBe("#ff0000");
+            expect(output.dataset.cameraRevision).toBe(
+              loading ? undefined : "7",
+            );
+          }
+          blockLaterDiscovery = true;
+          if (superseded) {
+            const reads = discoveryReads;
+            const producerA = producers.at(-1);
+            expect(producerA?.aborted).toBe(false);
+            const frozenSurface = actions.captureCommentSurface();
+            if (afterDeadline) {
+              expect(expireHold).toBeTypeOf("function");
+              act(expireHold!);
+              // Only this still-current staged candidate can wait past the
+              // deadline, and it has no authority before camera and receipt.
+              expect(store.getState().heldCommentAfter).toBe(preview);
+              expect(store.getState().pendingScenePreview).toBeNull();
+            }
+            const pinsKey = getListCommentPinsQueryKey(id);
+            await act(async () =>
+              client.invalidateQueries({ queryKey: pinsKey, exact: true }),
+            );
+            expect(discoveryReads).toBe(reads + 1);
+            const producerB = producers.at(-1);
+            expect(producerB).not.toBe(producerA);
+            expect(producerB?.aborted).toBe(false);
+            act(successorCamera);
+            await acknowledgeReply();
+            expect(getProjectRevision(id)).toBe(8);
+            // B is already at the transport, but hasn't returned. A must
+            // not regain authority just because both replies would use ETag 8.
+            expect(store.getState().pendingScenePreview).toBeNull();
+            expect(producerA?.aborted).toBe(true);
+            expect(frozenSurface()).toBe(false);
+            expect(
+              actions.readCommentPreviewHit(preview, shape.id),
+            ).toBeUndefined();
+            expect(actions.isCommentPreviewHitCurrent(initialHit!)).toBe(false);
+            if (!afterDeadline)
+              expect(readOrdinaryCommentScope(store, selected)).toBeUndefined();
+            expect(
+              actions.getPendingReviewedPair(preview, selected),
+            ).toBeNull();
+            expect(actions.captureCommentAfterRefresh()).toBeUndefined();
+            if (deadlineCase) {
+              if (!afterDeadline) {
+                expect(output.dataset.readOnly).toBe("true");
+                expect(expireHold).toBeTypeOf("function");
+                act(expireHold!);
+              }
+              expect(store.getState().heldCommentAfter).toBeNull();
+              expect(store.getState().heldCommentAfterTrajectory).toBeNull();
+              expect(store.getState().pendingScenePreview).toBeNull();
+              expect(output.dataset.readOnly).toBe("false");
+              expect(actions.captureCommentSurface()()).toBe(true);
+              expect(producerB?.aborted).toBe(false);
+              expect(store.getState().commentSurfaceEpoch).toBe(
+                preHoldEpoch + 1,
+              );
+            } else expect(output.dataset.readOnly).toBe("true");
+            expect(discoveryReads).toBe(reads + 1);
+            if (ending.endsWith("hung")) return; // B never returns.
+            await act(async () =>
+              replacementDiscovery.resolve(
+                Response.json({
+                  ...discovery,
+                  scene_revision: 8,
+                  proposals: !replacementChanged
+                    ? discovery.proposals
+                    : discovery.proposals.map((proposal) => ({
+                        ...proposal,
+                        revision: 2,
+                        operations: [
+                          ...proposal.operations,
+                          {
+                            op: "set_viewport_background",
+                            changes: { light: "#00ff00" },
+                          },
+                        ],
+                      })),
+                }),
+              ),
+            );
+            await waitFor(() =>
+              expect(store.getState().pendingScenePreview?.etag).toBe('"8"'),
+            );
+            expect(output.dataset.preview).toBe(
+              replacementChanged ? "#00ff00" : "#ff0000",
+            );
+            expect(output.dataset.cameraRevision).toBe("8");
+            expect(discoveryReads).toBe(reads + 2);
+            expect(producers.at(-1)).toBe(producerB);
+            const next = store.getState().pendingScenePreview!.presentation;
+            expect(next).not.toBe(preview);
+            expect(
+              actions.getPendingReviewedPair(next, selected)?.revision,
+            ).toBe(replacementChanged ? 2 : 1);
+            return;
+          }
+          const reads = discoveryReads;
+          if (!cameraFirst) act(successorCamera);
+          if (!loading) {
+            expect(store.getState().pendingScenePreview).toBeNull();
+            expect(actions.captureCommentSurface()()).toBe(false);
+            await waitFor(() =>
+              expect(output.dataset.preview).toBe(
+                changed ? undefined : "#ff0000",
+              ),
+            );
+            expect(output.dataset.clock).toBe(
+              nextClock ? String(nextClock) : undefined,
+            );
+            expect(discoveryReads).toBe(reads);
+            if (ending === "held-matrix-before-change") {
+              act(() => putRoute(8, 92, 40, otherId));
+              expect(output.dataset.clock).toBe("22");
+            }
+            await acknowledgeReply();
+            if (ending === "held-matrix-before-change") {
+              expect(store.getState().pendingScenePreview).toBeNull();
+              expect(actions.captureCommentSurface()()).toBe(false);
+              act(successorCamera);
+              expect(discoveryReads).toBe(reads);
+            }
+          }
+          await waitFor(() =>
+            expect(store.getState().pendingScenePreview?.etag).toBe('"8"'),
+          );
+          await waitFor(() => expect(output.dataset.preview).toBe("#ff0000"));
+          expect(output.dataset.cameraRevision).toBe("8");
+          expect(output.dataset.clock).toBe(
+            nextClock ? String(nextClock) : undefined,
+          );
+        } else if (restamped || lateCamera) {
+          await act(async () =>
+            post.resolve(
+              Response.json(
+                { pin: { id: "pin" }, message: { id: "reply" } },
+                { status: 201, headers: { ETag: '"8"' } },
+              ),
+            ),
+          );
+          expect(getProjectRevision(id)).toBe(8);
+          expect(store.getState().heldCommentAfter).toBe(preview);
+          provide.mockClear();
+          await act(async () =>
+            refreshedDiscovery.resolve(
+              Response.json({ ...discovery, scene_revision: 8 }),
+            ),
+          );
+          if (lateCamera) {
+            await waitFor(() => expect(provide).toHaveBeenCalled());
+            expect(store.getState().heldCommentAfter).toBe(preview);
+            expect(store.getState().pendingScenePreview).toBeNull();
+            expect(actions.captureCommentSurface()()).toBe(false);
+            expect(output.dataset.readOnly).toBe("true");
+            expect(output.dataset.clock).toBe("14");
+            expect(output.dataset.route).toBe("2");
+            expect(output.dataset.source).toBe(source);
+            expect(output.dataset.sourceKey).toBe(sourceKey);
+            const reads = discoveryReads;
+            const changed = ending === "held-camera-change";
+            act(() => putRoute(8, changed ? 22 : 14, changed ? 5 : 2));
+            await waitFor(() =>
+              expect(output.dataset.route).toBe(changed ? "5" : "2"),
+            );
+            expect(output.dataset.clock).toBe(changed ? "22" : "14");
+            expect(discoveryReads).toBe(reads);
+          }
+          await waitFor(() =>
+            expect(store.getState().pendingScenePreview?.etag).toBe('"8"'),
+          );
+          expect(output.dataset.preview).toBe("#ff0000");
+          if (withVisibility) {
+            const settled = captureInputs.mock.lastCall?.[0];
+            expect(settled?.readOnlyReview).toBe(false);
+            expect(settled?.timeline?.source?.revision).toBe(8);
+            expect(settled?.timeline?.canSubmit()).toBe(true);
+            expect(settled?.timeline?.capturePickAuthority?.()()).toBe(true);
+            expect(initialPick?.()).toBe(false);
+            renderVisibility();
+            expect(graphics.draw).toHaveBeenNthCalledWith(3, true);
+            expect(settled?.timeline?.owner.readPresented()).toMatchObject({
+              revision: 8,
+              elapsedSeconds: 0,
+            });
+            expect(graphics.pick()?.isCurrent()).toBe(true);
+            act(() =>
+              actions.setPlaybackFrame({ elapsed: 3, pathPosition: 0 }),
+            );
+            renderVisibility();
+            expect(graphics.draw).toHaveBeenNthCalledWith(4, false);
+          }
+        } else {
+          await act(async () =>
+            post.resolve(
+              Response.json(
+                {
+                  detail: "Scene revision conflict",
+                  code: "revision_conflict",
+                },
+                { status: 409 },
+              ),
+            ),
+          );
+          expect(getProjectRevision(id)).toBe(7);
+        }
+        await waitFor(() =>
+          expect(store.getState().heldCommentAfter).toBeNull(),
+        );
+        await waitFor(() =>
+          expect(output.textContent).toBe(
+            ending === "held-file" ? "/lease-replacement" : "/lease-fresh",
+          ),
+        );
+        if (ending !== "held-session")
+          expect(output.dataset.source).toBe(source);
+        if (ending === "held-file")
+          expect(output.dataset.sourceKey).not.toBe(sourceKey);
+        else expect(output.dataset.sourceKey).toBe(sourceKey);
+        expect(store.getState().commentSurfaceEpoch).toBe(preHoldEpoch + 1);
+      }
       act(() => {
         if (ending === "revision")
           putScene({ ...fresh, download_url: "/other-revision" }, 8);
@@ -254,8 +1021,13 @@ it.each([
         }
       });
       if (ending === "project") mounted.rerender(tree(otherId));
-      await waitFor(() => expect(output.dataset.preview).toBeUndefined());
-      if (ending === "session" || ending === "project")
+      if (!restamped && !lateCamera && !matrix)
+        await waitFor(() => expect(output.dataset.preview).toBeUndefined());
+      if (
+        ending === "session" ||
+        ending === "held-session" ||
+        ending === "project"
+      )
         expect(editor.signal.aborted).toBe(true);
       if (ending === "revision" || ending === "file" || ending === "project")
         expect(output.textContent).toBe(`/other-${ending}`);

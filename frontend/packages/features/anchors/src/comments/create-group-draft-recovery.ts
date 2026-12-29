@@ -4,7 +4,7 @@ import type { useCommentDraftRevision } from "./use-comment-draft-revision";
 import type { useCommentFileDraft } from "./use-comment-file-draft";
 import type {
   EditedGroupDraft,
-  SavedGroupContent,
+  SavedPlacementContent,
 } from "./use-comment-submission";
 
 export function createGroupDraftRecovery({
@@ -30,6 +30,7 @@ export function createGroupDraftRecovery({
   );
   return {
     busy,
+    composerId: draft.composerId,
     textVersion: draft.textVersion,
     projectLinkVersion: draft.projectLinkVersion,
     snapshot(): EditedGroupDraft | null | undefined {
@@ -51,7 +52,7 @@ export function createGroupDraftRecovery({
       annotation.restore(next.screenshot);
       return true;
     },
-    retainEditsAfterSave(sent: SavedGroupContent) {
+    retainEditsAfterSave(sent: SavedPlacementContent) {
       // Remove only assets from the confirmed message, not later picks or
       // screenshot edits. This is local cleanup, never another submission.
       const unrendered = draft.hasUnrenderedEdits();

@@ -137,3 +137,50 @@ it("arms the editable surface before a composer mounts, but not during mobile pl
   expect(hasOrdinaryCommentSurface(placing, true)).toBe(false);
   expect(hasOrdinaryCommentSurface(placing, false)).toBe(true);
 });
+
+it("retires an unrelated ordinary photo and its saved guard in the same store turn as a display-only After", async () => {
+  const { store, presentation, capture, read } = mount();
+  const unrelated = { kind: "comment", id: "unrelated" } as const;
+  store.setState({ mobilePointSelection: unrelated });
+  const invalidate = vi.fn();
+  capture.connect(invalidate, undefined, read, (owner) =>
+    readOrdinaryCommentScope(store, owner),
+  );
+  const photos = vi
+    .fn()
+    .mockReturnValueOnce({ pixels: "old" })
+    .mockReturnValueOnce({ pixels: "new" });
+  const retain = () => hasOrdinaryCommentSurface(store.getState(), false);
+  const forget = store.subscribe(() => {
+    if (!retain()) capture.recordDisplayed();
+  });
+  const signal = new AbortController().signal;
+  try {
+    capture.recordDisplayed(photos);
+    const oldScope = readOrdinaryCommentScope(store, unrelated);
+    expect(oldScope).toBeTypeOf("function");
+    const ordinary = capture.request(signal, unrelated);
+    expect(photos).toHaveBeenCalledOnce(); // WYSIWYG before any await or draw
+    await expect(ordinary).resolves.toEqual({ pixels: "old" });
+
+    store.setState({
+      pendingScenePreview: null,
+      heldCommentAfter: presentation,
+    });
+    const sameTurn = capture.request(signal, unrelated);
+    expect(oldScope && oldScope()).toBe(false);
+    expect(retain()).toBe(false);
+    await expect(sameTurn).rejects.toThrow(/not ready/i);
+    store.setState({ heldCommentAfter: null });
+    await expect(capture.request(signal, unrelated)).rejects.toThrow(
+      /not ready/i,
+    );
+    capture.recordDisplayed(photos);
+    await expect(capture.request(signal, unrelated)).resolves.toEqual({
+      pixels: "new",
+    });
+    expect(invalidate).not.toHaveBeenCalled();
+  } finally {
+    forget();
+  }
+});

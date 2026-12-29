@@ -1,4 +1,13 @@
 // Lifetimes of Playwright operations owned by the preview camera driver.
+export function matchesDiscoveryHold(gate, requestId, data) {
+  return (
+    !gate.released &&
+    requestId > gate.afterRequestId &&
+    data.scene_revision === gate.revision &&
+    (gate.identity === undefined || gate.identity === JSON.stringify(data))
+  );
+}
+
 export async function finishDiscoveryRoute(route, signal, holdResponse) {
   const canceled = Promise.withResolvers();
   const onAbort = () => canceled.resolve();

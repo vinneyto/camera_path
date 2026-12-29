@@ -105,7 +105,10 @@ export function DesktopCommentOverlay() {
             disabled={!!review}
             onReopen={() =>
               submission.reopenReview((target) =>
-                selectDesktopComment(target, { fromCoordinates: true }),
+                selectDesktopComment(target, {
+                  fromCoordinates: true,
+                  restoreDraft: true,
+                }),
               )
             }
             onDiscard={submission.discardReview}

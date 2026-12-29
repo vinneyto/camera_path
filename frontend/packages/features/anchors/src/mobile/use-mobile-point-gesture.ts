@@ -20,13 +20,18 @@ export function useMobilePointGesture(
   const canvas = useThree((state) => state.gl.domElement);
   const { events } = useViewportServices();
   const gesture = useRef<ReturnType<typeof createPointLongPress> | null>(null);
+  const ownsHit = useRef<() => boolean>(undefined);
   const allowed = useSceneWriteGuard();
-  const { isCommentPreviewHitCurrent } = useEditorActions();
+  const { isCommentPreviewHitCurrent, captureCommentSurface } =
+    useEditorActions();
   useOnSceneWriteRetirement(() => gesture.current?.reset());
   const canStartHold = useEffectEvent(() => canStart && allowed());
   const open = useEffectEvent(
     (point: Extract<MobilePointSelection, { kind: "surface" }>) => {
-      if (!point.hit.preview || isCommentPreviewHitCurrent(point.hit.preview))
+      if (
+        ownsHit.current?.() &&
+        (!point.hit.preview || isCommentPreviewHitCurrent(point.hit.preview))
+      )
         select(point);
     },
   );
@@ -44,7 +49,11 @@ export function useMobilePointGesture(
     let released: ReturnType<typeof hold.release> = null;
     const down = (event: PointerEvent) => {
       released = null;
-      hold.down(event, event.target === canvas && canStartHold());
+      const current = captureCommentSurface();
+      const starts = event.target === canvas && canStartHold() && current();
+      if (starts && event.isPrimary && event.pointerType === "touch")
+        ownsHit.current = current;
+      hold.down(event, starts);
     };
     const release = (event: PointerEvent) => {
       released = hold.release(event);
@@ -53,6 +62,7 @@ export function useMobilePointGesture(
       if (!released) return;
       const point = released;
       released = null;
+      if (!ownsHit.current?.()) return;
       // Focus within the native release to allow the iOS software keyboard.
       // Suppress the compatibility mouse event that could move focus to the scene.
       event.preventDefault();
@@ -78,10 +88,12 @@ export function useMobilePointGesture(
       window.removeEventListener("blur", hold.reset);
       hold.reset();
       gesture.current = null;
+      ownsHit.current = undefined;
     };
-  }, [canvas, enabled, events]);
+  }, [canvas, enabled, events, captureCommentSurface]);
 
   useSceneEvent("surfacePointerDown", ({ hit, event }) => {
+    if (!ownsHit.current?.()) return;
     const placement = hit.groupCommentPlacement;
     gesture.current?.hit(event.nativeEvent, {
       kind: "surface",

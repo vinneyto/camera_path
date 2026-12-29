@@ -45,7 +45,20 @@ const state = vi.hoisted(() => ({
 vi.mock(
   "@camera-path/actions/mutations/comment-pins/use-submit-comment-thread-message",
   () => ({
-    useSubmitCommentThreadMessage: () => ({ submit: state.submit }),
+    useSubmitCommentThreadMessage: () => ({
+      submit: state.submit,
+      async submitWithReceipt(
+        submission: unknown,
+        beforeDispatch?: () => void,
+      ) {
+        beforeDispatch?.();
+        return {
+          data: await state.submit(submission, beforeDispatch),
+          headers: new Headers({ ETag: '"1"' }),
+          pinMissing: false,
+        };
+      },
+    }),
   }),
 );
 vi.mock("@camera-path/scene-runtime/viewport/encode-scene-annotation", () => ({
@@ -224,12 +237,14 @@ function open(selection = surface) {
   return close;
 }
 
+const sessionId = "00000000-0000-4000-8000-000000000001";
 let client: QueryClient;
 beforeEach(() => {
   client = new QueryClient();
   client.setQueryData(editorSessionQueryKey, {
     username: "editor@example.test",
     user_id: "editor",
+    session_id: sessionId,
   });
   vi.clearAllMocks();
   state.canEdit = true;
@@ -405,6 +420,8 @@ it("opens a draft and saves at the selected hit", async () => {
   expect(state.submit).toHaveBeenCalledExactlyOnceWith(
     {
       kind: "create",
+      reviewedSessionId: sessionId,
+      canonicalSessionBoundSend: true,
       body: {
         position: [1, 2, 3],
         text: "Check here",

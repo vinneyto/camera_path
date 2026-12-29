@@ -22,7 +22,10 @@ import {
 import { DEPTH_OF_FIELD_AUTOFOCUS_LAYER } from "@camera-path/render-pipeline";
 import { SceneServicesProvider } from "@camera-path/scene-runtime/viewport/scene-services-provider";
 import { SceneFrameCapture } from "@camera-path/scene-runtime/viewport/scene-frame-capture";
-import { ViewportTimelineFrame } from "@camera-path/scene-runtime/viewport/viewport-timeline-frame";
+import {
+  ViewportTimelineFrame,
+  type ViewportTimelineSource,
+} from "@camera-path/scene-runtime/viewport/viewport-timeline-frame";
 import { resolveViewportTimelineVisibility } from "@camera-path/scene-runtime/viewport/resolve-viewport-timeline-visibility";
 import { composeTimelinePresentation } from "@camera-path/trajectory-math";
 import { evaluateTimelineVisibility } from "@camera-path/trajectory-math/lib/evaluate-timeline-visibility";
@@ -80,6 +83,21 @@ export function SceneContents({
   const modelSources = useProjectModelSources(projectId);
   const ownedReview = useSceneReview();
   const pending = usePendingScenePreview();
+  const heldCommentAfter = useSyncExternalStore(
+    store.subscribe,
+    () => store.getState().heldCommentAfter,
+    () => null,
+  );
+  const heldCommentAfterTrajectory = useSyncExternalStore(
+    store.subscribe,
+    () => store.getState().heldCommentAfterTrajectory,
+    () => null,
+  );
+  const heldCommentAfterCameraOnly = useSyncExternalStore(
+    store.subscribe,
+    () => store.getState().heldCommentAfterCameraOnly,
+    () => false,
+  );
   const ownedHandoff = useSceneApplyHandoff();
   const { activeTool } = useEditorTool();
   const pixelRequest = useSyncExternalStore(
@@ -143,6 +161,16 @@ export function SceneContents({
       ? pending.presentation
       : undefined;
   const successor = handoff?.successor;
+  const heldBridge =
+    !normalPreview &&
+    !handoff &&
+    !review &&
+    !capture &&
+    !pixelRequest &&
+    canEdit
+      ? heldCommentAfter
+      : null;
+  const heldDisplay = heldCommentAfterCameraOnly ? null : heldBridge;
   const canonicalObjects = sceneObjects.data?.data;
   const canonicalEtag = sceneObjects.data?.headers.get("ETag");
   // Sample saved leases when their query changes, without minting a new
@@ -243,14 +271,19 @@ export function SceneContents({
     takeover?.panoramaOwner === successorPanorama?.owner;
   const virtual = showingSuccessor
     ? successor
-    : (handoff?.held ?? normalPreview);
+    : (handoff?.held ?? normalPreview ?? heldDisplay ?? undefined);
   const after = review?.after ?? virtual;
+  const applyHeld = handoff?.held;
   const heldObjects = useMemo(
-    () => virtual && readPendingSceneRenderObjects(virtual),
-    [virtual, readPendingSceneRenderObjects],
+    () => applyHeld && readPendingSceneRenderObjects(applyHeld),
+    [applyHeld, readPendingSceneRenderObjects],
   );
   const virtualObjects =
-    virtual === replacement ? replacementObjects : heldObjects;
+    heldDisplay && virtual === heldDisplay
+      ? readPendingSceneRenderObjects(heldDisplay, undefined, canonicalObjects)
+      : virtual === replacement
+        ? replacementObjects
+        : heldObjects;
   const renderObjects =
     virtualObjects ??
     after?.objects ??
@@ -278,12 +311,16 @@ export function SceneContents({
   const visibilityTrajectory = holding
     ? lastPairedTrajectory
     : authoritativeTrajectory;
+  const [drawnVisibility, setDrawnVisibility] = useState<{
+    presentation: ScenePresentation;
+    source: ViewportTimelineSource;
+  }>();
   // The pending geometry can reparent or remove a saved target, but cannot
   // replace the visibility payload with the camera proposal's stored copy.
   // Keep the pairing stable through ordinary pose/store updates.
-  const visibilitySource = useMemo(() => {
+  const liveVisibilitySource = useMemo(() => {
     if (showingSuccessor) return successorVisibilitySource;
-    return !review && visibilityBase?.etag === displayEtag
+    return !heldDisplay && !review && visibilityBase?.etag === displayEtag
       ? readViewportTimelineVisibility({
           projectId,
           etag: displayEtag,
@@ -301,9 +338,17 @@ export function SceneContents({
     displayEtag,
     projectId,
     presented,
+    heldDisplay,
     showingSuccessor,
     successorVisibilitySource,
   ]);
+  // A reply may advance one cached query before the others. Do not apply a
+  // new revision's visibility or live clock to the old, display-only graph.
+  const visibilitySource = heldDisplay
+    ? drawnVisibility?.presentation === heldDisplay
+      ? drawnVisibility.source
+      : undefined
+    : liveVisibilitySource;
   const appearance = presented
     ? presented.appearance
     : review?.snapshot
@@ -322,13 +367,22 @@ export function SceneContents({
     : background;
   // Use the same committed presentation for the graph, line and camera pose.
   // The held store overlay is intentionally not advanced until the frame ack.
+  const exactNormalAfter =
+    canEdit && normalPreview && after === normalPreview && !pending?.before;
   const selectedTrajectory = (
-    handoff && !showingSuccessor
-      ? (handoff.heldTrajectory ?? undefined)
-      : (after?.trajectory ??
-        (showingSuccessor || capture
-          ? authoritativeTrajectory
-          : savedTrajectory.data?.data))
+    heldBridge
+      ? (heldCommentAfterTrajectory ?? undefined)
+      : handoff && !showingSuccessor
+        ? (handoff.heldTrajectory ?? undefined)
+        : (after?.trajectory ??
+          (showingSuccessor || capture
+            ? authoritativeTrajectory
+            : exactNormalAfter
+              ? (pending?.pairedCommentCamera ??
+                (pending?.etag === canonicalBase?.etag
+                  ? authoritativeTrajectory
+                  : undefined))
+              : savedTrajectory.data?.data))
   ) as
     | (CompiledTrajectory & Pick<ProjectedCompiledTrajectory, "lidar_timeline">)
     | undefined;
@@ -343,7 +397,12 @@ export function SceneContents({
         : selectedTrajectory,
     [selectedTrajectory, successorLidar],
   );
-  const frameReadOnly = !!(after?.trajectory || handoff || pixelRequest);
+  const frameReadOnly = !!(
+    heldBridge ||
+    after?.trajectory ||
+    handoff ||
+    pixelRequest
+  );
   const panorama = readScenePanorama(
     renderObjects,
     presented,
@@ -419,7 +478,9 @@ export function SceneContents({
           !state.sceneReview &&
           evidenceCurrent()
       : (state.sceneReview?.after ??
-          state.pendingScenePreview?.presentation) === stamp;
+          state.pendingScenePreview?.presentation ??
+          (!state.heldCommentAfterCameraOnly && state.heldCommentAfter)) ===
+          stamp;
   }
   function ownsSuccessorCandidate(stamp: ScenePresentation) {
     const state = store.getState();
@@ -518,8 +579,8 @@ export function SceneContents({
         value={{
           backend,
           dark,
-          interactive,
-          canEdit: canEdit && !review,
+          interactive: interactive && !heldDisplay,
+          canEdit: canEdit && !review && !heldDisplay,
           bottomInset,
           depthSupported,
           radius,
@@ -589,7 +650,10 @@ export function SceneContents({
               : undefined,
           // Include canonical Before; keep Apply and capture on their normal receipts.
           meshBoundsBeforeFrame:
-            canShowPending && !handoff && (!!normalPreview || !!pending.before),
+            !!heldDisplay ||
+            (canShowPending &&
+              !handoff &&
+              (!!normalPreview || !!pending.before)),
           reportPresentationBounds: (stamp, id, value, failure) => {
             if (!ownsPresentation(stamp)) return;
             // A returning owner must report fresh bounds. Its initial load is
@@ -661,11 +725,36 @@ export function SceneContents({
                 ? {
                     owner: timelineOwner,
                     source: visibilitySource,
-                    canSubmit: () =>
-                      holding
-                        ? store.getState().sceneApplyHandoff?.held === presented
-                        : evidenceCurrent() &&
-                          (!presented || ownsPresentation(presented)),
+                    retainPresentedVisibility: !!heldDisplay,
+                    canSubmit: () => {
+                      const live = store.getState();
+                      if (holding)
+                        return live.sceneApplyHandoff?.held === presented;
+                      if (heldDisplay)
+                        return (
+                          live.heldCommentAfter === heldDisplay &&
+                          !live.heldCommentAfterCameraOnly &&
+                          !live.pendingScenePreview &&
+                          !live.sceneApplyHandoff &&
+                          !live.sceneReview &&
+                          !frameCapture.readPixelRequest()
+                        );
+                      return (
+                        evidenceCurrent() &&
+                        (!presented || ownsPresentation(presented))
+                      );
+                    },
+                    capturePickAuthority: () => {
+                      const { commentSurfaceEpoch } = store.getState();
+                      return () => {
+                        const live = store.getState();
+                        return (
+                          !heldBridge &&
+                          !live.heldCommentAfter &&
+                          live.commentSurfaceEpoch === commentSurfaceEpoch
+                        );
+                      };
+                    },
                     readElapsedSeconds: () => store.getState().playback.elapsed,
                     report: (text) =>
                       setMessage(
@@ -683,7 +772,9 @@ export function SceneContents({
               .join(" ")})`}
             vignette={appearance?.vignette}
             trajectory={frameTrajectory ?? null}
-            readOnlyReview={!!review}
+            // Stamp the sampled graph as read-only, even if the bridge ends
+            // between frame admission and the completed native draw.
+            readOnlyReview={!!review || !!heldBridge}
             captureOnly={!!capture}
             readCommentScope={(selection) =>
               canEdit
@@ -702,6 +793,8 @@ export function SceneContents({
               canEdit &&
               !review &&
               !handoff &&
+              !heldBridge &&
+              !store.getState().heldCommentAfter &&
               after === side &&
               presentedAssetsReady(visibility) &&
               !!canonicalBase &&
@@ -755,17 +848,49 @@ export function SceneContents({
                 });
             }}
             onReducedFrame={(stamp) => {
-              if (!handoff && stamp === after)
+              if (
+                !handoff &&
+                !heldBridge &&
+                !store.getState().heldCommentAfter &&
+                stamp === after &&
+                ownsPresentation(stamp)
+              )
                 invalidateSceneReviewFrame(stamp);
             }}
-            onReviewFrame={(stamp, trajectory, rendererCurrent, visibility) => {
+            onReviewFrame={(
+              stamp,
+              trajectory,
+              rendererCurrent,
+              visibility,
+              drawnSource,
+            ) => {
               if (
                 !pixelRequest &&
                 !frameCapture.readPixelRequest() &&
                 !handoff &&
-                stamp === after
+                !heldBridge &&
+                !store.getState().heldCommentAfter &&
+                stamp === after &&
+                ownsPresentation(stamp)
               ) {
                 const ready = presentedAssetsReady(visibility);
+                if (
+                  exactNormalAfter &&
+                  ready &&
+                  drawnSource === visibilitySource &&
+                  evidenceCurrent()
+                ) {
+                  if (drawnSource) {
+                    if (
+                      drawnVisibility?.presentation !== stamp ||
+                      drawnVisibility.source !== drawnSource
+                    )
+                      setDrawnVisibility({
+                        presentation: stamp,
+                        source: drawnSource,
+                      });
+                  } else if (drawnVisibility) setDrawnVisibility(undefined);
+                }
                 if (visibility && !ready && pending?.rendered)
                   invalidateSceneReviewFrame(stamp);
                 recordSceneReviewFrame(

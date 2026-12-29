@@ -16,7 +16,8 @@ interface CommentRecoveryProps {
     | "dismissDeletedPin"
     | "confirmedGroupSave"
     | "dismissConfirmedGroupSave"
-    | "checkGroupReceipt"
+    | "canCheckOriginal"
+    | "checkOriginalReceipt"
     | "recoveryCopies"
     | "retireAttempt"
     | "dismissRecoveryCopy"
@@ -24,6 +25,7 @@ interface CommentRecoveryProps {
   onRetry: () => void;
   preparingGroupDraft?: boolean;
   onRestoreEditedDraft?: (id: string) => void;
+  restoreOrdinarySurface?: boolean;
 }
 
 export function CommentRecovery({
@@ -31,10 +33,16 @@ export function CommentRecovery({
   onRetry,
   preparingGroupDraft,
   onRestoreEditedDraft,
+  restoreOrdinarySurface = false,
 }: CommentRecoveryProps) {
   const review = useSceneReviewActive();
-  const { attempt, deletedPin, recoveryCopies, confirmedGroupSave } =
-    submission;
+  const {
+    attempt,
+    deletedPin,
+    recoveryCopies,
+    confirmedGroupSave,
+    canCheckOriginal,
+  } = submission;
   return (
     <div className="space-y-1 text-xs">
       {deletedPin ? (
@@ -57,13 +65,15 @@ export function CommentRecovery({
       ) : attempt ? (
         <>
           <p role="alert" className="text-destructive">
-            {attempt.savedGroupPinId
+            {attempt.savedPinId && attempt.receiptCheck !== "confirmed"
               ? "The original comment was saved. Check whether its pin is still active, or continue with a new comment."
-              : attempt.groupContact
-                ? "Could not confirm the save. Check the original save without sending it again, or continue with a new comment."
-                : attempt.assertDispatch
-                  ? "Could not confirm the save. Check the thread to see whether it was saved before sending the same text again."
-                  : "Could not confirm the save. Retry the original comment before sending another one."}
+              : attempt.receiptCheck === "confirmed"
+                ? "The original comment was saved. You can continue with a new comment."
+                : canCheckOriginal
+                  ? "Could not confirm the save. Check the original save without sending it again, or continue with a new comment."
+                  : attempt.assertDispatch
+                    ? "Could not confirm the save. Check the thread to see whether it was saved before sending the same text again."
+                    : "Could not confirm the save. Retry the original comment before sending another one."}
           </p>
           <p
             className="line-clamp-2 wrap-anywhere"
@@ -79,14 +89,14 @@ export function CommentRecovery({
                 .join(", ")}
             </p>
           ) : null}
-          {attempt.groupContact && (
+          {canCheckOriginal && (
             <>
-              {attempt.receiptCheck && (
+              {attempt.receiptCheck && attempt.receiptCheck !== "confirmed" && (
                 <p role="status">
                   {attempt.receiptCheck === "checking"
                     ? "Checking the original save…"
                     : attempt.receiptCheck === "absent"
-                      ? attempt.savedGroupPinId
+                      ? attempt.savedPinId
                         ? "No active pin was found for the saved comment."
                         : "No saved comment was found. The original request may still complete."
                       : attempt.receiptCheck === "stale"
@@ -94,15 +104,17 @@ export function CommentRecovery({
                         : "Could not check the original save."}
                 </p>
               )}
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                disabled={!!review || attempt.receiptCheck === "checking"}
-                onClick={() => void submission.checkGroupReceipt()}
-              >
-                Check original save
-              </Button>
+              {attempt.receiptCheck !== "confirmed" && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={!!review || attempt.receiptCheck === "checking"}
+                  onClick={() => void submission.checkOriginalReceipt()}
+                >
+                  Check original save
+                </Button>
+              )}
             </>
           )}
           {!attempt.retired && (
@@ -116,13 +128,16 @@ export function CommentRecovery({
               Retry original comment
             </Button>
           )}
-          {(attempt.assertDispatch || attempt.groupContact) && (
+          {(attempt.assertDispatch ||
+            attempt.groupContact ||
+            (attempt.surfaceCurrent && attempt.retired)) && (
             <Button
               type="button"
               size="sm"
               variant="outline"
               disabled={
-                !!review || Boolean(attempt.groupContact && preparingGroupDraft)
+                !!review ||
+                Boolean(attempt.ownsSurfaceComposer && preparingGroupDraft)
               }
               onClick={submission.retireAttempt}
             >
@@ -145,11 +160,13 @@ export function CommentRecovery({
         </>
       )}
       {recoveryCopies.map(
-        ({ id, text, attachments, editedDraft, wasSaved }) => (
+        ({ id, text, attachments, editedDraft, wasSaved, ordinarySurface }) => (
           <div key={id} className="space-y-1">
             <p role="status" className="text-muted-foreground">
               {editedDraft
-                ? "Newer unsent draft kept separately. Pick a fresh group surface to restore it."
+                ? ordinarySurface
+                  ? "Newer unsent draft kept separately. Pick a fresh surface to restore it."
+                  : "Newer unsent draft kept separately. Pick a fresh group surface to restore it."
                 : wasSaved
                   ? "Original saved version kept below."
                   : "Original text kept below. Check the thread to see whether it was saved."}
@@ -178,17 +195,18 @@ export function CommentRecovery({
                   </p>
                 ) : null}
                 {editedDraft.screenshot && <p>Draft screenshot kept.</p>}
-                {onRestoreEditedDraft && (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    disabled={!!review}
-                    onClick={() => onRestoreEditedDraft(id)}
-                  >
-                    Restore newer draft here
-                  </Button>
-                )}
+                {onRestoreEditedDraft &&
+                  restoreOrdinarySurface === !!ordinarySurface && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={!!review}
+                      onClick={() => onRestoreEditedDraft(id)}
+                    >
+                      Restore newer draft here
+                    </Button>
+                  )}
               </>
             )}
             <Button
