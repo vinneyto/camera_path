@@ -3,6 +3,10 @@ import { access, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { chromium } from "playwright";
+import {
+  discoveryGates,
+  installAfterSettlement,
+} from "./comment-after-send-witness.mjs";
 
 // Synthetic text-only fixture. The natural revision refresh and real 201 are
 // held independently; neither the reads nor the accepted writes are fabricated.
@@ -19,8 +23,10 @@ const writes = [];
 const faults = [];
 const sends = [];
 const checks = { writes, sends, faults, binaryRequests, binaryResponses };
-const matching = new WeakMap();
+const initialRevision = Number(cfg.etag.slice(1, -1));
+const gates = discoveryGates(initialRevision, texts.length);
 const inFlight = new Set();
+const lifetime = new AbortController();
 let active;
 let pin;
 let page;
@@ -35,13 +41,13 @@ async function report(name, data) {
 async function waitForReader(i) {
   const deadline = performance.now() + 16_000;
   const file = join(output, `release-${i}`);
-  while (performance.now() < deadline) {
+  while (performance.now() < deadline && !lifetime.signal.aborted) {
     try {
       await access(file);
       return;
     } catch (error) {
       if (error.code !== "ENOENT") throw error;
-      await delay(35);
+      await delay(35, undefined, { signal: lifetime.signal });
     }
   }
   throw new Error(
@@ -209,6 +215,11 @@ function observeFrames(selector) {
   }
   window.requestAnimationFrame = (callback) =>
     raf((now) => {
+      const started = performance.now();
+      const canvas =
+        witness.phase?.startsWith("release-discovery") &&
+        document.querySelector(selector);
+      const before = canvas && window.afterSettlement.read(canvas);
       try {
         return callback(now);
       } finally {
@@ -219,6 +230,15 @@ function observeFrames(selector) {
             number: ++count,
             owner: owners.get(gl),
             at: performance.now(),
+            started,
+            nativeBefore: gl.canvas === canvas ? before?.sequence : null,
+            observation:
+              witness.phase &&
+              window.afterSettlement.completed(
+                gl.canvas,
+                gl.canvas === canvas ? before : null,
+                started,
+              ),
             phase: witness.phase,
             green: green.length,
             ...paint,
@@ -264,6 +284,7 @@ try {
     },
   ]);
   await context.addInitScript(observeFrames, canvasSelector);
+  await context.addInitScript(installAfterSettlement, discovery);
   page = await context.newPage();
   page.setDefaultTimeout(13_000);
   page.on("pageerror", (error) => faults.push(error.message));
@@ -283,13 +304,8 @@ try {
       binaryResponses.push(response.status());
     }
   });
-  page.on("requestfinished", (request) => {
-    const held = matching.get(request);
-    if (held) held.send.delivered.resolve(held.data);
-  });
   page.on("requestfailed", (request) => {
-    const held = matching.get(request);
-    if (held) held.send.cancelled++;
+    gates.cancel(request);
   });
   const cdp = await context.newCDPSession(page);
   await cdp.send("Network.enable");
@@ -340,6 +356,24 @@ try {
       await handle.dispose();
     }
   }
+  async function settledAfter(expected) {
+    const handle = await page.waitForFunction(
+      ([selector, expected]) => {
+        if (!document.querySelector(selector)) return false;
+        const frame = window.afterSendWitness.frames.find((candidate) =>
+          window.afterSettlement.qualifies(candidate, expected),
+        );
+        return frame && { frame, pose: window.editor.getCamera() };
+      },
+      [canvasSelector, expected],
+      { timeout: 8500 },
+    );
+    try {
+      return await handle.jsonValue();
+    } finally {
+      await handle.dispose();
+    }
+  }
   function dispatchReceipt(path, body, response, revision) {
     const etag = response.headers().etag;
     assert.equal(etag, `"${revision}"`);
@@ -354,10 +388,10 @@ try {
   await page.route(`${origin}/api/v1/**`, (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
-    const send = active;
     const method = request.method();
     async function handle() {
       if (method !== "GET") {
+        const send = active;
         writes.push([method, path]);
         assert.ok(
           send?.permit && method === "POST" && path === send.path,
@@ -427,32 +461,23 @@ try {
         !path.startsWith(`${api}/comment-pins/thread-receipts/`),
         "Ordinary Send did not need receipt recovery",
       );
-      if (path !== discovery || !send) return route.continue();
-      const response = await route.fetch({ maxRetries: 0, maxRedirects: 0 });
-      assert.equal(response.status(), 200);
-      const data = await response.json();
-      if (data.scene_revision === send.revision) {
-        // If a natural refresh supersedes a request, none of its successors
-        // may bypass this gate. A cancelled request is not a delivered result.
-        matching.set(request, { send, data });
-        send.held.resolve(data);
-        send.matches++;
-        await send.release.promise;
-      } else {
-        assert.ok(
-          data.scene_revision < send.revision,
-          "Unexpected scene revision in disposable project",
-        );
+      if (path !== discovery) return route.continue();
+      const entry = gates.enroll(request);
+      const response = await route.fetch({
+        maxRetries: 0,
+        maxRedirects: 0,
+        timeout: 10_000,
+      });
+      if (!(await gates.admit(entry, response)) || entry.failed || closing) {
+        await route.abort().catch(() => {});
+        return;
       }
-      try {
-        await route.fulfill({ response });
-      } catch (error) {
-        if (request.failure()?.errorText !== "net::ERR_ABORTED") throw error;
-      }
+      return route.fulfill({ response });
     }
     const job = handle()
       .catch(async (error) => {
-        if (!closing) faults.push(error.message);
+        if (!closing && request.failure()?.errorText !== "net::ERR_ABORTED")
+          faults.push(error.message);
         await route.abort().catch(() => {});
       })
       .finally(() => inFlight.delete(job));
@@ -563,16 +588,13 @@ try {
     const path = i === 0 ? create : `${api}/comment-pins/${pin}/thread`;
     await field.fill(text);
     assert.equal(await field.inputValue(), text);
+    const revision = initialRevision + i + 1;
+    const gate = gates.arm(revision);
     const send = (active = {
       i,
       path,
       permit: true,
-      matches: 0,
-      cancelled: 0,
-      revision: Number(cfg.etag.slice(1, -1)) + i + 1,
-      held: Promise.withResolvers(),
-      release: Promise.withResolvers(),
-      delivered: Promise.withResolvers(),
+      revision,
     });
     await phase(`before-send-${i}`);
     await completed(2);
@@ -580,6 +602,10 @@ try {
     assert.ok(
       !unreadable(beforeSend.frame),
       `No visible After before Send ${i + 1}`,
+    );
+    assert.ok(
+      beforeSend.frame.observation?.presentation,
+      "No mounted After presentation witness",
     );
     const received = page.waitForResponse(
       (response) =>
@@ -596,7 +622,7 @@ try {
     ]);
     const after201 = await frameStats();
     const held = await within(
-      send.held.promise,
+      gate.held,
       `No natural revision-${send.revision} discovery`,
       8500,
     );
@@ -612,15 +638,7 @@ try {
     await completed();
     const beforeDiscoveryRelease = await frameStats();
     await phase(`release-discovery-${i}`);
-    send.release.resolve();
-    assert.deepEqual(
-      await within(
-        send.delivered.promise,
-        `Discovery ${send.revision} never completed in Chromium`,
-        8500,
-      ),
-      held,
-    );
+    gate.release();
     await page.getByText(text, { exact: true }).waitFor();
     await page.waitForURL(`${origin}/projects/${project}/comment/${pin}`);
     await page.waitForFunction(
@@ -628,13 +646,29 @@ try {
         document.querySelector('button[aria-label="Send comment"]')?.disabled,
     );
     assert.equal(await field.inputValue(), "");
-    await completed();
-    const settled = await frameStats();
+    const proposal = cfg.discovery.proposals[0];
+    const settled = await settledAfter({
+      revision,
+      peers,
+      proposal: proposal.proposal_id,
+      proposalRevision: proposal.revision,
+      object: proposal.operations[0].object_id,
+      owner: baseline.frame.owner,
+      afterSample: beforeDiscoveryRelease.count,
+      afterNative: beforeDiscoveryRelease.frame.observation?.sequence,
+      previousPresentation: beforeSend.frame.observation.presentation,
+    }).catch((error) => {
+      throw new Error(
+        `Send ${i + 1}: no exposed ordinary After acknowledgement for revision ${revision} after live discovery confirmation`,
+        { cause: error },
+      );
+    });
+    await completed(2);
     sends.push({
       receiver: pin,
       revision: send.revision,
-      matches: send.matches,
-      cancelled: send.cancelled,
+      matches: gate.matches,
+      cancelled: gate.cancelled,
       beforeSend,
       before201Release: send.before201Release,
       after201,
@@ -713,12 +747,20 @@ try {
   throw error;
 } finally {
   closing = true;
-  active?.release.resolve();
-  await browser.close();
-  await within(
-    Promise.allSettled(inFlight),
-    "Outstanding browser routes at teardown",
-    2500,
-  ).catch(() => {});
-  await report("continuity.json", checks);
+  lifetime.abort();
+  gates.close();
+  if (page)
+    checks.discovery = await page
+      .evaluate(() => window.afterSettlement?.discoveryLog())
+      .catch(() => undefined);
+  try {
+    await browser.close();
+    await within(
+      Promise.allSettled(inFlight),
+      "Outstanding browser routes at teardown",
+      2500,
+    );
+  } finally {
+    await report("continuity.json", checks);
+  }
 }
