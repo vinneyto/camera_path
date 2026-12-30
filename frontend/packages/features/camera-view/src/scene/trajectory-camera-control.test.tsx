@@ -1,7 +1,12 @@
 // @vitest-environment happy-dom
-import { cleanup, render } from "@testing-library/react";
+import {
+  createEditorActions,
+  EditorActionsProvider,
+} from "@camera-path/actions";
+import { createEditorStore, EditorStoreProvider } from "@camera-path/store";
+import { act, cleanup, render } from "@testing-library/react";
 import { useLayoutEffect } from "react";
-import { PerspectiveCamera, Quaternion, Vector3 } from "three";
+import { Euler, PerspectiveCamera, Quaternion, Vector3 } from "three";
 import { afterEach, expect, it, vi } from "vitest";
 import { TrajectoryPoseProvider } from "@camera-path/scene-runtime/viewport/trajectory-pose-provider";
 import {
@@ -14,7 +19,6 @@ import { TrajectoryCameraControl } from "./trajectory-camera-control";
 
 const tick = vi.hoisted(() => ({
   camera: null as PerspectiveCamera | null,
-  elapsed: 0,
   callbacks: new Map<number, () => void>(),
 }));
 vi.mock("@react-three/fiber", () => ({
@@ -30,14 +34,6 @@ vi.mock("@react-three/fiber", () => ({
     }, [frame, priority]);
   },
 }));
-vi.mock("@camera-path/store", () => ({
-  useEditorStoreApi: () => ({
-    getState: () => ({
-      camera: { cameraMode: "trajectory" },
-      playback: { elapsed: tick.elapsed },
-    }),
-  }),
-}));
 afterEach(cleanup);
 
 const offsets = { yaw_deg: 30, pitch_deg: 19, roll_deg: -13 };
@@ -51,6 +47,9 @@ const authored = {
 } as const;
 
 function mountCamera() {
+  const store = createEditorStore();
+  const actions = createEditorActions(store);
+  actions.setCameraMode("trajectory");
   const camera = new PerspectiveCamera();
   camera.position.set(1, 2, 7);
   camera.lookAt(1, 4, 0);
@@ -62,18 +61,24 @@ function mountCamera() {
   });
   const manual = pose();
   const view = (trajectory: CompiledTrajectory, active: boolean) => (
-    <TrajectoryPoseProvider trajectory={trajectory}>
-      {active && <TrajectoryCameraControl />}
-    </TrajectoryPoseProvider>
+    <EditorStoreProvider store={store}>
+      <EditorActionsProvider actions={actions}>
+        <TrajectoryPoseProvider trajectory={trajectory}>
+          {active && <TrajectoryCameraControl />}
+        </TrajectoryPoseProvider>
+      </EditorActionsProvider>
+    </EditorStoreProvider>
   );
   const mount = render(view(route, true));
   return {
+    actions,
+    store,
     manual,
     pose,
     update: (trajectory: CompiledTrajectory, active = true) =>
       mount.rerender(view(trajectory, active)),
     seek: (elapsed: number) => {
-      tick.elapsed = elapsed;
+      store.setState((state) => ({ playback: { ...state.playback, elapsed } }));
       tick.callbacks.get(-2)?.();
       tick.callbacks.get(-1)?.();
       return pose();
@@ -197,5 +202,61 @@ it.each(["project", "route", "aim"] as const)(
       orientation: desired.toArray(),
       up: new Vector3(0, 1, 0).applyQuaternion(desired).toArray(),
     });
+  },
+);
+
+it("holds position and restores the authored orientation after looking around", () => {
+  const { actions, seek } = mountCamera();
+  const authoredPose = seek(2);
+  act(() => actions.toggleTouchCameraLook());
+  expect(
+    new Quaternion(...seek(2).orientation).angleTo(
+      new Quaternion(...authoredPose.orientation),
+    ),
+  ).toBeLessThan(1e-6);
+  act(() => actions.moveTouchCameraLook(0.4, -0.3));
+  const turnedPose = seek(4);
+  expect(turnedPose.position).toEqual(authoredPose.position);
+  expect(turnedPose.orientation).not.toEqual(authoredPose.orientation);
+  act(() => actions.endTouchCameraLook());
+  expect(seek(2)).toEqual(authoredPose);
+});
+
+it("restores the complete entry pose when the route loses its authored camera driver", () => {
+  const { actions, seek, update } = mountCamera();
+  const entry = seek(2);
+  act(() => actions.toggleTouchCameraLook());
+  act(() => actions.moveTouchCameraLook(0.5, 0.25));
+  expect(seek(2).orientation).not.toEqual(entry.orientation);
+  update({
+    ...route,
+    revision: 2,
+    timeline: { ...route.timeline!, camera_progress: null },
+  });
+  act(() => actions.endTouchCameraLook());
+  expect(seek(2)).toEqual(entry);
+  expect(seek(3)).toEqual(entry);
+});
+
+it.each([-1, 1])(
+  "clamps stored pitch and reacts immediately when reversing at pole %s",
+  (direction) => {
+    const { actions, store, seek } = mountCamera();
+    seek(2);
+    act(() => actions.toggleTouchCameraLook());
+    const origin = store.getState().touchCameraLook?.originPitch;
+    expect(origin).not.toBeNull();
+    act(() => actions.moveTouchCameraLook(0, direction * 10));
+    const limit = direction * (Math.PI / 2 - 0.001);
+    expect(store.getState().touchCameraLook?.pitch).toBeCloseTo(
+      limit - origin!,
+    );
+    const pitchAt = () =>
+      new Euler(0, 0, 0, "YXZ").setFromQuaternion(
+        new Quaternion(...seek(2).orientation),
+      ).x;
+    expect(pitchAt()).toBeCloseTo(limit, 5);
+    act(() => actions.moveTouchCameraLook(0, -direction * 0.05));
+    expect(pitchAt()).toBeCloseTo(limit - direction * 0.05, 5);
   },
 );

@@ -207,8 +207,10 @@ test("only a saved draft handoff navigates, preserving the action's exact select
   expect(route.push).not.toHaveBeenCalled();
   act(() => actions.setCameraMode("trajectory"));
   act(() => actions.selectMobilePoint(touchDraft));
-  expect(mobile()).toBeNull();
+  expect(mobile()).toBe(touchDraft);
+  expect(store.getState().camera.cameraMode).toBe("trajectory");
   expect(route.push).not.toHaveBeenCalled();
+  act(() => actions.closeMobilePoint(touchDraft));
   const savedAtPlayhead = saved("b");
   act(() => actions.selectMobilePoint(savedAtPlayhead));
   expect(mobile()).toBe(savedAtPlayhead);

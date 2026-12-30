@@ -51,6 +51,7 @@ type PlacementDraft = Extract<
 >;
 type CommentFrame = {
   readonly presentation: ScenePresentation;
+  readonly cameraMode: EditorState["camera"]["cameraMode"];
   readonly rendererCurrent?: () => boolean;
   trajectory: SceneApplyHandoff["heldTrajectory"];
   suspendedHit?: CommentPreviewHit;
@@ -592,7 +593,7 @@ export function createPendingScenePreviewActions(
     return snapshot;
   }
 
-  function currentCommentPresentation() {
+  function currentCommentPlacementPresentation() {
     const state = store.getState();
     const draft = current();
     if (
@@ -600,9 +601,12 @@ export function createPendingScenePreviewActions(
       editor(draft.access.projectId) !== draft.access ||
       state.sceneReview ||
       state.sceneApplyHandoff ||
-      state.playback.playing ||
-      state.camera.cameraMode !== "orbit" ||
-      (state.tool.activeTool !== null && state.tool.activeTool !== "comment")
+      state.heldCommentAfter ||
+      (state.camera.cameraMode === "orbit"
+        ? state.playback.playing ||
+          (state.tool.activeTool !== null &&
+            state.tool.activeTool !== "comment")
+        : state.tool.activeTool !== null)
     )
       return;
     return state.pendingScenePreview?.presentation;
@@ -611,11 +615,19 @@ export function createPendingScenePreviewActions(
   function currentCommentFrame() {
     if (
       commentFrame &&
-      (commentFrame.presentation !== currentCommentPresentation() ||
+      (commentFrame.presentation !== currentCommentPlacementPresentation() ||
+        commentFrame.cameraMode !== store.getState().camera.cameraMode ||
         commentFrame.rendererCurrent?.() === false)
     )
       commentFrame = undefined;
     return commentFrame;
+  }
+
+  function currentCommentAfterRefreshFrame() {
+    const state = store.getState();
+    // Placement in Camera View does not grant the Orbit-only Send bridge.
+    if (state.camera.cameraMode === "orbit" && !state.playback.playing)
+      return currentCommentFrame();
   }
 
   function isCommentPreviewHitCurrent(hit: CommentPreviewHit) {
@@ -1035,9 +1047,10 @@ export function createPendingScenePreviewActions(
       // TanStack may queue the mutation. Do not select whatever After happens
       // to be painted when that older submission finally reaches transport.
       const basis = current();
-      const frame = currentCommentFrame();
+      const frame = currentCommentAfterRefreshFrame();
       if (!basis || !frame?.rendererCurrent?.()) return;
-      return () => current() === basis && currentCommentFrame() === frame;
+      return () =>
+        current() === basis && currentCommentAfterRefreshFrame() === frame;
     },
     beginCommentAfterRefresh(
       projectId: string,
@@ -1051,7 +1064,7 @@ export function createPendingScenePreviewActions(
       // renderer has already shown the exact composed After; never a draft
       // side, an unpainted graph, or a proposed camera/marker/pipeline frame.
       const basis = current();
-      const frame = currentCommentFrame();
+      const frame = currentCommentAfterRefreshFrame();
       const preview = store.getState().pendingScenePreview;
       if (
         commentAfter ||
@@ -1482,7 +1495,7 @@ export function createPendingScenePreviewActions(
     ) {
       const state = store.getState();
       const preview = state.pendingScenePreview;
-      if (presentation === currentCommentPresentation()) {
+      if (presentation === currentCommentPlacementPresentation()) {
         const previous = currentCommentFrame();
         const sameRenderer =
           previous && previous.rendererCurrent === rendererCurrent;
@@ -1491,7 +1504,12 @@ export function createPendingScenePreviewActions(
         if (!assetsReady) {
           if (!sameRenderer || !previous.suspendedHit) commentFrame = undefined;
         } else if (!sameRenderer || previous.suspendedHit) {
-          commentFrame = { presentation, rendererCurrent, trajectory };
+          commentFrame = {
+            presentation,
+            cameraMode: state.camera.cameraMode,
+            rendererCurrent,
+            trajectory,
+          };
           if (sameRenderer && previous.suspendedHit)
             commentHits.set(previous.suspendedHit, commentFrame);
         } else previous.trajectory = trajectory;
