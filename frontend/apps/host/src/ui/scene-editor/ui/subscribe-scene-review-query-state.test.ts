@@ -11,11 +11,13 @@ it("does not synchronously retire a review while useQuery constructs or updates 
     queryFn: async () => 1,
     enabled: false,
   });
-  observer.getOptimisticResult({
-    queryKey: ["history", 2],
-    queryFn: async () => 2,
-    enabled: false,
-  });
+  observer.getOptimisticResult(
+    client.defaultQueryOptions({
+      queryKey: ["history", 2],
+      queryFn: async () => 2,
+      enabled: false,
+    }),
+  );
   observer.setOptions({
     queryKey: ["history", 1],
     queryFn: async () => 1,
