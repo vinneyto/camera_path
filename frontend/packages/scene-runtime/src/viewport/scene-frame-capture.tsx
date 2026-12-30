@@ -45,6 +45,7 @@ export function SceneFrameCapture({
   canCopyPixels,
   canCopyAdmittedComparison,
   readCommentScope,
+  readCommentElapsed,
   readOrdinaryCommentScope,
   canRetainOrdinaryPhoto,
   observeOrdinaryPhotoSurface,
@@ -73,6 +74,7 @@ export function SceneFrameCapture({
     visibility?: EffectiveVisibility,
   ) => boolean;
   readCommentScope?: (selection?: object) => CommentFrameScope | undefined;
+  readCommentElapsed?: () => number | undefined;
   readOrdinaryCommentScope?: ReadOrdinaryCommentScope;
   canRetainOrdinaryPhoto?: () => boolean;
   observeOrdinaryPhotoSurface?: (listener: () => void) => () => void;
@@ -127,6 +129,7 @@ export function SceneFrameCapture({
     reduced?: boolean;
     visibility?: EffectiveVisibility;
     timelineSource?: ViewportTimelineSource;
+    commentElapsed?: number;
     pixelsReadyFor?: ReadyPixels;
     readyHandoff?: ScenePresentation;
   }>(undefined);
@@ -265,6 +268,7 @@ export function SceneFrameCapture({
         readOnlyReview,
         captureOnly,
         timelineSource: timeline?.source,
+        commentElapsed: readCommentElapsed?.(),
         pixelsReadyFor,
         readyHandoff,
       };
@@ -403,7 +407,7 @@ export function SceneFrameCapture({
       // The default preview uses the live camera. Pose/frame observers do
       // not need canonical pixels, while a historical review is isolated.
       if (!presented.readOnlyReview && !presented.reduced)
-        frameCapture.recordView(view);
+        frameCapture.recordView(view, presented.commentElapsed);
       if (presented.reduced) releaseAdmitted();
       if (
         !presented.reduced &&

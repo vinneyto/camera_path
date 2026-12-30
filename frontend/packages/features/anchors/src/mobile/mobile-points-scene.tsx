@@ -37,10 +37,11 @@ export function MobilePointsScene({
   const dropOffsets = useTimelineCommentOffsets();
   const { selectMobilePoint } = useEditorActions();
   const { playing } = usePlaybackState();
-  const show = mobile && orbit && !playing;
+  const show = mobile;
+  const placing = show && orbit && !playing;
   const query = useCommentPins(show);
   useMobilePointGesture(
-    show && canEdit && activeTool === null,
+    placing && canEdit && activeTool === null,
     !selection,
     selectMobilePoint,
   );
@@ -96,6 +97,7 @@ export function MobilePointsScene({
               drag?.preview?.id === pin.id && drag.preview.icon === "anchor"
             }
             dragPointer={
+              placing &&
               canEdit &&
               (pin.preview_proposal_id ||
                 !dropOffsets?.has(pin.scene_object_id ?? ""))

@@ -424,7 +424,7 @@ export async function verifyPlaybackOnly({
       await page.waitForFunction(
         () => window.readReviewFrame().playback.elapsed > 40,
       );
-      await marker.waitFor({ state: "hidden" });
+      await marker.waitFor({ state: "visible" });
 
       phase = "last DOF removal and isolated LiDAR background retry exhaustion";
       lidarUnavailable = true;
@@ -598,7 +598,7 @@ export async function verifyPlaybackOnly({
       await page.waitForFunction(
         () => window.readReviewFrame().playback.elapsed > 40,
       );
-      await marker.waitFor({ state: "hidden" });
+      await marker.waitFor({ state: "visible" });
       await page.evaluate(() => {
         window.lidarCatchupDocument = true;
       });
@@ -941,7 +941,7 @@ export async function verifyPlaybackOnly({
         cameraMode === "orbit" && playback.playing && playback.elapsed > 40
       );
     });
-    await marker.waitFor({ state: "hidden" });
+    await marker.waitFor({ state: "visible" });
     const removedFocus = await patch({ depth_of_field: "legacy" });
     assert.equal(removedFocus.timeline.depth_of_field, "legacy");
     await page.waitForFunction((tag) => {

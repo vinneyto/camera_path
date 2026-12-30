@@ -128,6 +128,9 @@ export class ViewportTimelineFrame {
     while (root && !viewportTimelinePlacements.has(root)) root = root.parent;
     if (!root) return;
     const placement = root;
+    const geometry = this.pickGeometry;
+    const authorized = this.canPick;
+    const source = this.hitSource;
     const lease = this.hitLeases.get(placement);
     if (!lease) return;
     return Object.assign(
@@ -135,7 +138,14 @@ export class ViewportTimelineFrame {
         this.pickCurrent() &&
         this.hitLeases.get(placement) === lease &&
         isViewportPickVisible(this.scene, object),
-      { toAssembled: this.pickGeometry.assembledTransform(placement) },
+      {
+        toAssembled: geometry.assembledTransform(placement),
+        retainsContact: () =>
+          !!source &&
+          this.hitSource?.revision === source.revision &&
+          authorized?.() !== false &&
+          geometry.retainsContact(object, placement),
+      },
     );
   };
 

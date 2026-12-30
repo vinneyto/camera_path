@@ -93,10 +93,8 @@ export function createEditorActions(store: EditorStoreApi) {
         return state;
       if (
         target?.kind === "comment" &&
-        ((state.tool.activeTool !== null &&
-          state.tool.activeTool !== "comment") ||
-          state.camera.cameraMode !== "orbit" ||
-          state.playback.playing)
+        state.tool.activeTool !== null &&
+        state.tool.activeTool !== "comment"
       )
         return state;
       const same = current?.kind === target?.kind && current?.id === target?.id;
@@ -645,10 +643,10 @@ export function createEditorActions(store: EditorStoreApi) {
       store.setState((state) => {
         if (
           state.tool.activeTool !== null ||
-          state.camera.cameraMode !== "orbit" ||
-          state.playback.playing ||
           (selection.kind === "surface" &&
-            (state.sceneReview ||
+            (state.camera.cameraMode !== "orbit" ||
+              state.playback.playing ||
+              state.sceneReview ||
               state.mobilePointSelection ||
               !admitCommentSurface(
                 selection.hit,

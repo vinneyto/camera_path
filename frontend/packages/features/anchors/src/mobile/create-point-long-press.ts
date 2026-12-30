@@ -46,7 +46,7 @@ export function createPointLongPress(
       if (pointers.size !== 1) cancel();
       else if (onScene && event.isPrimary) beforePick?.();
     },
-    hit(event: Pointer, selection: SurfaceSelection) {
+    hit(event: Pointer, selection: SurfaceSelection, retainFrame?: () => void) {
       if (
         origin ||
         recognized ||
@@ -57,6 +57,7 @@ export function createPointLongPress(
       )
         return;
       origin = event;
+      retainFrame?.();
       timer = setTimeout(() => {
         origin = null;
         if (selection.placementCurrent && !selection.placementCurrent()) return;

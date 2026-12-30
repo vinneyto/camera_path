@@ -410,6 +410,11 @@ export function SceneClouds({
                 isCurrent: () =>
                   (groupCurrent?.() ?? true) && (timelineCurrent?.() ?? true),
                 assembledPosition,
+                ...(timelineCurrent && {
+                  isWritable: () =>
+                    (groupCurrent?.() ?? true) &&
+                    timelineCurrent.retainsContact(),
+                }),
               },
             },
             event,

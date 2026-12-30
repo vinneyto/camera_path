@@ -28,6 +28,7 @@ import {
 } from "@camera-path/scene-runtime/viewport/viewport-timeline-frame";
 import { resolveViewportTimelineVisibility } from "@camera-path/scene-runtime/viewport/resolve-viewport-timeline-visibility";
 import { composeTimelinePresentation } from "@camera-path/trajectory-math";
+import { getTimelineTrackPresence } from "@camera-path/trajectory-math/lib/get-timeline-track-presence";
 import { evaluateTimelineVisibility } from "@camera-path/trajectory-math/lib/evaluate-timeline-visibility";
 import { readViewportTimelineVisibility } from "./read-viewport-timeline-visibility";
 import { readScenePanorama } from "@camera-path/scene-runtime/viewport/read-scene-panorama";
@@ -747,6 +748,16 @@ export function SceneContents({
       >
         <TrajectoryPoseProvider trajectory={frameTrajectory ?? null}>
           <SceneFrameCapture
+            readCommentElapsed={() => {
+              const { playback } = store.getState();
+              return getTimelineTrackPresence(frameTrajectory ?? undefined)
+                .hasTracks &&
+                !playback.playing &&
+                !heldDisplay &&
+                !heldBridge
+                ? playback.elapsed
+                : undefined;
+            }}
             canonicalVisibilityMayAffectCapture={
               canonicalVisibilityMayAffectCapture
             }

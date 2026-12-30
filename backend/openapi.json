@@ -2048,6 +2048,20 @@
       "CommentPin": {
         "additionalProperties": false,
         "properties": {
+          "elapsed_seconds": {
+            "anyOf": [
+              {
+                "maximum": 9007199254740.99,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Elapsed project seconds at placement, when a timeline frame was picked.",
+            "title": "Elapsed Seconds"
+          },
           "id": {
             "title": "Id",
             "type": "string"
@@ -2116,6 +2130,20 @@
       "CommentPinCreate": {
         "additionalProperties": false,
         "properties": {
+          "elapsed_seconds": {
+            "anyOf": [
+              {
+                "maximum": 9007199254740.99,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Elapsed project seconds at placement, when a timeline frame was picked.",
+            "title": "Elapsed Seconds"
+          },
           "position": {
             "maxItems": 3,
             "minItems": 3,
@@ -2769,6 +2797,19 @@
             "format": "uuid",
             "title": "Client Message Id",
             "type": "string"
+          },
+          "elapsed_seconds": {
+            "anyOf": [
+              {
+                "maximum": 9007199254740.99,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Elapsed Seconds"
           },
           "file_attachments": {
             "description": "Private original raster/PDF files, independent of the optional screenshot. Maximum 12 MiB combined decoded size. Published only with the message.",

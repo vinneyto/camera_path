@@ -417,7 +417,7 @@ it("catches up a delayed first pin-list read to the revision announced while no 
 });
 
 it.each(["before", "after"])(
-  "refreshes on return to orbit when the scene hides the pins %s a revision arrives",
+  "refreshes visible pins in trajectory view when the mode changes %s a revision arrives",
   async (hide) => {
     const { actions, reads, releaseInitial, setWaitingPinStatus } = setup({
       holdInitial: true,
@@ -428,8 +428,7 @@ it.each(["before", "after"])(
     if (hide === "after") act(() => actions.setCameraMode("trajectory"));
     await act(async () => releaseInitial());
     await waitFor(() => expect(client.isFetching()).toBe(0));
-    expect(reads).toEqual([pinsPath]);
-    act(() => actions.setCameraMode("orbit"));
+    expect(reads).toEqual([pinsPath, pinsPath]);
     const waiting = await screen.findByRole("button", {
       name: "Open comment: Waiting note",
     });
