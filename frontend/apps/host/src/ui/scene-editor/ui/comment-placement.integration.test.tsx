@@ -551,7 +551,10 @@ it.each([
           {
             kind: "drop_in",
             target: { kind: "placement", id: target },
-            start_seconds: 0,
+            // An After-only proposal is pickable at its authored position,
+            // not while the new timeline effect displaces its geometry.
+            start_seconds:
+              model === "proposal" && change === "round trip" ? 1.5 : 0,
             duration_seconds: 4,
             distance_metres: 2,
             direction: [0, 1, 0],
@@ -597,6 +600,18 @@ it.each([
         return { view, photo, y };
       };
       const rendererCurrent = () => true;
+      const displacedProposal = model === "proposal" && change === "round trip";
+      if (displacedProposal) {
+        draw(2, hitX);
+        actions.recordSceneReviewFrame(after!, true, null, rendererCurrent);
+        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+        await pointer("pointerdown");
+        await act(async () => vi.advanceTimersByTime(MOBILE_LONG_PRESS_MS));
+        expect(admitted).not.toHaveBeenCalled();
+        expect(store.getState().mobilePointSelection).toBeNull();
+        await pointer("pointerup");
+        vi.useRealTimers();
+      }
       act(() => {
         actions.setPlaybackFrame({ elapsed: 1, pathPosition: 0 });
         actions.setPlaying(true);
@@ -646,7 +661,8 @@ it.each([
         );
       }
       const newer = draw(2, hitX + 0.25);
-      expect(newer.y).toBeLessThan(original.y);
+      if (displacedProposal) expect(newer.y).toBeGreaterThan(original.y);
+      else expect(newer.y).toBeLessThan(original.y);
       expect(newer.view.view_matrix).not.toEqual(original.view.view_matrix);
       actions.recordSceneReviewFrame(after!, true, null, rendererCurrent);
       if (change === "round trip" || change === "open draft")
