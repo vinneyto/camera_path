@@ -47,7 +47,11 @@ it("keeps scene, timeline, settings and header contributions in host order", () 
   ).toEqual(["RendererSettings"]);
   expect(
     features.flatMap((f) => f.settings?.editor ?? []).map((c) => c.name),
-  ).toEqual(["DesktopCommentReframeSettings", "GridSettings"]);
+  ).toEqual([
+    "DesktopCommentReframeSettings",
+    "TouchCameraScrollSettings",
+    "GridSettings",
+  ]);
   expect(
     features.flatMap((f) => f.profile?.account ?? []).map((c) => c.name),
   ).toEqual(["ProfileControl"]);
