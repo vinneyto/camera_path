@@ -17,16 +17,21 @@ from camera_path.routers.resources import (
     trajectory,
 )
 
+RESOURCE_ROUTERS = (
+    projects.router,
+    anchors.router,
+    scene_points.router,
+    trajectory.router,
+    project_timeline.router,
+    speed.router,
+    aim.router,
+    orientation.router,
+    depth_of_field.router,
+    lidar.router,
+    chat.router,
+    events.router,
+)
+
 router = APIRouter()
-router.include_router(projects.router)
-router.include_router(anchors.router)
-router.include_router(scene_points.router)
-router.include_router(trajectory.router)
-router.include_router(project_timeline.router)
-router.include_router(speed.router)
-router.include_router(aim.router)
-router.include_router(orientation.router)
-router.include_router(depth_of_field.router)
-router.include_router(lidar.router)
-router.include_router(chat.router)
-router.include_router(events.router)
+for domain_router in RESOURCE_ROUTERS:
+    router.include_router(domain_router)
