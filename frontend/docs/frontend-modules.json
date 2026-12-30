@@ -12021,7 +12021,7 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/comments/use-comment-annotation.ts",
-              "line": 45,
+              "line": 56,
               "column": 3,
               "expression": "useOnSceneWriteRetirement"
             },
@@ -12105,7 +12105,7 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/comments/use-comment-annotation.ts",
-              "line": 30,
+              "line": 40,
               "column": 19,
               "expression": "useSceneWriteGuard"
             },

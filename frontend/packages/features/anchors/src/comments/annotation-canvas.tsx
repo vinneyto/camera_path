@@ -30,14 +30,7 @@ function readPenPressure(event: PointerEvent<HTMLCanvasElement>) {
 
 export function AnnotationCanvas({
   frame,
-  annotation: {
-    strokes,
-    draft,
-    canStartStroke,
-    startStroke,
-    extendStroke,
-    finishStroke,
-  },
+  annotation: { strokes, draft, startStroke, extendStroke, finishStroke },
   locked,
   touchInput,
 }: AnnotationCanvasProps) {
@@ -99,33 +92,53 @@ export function AnnotationCanvas({
         event.pointerType !== "pen") ||
       !event.isPrimary ||
       event.button !== 0 ||
-      pointer.current !== null ||
-      !canStartStroke
+      pointer.current !== null
     )
       return;
     const rect = event.currentTarget.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return;
+    const { clientX, clientY } = event;
+    // A move can arrive via capture even when the pen is off the canvas.
+    if (
+      event.type === "pointermove" &&
+      (clientX < rect.left ||
+        clientX >= rect.right ||
+        clientY < rect.top ||
+        clientY >= rect.bottom)
+    )
+      return;
     const pressure = readPenPressure(event);
     const hasPenPressure =
       pressure !== undefined && pressure !== defaultContactPressure;
     const width = hasPenPressure ? penWidth(pressure) : 0.8;
+    if (!startStroke(location(event, rect), width)) return;
     pointer.current = {
       id: event.pointerId,
       rect,
-      x: event.clientX,
-      y: event.clientY,
+      x: clientX,
+      y: clientY,
       time: event.timeStamp,
       width,
       hasPenPressure,
     };
     event.currentTarget.setPointerCapture(event.pointerId);
-    startStroke(location(event, rect), width);
   }
 
   function sample(event: PointerEvent<HTMLCanvasElement>, release = false) {
     event.stopPropagation();
     const active = pointer.current;
-    if (active?.id !== event.pointerId) return;
+    if (active?.id !== event.pointerId) {
+      // Recontact with the barrel held changes the tip button on a move.
+      if (
+        !active &&
+        !release &&
+        event.pointerType === "pen" &&
+        event.button === 0 &&
+        (event.buttons & 3) === 3
+      )
+        start(event);
+      return;
+    }
     if (!release && event.pointerType === "pen" && !(event.buttons & 1)) {
       // The tip can lift while another pen button remains pressed. Browsers
       // then send a move, not pointerup. Finish at the last contact sample.
@@ -181,8 +194,7 @@ export function AnnotationCanvas({
       hasPenPressure,
     };
     extendStroke(location(event, rect), width, {
-      stationaryPressureSample:
-        distance === 0 && pressure !== undefined && hasPenPressure,
+      penPressureSample: pressure !== undefined && hasPenPressure,
       // Earlier 0.5 samples were provisional; once the pen provides real
       // pressure, those samples belong to the same pressure-based stroke.
       pressurePrefixWidth: acquiredPressure
@@ -195,6 +207,12 @@ export function AnnotationCanvas({
     if (event.type === "pointerup") sample(event, true);
     event.stopPropagation();
     if (pointer.current?.id === event.pointerId) {
+      // A loss from the previous contact can arrive after recapture.
+      if (
+        event.type === "lostpointercapture" &&
+        event.currentTarget.hasPointerCapture(event.pointerId)
+      )
+        return;
       pointer.current = null;
       finishStroke();
     }
