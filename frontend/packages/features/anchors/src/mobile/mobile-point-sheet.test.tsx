@@ -702,6 +702,119 @@ it("sends a clean screenshot after undoing the only touch stroke", async () => {
   });
 });
 
+it("keeps stationary pen pressure and ignores release pressure in the saved stroke", async () => {
+  open(pin);
+  fireEvent.change(screen.getByRole("textbox", { name: "Comment text" }), {
+    target: { value: "Pressure sample" },
+  });
+  startScreenshot();
+  const marks =
+    await screen.findByLabelText<HTMLCanvasElement>("Annotation canvas");
+  vi.spyOn(marks, "getBoundingClientRect").mockReturnValue(
+    new DOMRect(0, 0, 100, 100),
+  );
+  marks.setPointerCapture = vi.fn();
+  const pen = { pointerId: 13, pointerType: "pen", isPrimary: true, button: 0 };
+  fireEvent.pointerDown(marks, {
+    ...pen,
+    buttons: 1,
+    clientX: 10,
+    clientY: 20,
+    pressure: 0.16,
+  });
+  fireEvent.pointerMove(marks, {
+    ...pen,
+    buttons: 1,
+    clientX: 10,
+    clientY: 20,
+    pressure: 0,
+  });
+  fireEvent.pointerMove(marks, {
+    ...pen,
+    buttons: 1,
+    clientX: 20,
+    clientY: 20,
+    pressure: 0.04,
+  });
+  fireEvent.pointerUp(marks, {
+    ...pen,
+    buttons: 0,
+    clientX: 25,
+    clientY: 20,
+    pressure: 0,
+  });
+  // A device reporting only Pointer Events' 0.5 default uses speed fallback.
+  fireEvent.pointerDown(marks, {
+    ...pen,
+    buttons: 1,
+    clientX: 50,
+    clientY: 20,
+    pressure: 0.5,
+  });
+  fireEvent.pointerUp(marks, {
+    ...pen,
+    buttons: 0,
+    clientX: 55,
+    clientY: 20,
+    pressure: 0,
+  });
+  fireEvent.pointerDown(marks, {
+    ...pen,
+    buttons: 1,
+    clientX: 60,
+    clientY: 20,
+    pressure: 0.5,
+  });
+  fireEvent.pointerMove(marks, {
+    ...pen,
+    buttons: 1,
+    clientX: 62,
+    clientY: 20,
+    pressure: 0.5,
+  });
+  fireEvent.pointerMove(marks, {
+    ...pen,
+    buttons: 1,
+    clientX: 65,
+    clientY: 20,
+    pressure: 1,
+  });
+  fireEvent.pointerUp(marks, {
+    ...pen,
+    buttons: 0,
+    clientX: 65,
+    clientY: 20,
+    pressure: 0,
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Send comment" }));
+  await waitFor(() => expect(state.submit).toHaveBeenCalledOnce());
+  expect(state.encode.mock.calls[0]?.[1]).toMatchObject([
+    {
+      points: [
+        [0.1, 0.2],
+        [0.2, 0.2],
+        [0.25, 0.2],
+      ],
+      width_factors: [0.25, 0.4, 0.4],
+    },
+    {
+      points: [
+        [0.5, 0.2],
+        [0.55, 0.2],
+      ],
+      width_factors: [0.8, 0.8],
+    },
+    {
+      points: [
+        [0.6, 0.2],
+        [0.62, 0.2],
+        [0.65, 0.2],
+      ],
+      width_factors: [0.78, 0.78, 1],
+    },
+  ]);
+});
+
 it("starts a fresh screenshot history after canceling a capture", async () => {
   open(pin);
   const undo = () =>

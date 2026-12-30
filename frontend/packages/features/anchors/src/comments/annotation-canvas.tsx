@@ -14,6 +14,20 @@ export interface AnnotationCanvasProps {
   touchInput?: boolean;
 }
 
+// Pointer Events reports 0.5 for active pointers without pressure hardware.
+const defaultContactPressure = 0.5;
+
+function penWidth(pressure: number) {
+  return Math.round((0.25 + 0.75 * Math.sqrt(pressure)) * 1000) / 1000;
+}
+
+function readPenPressure(event: PointerEvent<HTMLCanvasElement>) {
+  const { pointerType, pressure } = event;
+  return pointerType === "pen" && pressure >= 0 && pressure <= 1
+    ? pressure
+    : undefined;
+}
+
 export function AnnotationCanvas({
   frame,
   annotation: {
@@ -36,6 +50,7 @@ export function AnnotationCanvas({
     y: number;
     time: number;
     width: number;
+    hasPenPressure: boolean;
   } | null>(null);
   useLayoutEffect(() => {
     const host = backdrop.current;
@@ -90,10 +105,10 @@ export function AnnotationCanvas({
       return;
     const rect = event.currentTarget.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return;
-    const width =
-      event.pointerType === "pen" && event.pressure > 0
-        ? 0.25 + 0.75 * Math.sqrt(event.pressure)
-        : 0.8;
+    const pressure = readPenPressure(event);
+    const hasPenPressure =
+      pressure !== undefined && pressure !== defaultContactPressure;
+    const width = hasPenPressure ? penWidth(pressure) : 0.8;
     pointer.current = {
       id: event.pointerId,
       rect,
@@ -101,12 +116,13 @@ export function AnnotationCanvas({
       y: event.clientY,
       time: event.timeStamp,
       width,
+      hasPenPressure,
     };
     event.currentTarget.setPointerCapture(event.pointerId);
     startStroke(location(event, rect), width);
   }
 
-  function move(event: PointerEvent<HTMLCanvasElement>) {
+  function sample(event: PointerEvent<HTMLCanvasElement>, release = false) {
     event.stopPropagation();
     const active = pointer.current;
     if (locked || active?.id !== event.pointerId) return;
@@ -128,28 +144,43 @@ export function AnnotationCanvas({
       event.clientX - active.x,
       event.clientY - active.y,
     );
-    if (!distance) return;
-    const stylus = event.pointerType === "pen" && event.pressure > 0;
+    // A release can contribute a final position, but its zero pressure is
+    // not a contact sample. Keep the last contact width for that segment.
+    const pressure = release ? undefined : readPenPressure(event);
+    const acquiredPressure =
+      !active.hasPenPressure &&
+      pressure !== undefined &&
+      pressure !== defaultContactPressure;
+    const hasPenPressure = active.hasPenPressure || acquiredPressure;
     const elapsed = Math.max(1, event.timeStamp - active.time);
-    const target = stylus
-      ? 0.25 + 0.75 * Math.sqrt(event.pressure)
-      : 0.25 + 0.75 / (1 + distance / elapsed);
-    const weight = 1 - Math.exp(-Math.max(distance, elapsed / 4) / 8);
-    const width =
-      Math.round((active.width + (target - active.width) * weight) * 1000) /
-      1000;
+    let width = active.width;
+    if (hasPenPressure) {
+      if (pressure !== undefined) width = penWidth(pressure);
+    } else if (!release && distance) {
+      const target = 0.25 + 0.75 / (1 + distance / elapsed);
+      const weight = 1 - Math.exp(-Math.max(distance, elapsed / 4) / 8);
+      width = Math.round((width + (target - width) * weight) * 1000) / 1000;
+    }
+    if (!distance && width === active.width && !acquiredPressure) return;
     pointer.current = {
       ...active,
       x: event.clientX,
       y: event.clientY,
       time: event.timeStamp,
       width,
+      hasPenPressure,
     };
-    extendStroke(location(event, rect), width);
+    extendStroke(
+      location(event, rect),
+      width,
+      // Earlier 0.5 samples were provisional; once the pen provides real
+      // pressure, those samples belong to the same pressure-based stroke.
+      acquiredPressure ? penWidth(defaultContactPressure) : undefined,
+    );
   }
 
   function finish(event: PointerEvent<HTMLCanvasElement>) {
-    if (event.type === "pointerup") move(event);
+    if (event.type === "pointerup") sample(event, true);
     event.stopPropagation();
     if (pointer.current?.id === event.pointerId) {
       pointer.current = null;
@@ -172,7 +203,7 @@ export function AnnotationCanvas({
         width={frame.pixels.width}
         height={frame.pixels.height}
         onPointerDown={start}
-        onPointerMove={move}
+        onPointerMove={(event) => sample(event)}
         onPointerUp={finish}
         onPointerCancel={finish}
         onLostPointerCapture={finish}

@@ -4705,6 +4705,22 @@ it("undoes and redoes whole strokes, then exports only the new drawing branch", 
     fireEvent.pointerMove(canvas, { ...pointer, clientX: x, clientY: 60 });
   const finish = (x: number) =>
     fireEvent.pointerUp(canvas, { ...pointer, clientX: x, clientY: 90 });
+  function expectPaintedStrokes(starts: number[]) {
+    const points = arc.mock.calls.map(([x, y]) => [x, y]);
+    // The painter also emits interpolated taper samples between input events.
+    expect(points.filter(([, y]) => y === 30 || y === 60 || y === 90)).toEqual(
+      starts.flatMap((x) => [
+        [x, 30],
+        [x + 25, 60],
+        [x + 50, 90],
+      ]),
+    );
+    for (const [x, y] of points) {
+      expect(starts.some((start) => x >= start && x <= start + 50)).toBe(true);
+      expect(y).toBeGreaterThanOrEqual(30);
+      expect(y).toBeLessThanOrEqual(90);
+    }
+  }
 
   expect(undo.disabled).toBe(true);
   expect(redo.disabled).toBe(true);
@@ -4724,21 +4740,10 @@ it("undoes and redoes whole strokes, then exports only the new drawing branch", 
   clearRect.mockClear();
   fireEvent.click(undo);
   expect(clearRect).toHaveBeenCalled();
-  expect(arc.mock.calls.map(([x, y]) => [x, y])).toEqual([
-    [50, 30],
-    [75, 60],
-    [100, 90],
-  ]);
+  expectPaintedStrokes([50]);
   arc.mockClear();
   fireEvent.click(redo);
-  expect(arc.mock.calls.map(([x, y]) => [x, y])).toEqual([
-    [50, 30],
-    [75, 60],
-    [100, 90],
-    [150, 30],
-    [175, 60],
-    [200, 90],
-  ]);
+  expectPaintedStrokes([50, 150]);
   fireEvent.click(undo);
   expect(redo.disabled).toBe(false);
   begin(250);
@@ -4748,14 +4753,7 @@ it("undoes and redoes whole strokes, then exports only the new drawing branch", 
 
   arc.mockClear();
   fireEvent.click(send());
-  expect(arc.mock.calls.map(([x, y]) => [x, y])).toEqual([
-    [50, 30],
-    [75, 60],
-    [100, 90],
-    [250, 30],
-    [275, 60],
-    [300, 90],
-  ]);
+  expectPaintedStrokes([50, 250]);
   await waitFor(() => expect(test.writes).toHaveLength(1));
   expect(test.writes[0].body.annotation?.strokes).toMatchObject([
     {

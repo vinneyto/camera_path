@@ -76,23 +76,36 @@ export function useCommentAnnotation(selection: object, onEdit: () => void) {
     }));
   }
 
-  function extendStroke(point: [number, number], width: number) {
+  function extendStroke(
+    point: [number, number],
+    width: number,
+    pressurePrefixWidth?: number,
+  ) {
     setHistory((previous) => {
       const current = previous.draft;
       const last = current?.points.at(-1);
-      if (
-        !current ||
-        !last ||
-        (last[0] === point[0] && last[1] === point[1]) ||
-        current.points.length >= Math.min(2048, remainingPoints)
-      )
-        return previous;
+      if (!current || !last || !current.width_factors) return previous;
+      const stationary = last[0] === point[0] && last[1] === point[1];
+      const capped = current.points.length >= Math.min(2048, remainingPoints);
+      if (pressurePrefixWidth === undefined && (stationary || capped)) {
+        if (!stationary || current.width_factors.at(-1) === width)
+          return previous;
+      }
+      const widths =
+        pressurePrefixWidth === undefined
+          ? current.width_factors
+          : current.width_factors.map(() => pressurePrefixWidth);
       return {
         ...previous,
         draft: {
           ...current,
-          points: [...current.points, point],
-          width_factors: [...(current.width_factors ?? []), width],
+          points:
+            stationary || capped ? current.points : [...current.points, point],
+          width_factors: stationary
+            ? [...widths.slice(0, -1), width]
+            : capped
+              ? widths
+              : [...widths, width],
         },
       };
     });
