@@ -7,6 +7,7 @@ import {
   useOptionalRenderPipeline,
 } from "@camera-path/render-pipeline";
 import type { AreaMeasurement } from "@camera-path/types/api";
+import { viewportTimelineVisibilityDependents } from "@camera-path/scene-runtime/viewport/with-viewport-timeline-visibility-dependents";
 import { useThree } from "@react-three/fiber";
 import { useEffect } from "react";
 import {
@@ -18,9 +19,15 @@ import {
 
 type AreaSurfaceProps = Pick<AreaMeasurement, "vertices" | "triangles"> & {
   tint: string;
+  timelineTargetId?: string;
 };
 
-export function AreaSurface({ vertices, triangles, tint }: AreaSurfaceProps) {
+export function AreaSurface({
+  vertices,
+  triangles,
+  tint,
+  timelineTargetId,
+}: AreaSurfaceProps) {
   const scene = useThree((state) => state.scene);
   const invalidate = useThree((state) => state.invalidate);
   const pipeline = useOptionalRenderPipeline();
@@ -67,19 +74,35 @@ export function AreaSurface({ vertices, triangles, tint }: AreaSurfaceProps) {
       object.position.set(...origin);
       object.layers.set(layer);
       object.raycast = () => undefined;
+      if (timelineTargetId)
+        viewportTimelineVisibilityDependents.set(object, {
+          id: timelineTargetId,
+          authoredVisible: true,
+        });
     }
     scene.add(fill, outline);
     invalidate();
 
     return () => {
       scene.remove(fill, outline);
+      viewportTimelineVisibilityDependents.delete(fill);
+      viewportTimelineVisibilityDependents.delete(outline);
       fillGeometry.dispose();
       outlineGeometry.dispose();
       materials.fill.dispose();
       materials.outline.dispose();
       invalidate();
     };
-  }, [getOpaqueViewDepth, invalidate, layer, scene, tint, triangles, vertices]);
+  }, [
+    getOpaqueViewDepth,
+    invalidate,
+    layer,
+    scene,
+    tint,
+    timelineTargetId,
+    triangles,
+    vertices,
+  ]);
 
   return null;
 }

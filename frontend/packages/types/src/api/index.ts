@@ -191,6 +191,8 @@ export * from './markerConversionReceiptDestination';
 export * from './motionProfile';
 export * from './motionProfileKeyframes';
 export * from './motionProfileUpdate';
+export * from './objectEffectTarget';
+export * from './objectEffectTargetKind';
 export * from './orientationTimeline';
 export * from './orientationTimelineKeyframes';
 export * from './passCompletion';

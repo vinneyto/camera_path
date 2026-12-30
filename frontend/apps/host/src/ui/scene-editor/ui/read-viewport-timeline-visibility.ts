@@ -1,5 +1,6 @@
 import type { ScenePresentation } from "@camera-path/store/editor-store";
-import type { SceneObject } from "@camera-path/types/api";
+import { timelineTargetKey } from "@camera-path/types/timeline-target-key";
+import type { SceneObject, VisibilityTargetKind } from "@camera-path/types/api";
 import type { CompiledTrajectory } from "@camera-path/types/trajectory";
 import type { TimelineVisibilityTrack } from "@camera-path/trajectory-math/lib/sample-visibility-track";
 import type { ViewportTimelineSource } from "@camera-path/scene-runtime/viewport/viewport-timeline-frame";
@@ -46,32 +47,47 @@ export function readViewportTimelineVisibility({
   const displayedById = new Map(displayed.map((object) => [object.id, object]));
   const seen = new Set<string>();
   const tracks: TimelineVisibilityTrack[] = [];
+  const annotations: ViewportTimelineSource["objects"][number][] = [];
+  const placementKind = (object: SceneObject): VisibilityTargetKind =>
+    object.group
+      ? "group"
+      : object.light
+        ? "light"
+        : object.skybox
+          ? "skybox"
+          : "placement";
   for (const track of authored) {
     const { target, keys } = track;
     if (track.property !== "visible" || track.enabled === false || !keys.length)
       continue;
     const savedObject = savedById.get(target.id);
     const displayedObject = displayedById.get(target.id);
+    const id = timelineTargetKey(target.kind, target.id);
+    const annotation =
+      target.kind === "text_label" ||
+      target.kind === "distance_measurement" ||
+      target.kind === "area_measurement";
     if (
-      !savedObject ||
-      !displayedObject ||
-      savedObject.project_id !== projectId ||
-      displayedObject.project_id !== projectId ||
-      savedObject.light ||
-      savedObject.skybox ||
-      displayedObject.light ||
-      displayedObject.skybox ||
-      target.kind !== (savedObject.group ? "group" : "placement") ||
-      target.kind !== (displayedObject.group ? "group" : "placement") ||
-      presentation?.recreatedIds?.has(target.id) ||
-      presentation?.draftPlacements?.has(target.id)
+      !annotation &&
+      (!savedObject ||
+        !displayedObject ||
+        savedObject.project_id !== projectId ||
+        displayedObject.project_id !== projectId ||
+        target.kind !== placementKind(savedObject) ||
+        target.kind !== placementKind(displayedObject) ||
+        presentation?.recreatedIds?.has(target.id) ||
+        presentation?.draftPlacements?.has(target.id))
     )
       continue;
-    if (seen.has(target.id)) {
+    if (seen.has(id)) {
       onMalformed?.();
       return;
     }
-    seen.add(target.id);
+    seen.add(id);
+    // The compiled timeline only exposes same-project, active annotation IDs.
+    // Their independently queried render owners can be absent while loading.
+    if (annotation)
+      annotations.push(Object.freeze({ id, parent_id: null, visible: true }));
     let last = -Infinity;
     const keyIds = new Set<string>();
     const snapshot: TimelineVisibilityTrack["keys"][number][] = [];
@@ -116,8 +132,9 @@ export function readViewportTimelineVisibility({
       : {}),
     tracks: Object.freeze(tracks),
     ...(fadeTracks.length ? { fadeTracks } : {}),
-    objects: Object.freeze(
-      displayed.map(
+    objects: Object.freeze([
+      ...annotations,
+      ...displayed.map(
         ({ id, parent_id, visible, group, primitive, format, light, skybox }) =>
           Object.freeze({
             id,
@@ -133,6 +150,6 @@ export function readViewportTimelineVisibility({
               : {}),
           }),
       ),
-    ),
+    ]),
   });
 }
