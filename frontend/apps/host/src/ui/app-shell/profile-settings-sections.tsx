@@ -79,7 +79,7 @@ export function ProfileSettingsSections({
       onFocusCapture={({ currentTarget, target }) => {
         // React focus events from child portals still pass through this section shell.
         portaledFocus.current =
-          currentTarget.contains(target) || target === back.current
+          currentTarget.contains(target) || back.current?.contains(target)
             ? null
             : target;
       }}
