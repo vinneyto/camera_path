@@ -22,6 +22,7 @@ export type RenderPipelineEffectTransform = (
 export interface SceneRenderPipeline {
   camera: Camera;
   registerBackground: (texture: Texture) => () => void;
+  setBackgroundVisibility?: (visible: boolean) => void;
   registerAfterRender?: (handler: () => void) => () => void;
   /** Transient group focus state for renderer layers that own their own draws. */
   isGroupFocusEnabled?: () => boolean;

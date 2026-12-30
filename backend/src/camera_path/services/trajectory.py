@@ -113,7 +113,7 @@ class TrajectoryService(ServiceBase):
                         session, project, previous, updated, field, destructive=destructive
                     )
             record = await session.get(ProjectTimelineRecord, project_id)
-            payload = updated.model_dump(mode="json")
+            payload = updated.to_storage()
             if record is None:
                 session.add(ProjectTimelineRecord(project_id=project_id, data=payload))
             else:
@@ -130,8 +130,8 @@ class TrajectoryService(ServiceBase):
         *,
         destructive: bool,
     ) -> None:
-        before = {track.target.id: track for track in previous.visibility_tracks}
-        after = {track.target.id: track for track in updated.visibility_tracks}
+        before = {track.target.key: track for track in previous.visibility_tracks}
+        after = {track.target.key: track for track in updated.visibility_tracks}
         stale = previous.stale_visibility_targets(project.visibility_target_kinds)
         target_kinds = await SceneObjectRepository.visibility_target_kinds(
             session, project.id, after.keys() - stale
@@ -142,7 +142,7 @@ class TrajectoryService(ServiceBase):
                     raise GeometryError("Remove the stale visibility track before reauthoring it")
             elif target_kinds.get(id_) != track.target.kind:
                 raise GeometryError(
-                    "Visibility must reference a saved placement or group of the selected kind"
+                    "Visibility must reference a saved scene resource of the selected kind"
                 )
         for id_, track in before.items():
             if id_ not in after or not {key.id for key in track.keys}.issubset(

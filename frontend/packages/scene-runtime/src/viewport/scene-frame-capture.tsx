@@ -95,7 +95,7 @@ export function SceneFrameCapture({
     owner: ViewportTimelineFrame;
     source: ViewportTimelineSource | undefined;
     retainPresentedVisibility?: boolean;
-    canSubmit: () => boolean;
+    canSubmit: (visibility?: EffectiveVisibility) => boolean;
     capturePickAuthority?: () => () => boolean;
     readElapsedSeconds: () => number;
     report: (message?: string) => void;
@@ -208,7 +208,7 @@ export function SceneFrameCapture({
           !!rendererUsable.current?.() &&
           readTimeline()?.owner === timeline.owner &&
           readTimeline()?.source === timeline.source &&
-          (!timeline.source || timeline.canSubmit()) &&
+          (!timeline.source || timeline.canSubmit(sample)) &&
           frameCapture.readPixelRequest() === request &&
           state.gl.getRenderTarget() === null &&
           successorMayDraw(sample)

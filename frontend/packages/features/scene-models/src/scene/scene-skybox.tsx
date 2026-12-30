@@ -33,6 +33,8 @@ export function SceneSkybox() {
     <PanoramaBackground
       key={owner}
       url={object.download_url}
+      timelineTargetId={visible ? object.id : undefined}
+      authoredVisible={object.visible}
       visible={visible}
       presentation={visible ? presentation : undefined}
       preparing={staged ? successor : undefined}

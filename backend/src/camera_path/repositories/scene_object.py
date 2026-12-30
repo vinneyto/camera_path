@@ -10,11 +10,14 @@ from sqlalchemy.orm.attributes import flag_modified
 from camera_path.models import OBJECT_EFFECT_FIELDS, StoredProjectTimeline, VisibilityTargetKind
 from camera_path.persistence.project_bounds import refresh_project_bbox
 from camera_path.persistence.records import (
+    AreaMeasurementRecord,
     CommentPinRecord,
+    DistanceMeasurementRecord,
     LibraryAssetFileRecord,
     ProjectRecord,
     ProjectTimelineRecord,
     SceneObjectRecord,
+    SceneTextLabelRecord,
 )
 from camera_path.repositories.exceptions import ProjectNotFoundError, ReferenceConflictError
 from camera_path.scene_group_planner import (
@@ -40,14 +43,37 @@ class SceneObjectRepository:
         if not target_ids:
             return {}
         rows = await session.execute(
-            select(SceneObjectRecord.id, SceneObjectRecord.is_group).where(
+            select(
+                SceneObjectRecord.id,
+                SceneObjectRecord.is_group,
+                SceneObjectRecord.light,
+                SceneObjectRecord.is_skybox,
+            ).where(
                 SceneObjectRecord.project_id == project_id,
                 SceneObjectRecord.id.in_(target_ids),
-                SceneObjectRecord.light.is_(None),
-                SceneObjectRecord.is_skybox.is_(False),
             )
         )
-        return {id_: "group" if group else "placement" for id_, group in rows}
+        kinds: dict[str, VisibilityTargetKind] = {}
+        for id_, group, light, skybox in rows:
+            kinds[id_] = (
+                "group" if group else "light" if light else "skybox" if skybox else "placement"
+            )
+        resources = (
+            ("text_label", SceneTextLabelRecord),
+            ("distance_measurement", DistanceMeasurementRecord),
+            ("area_measurement", AreaMeasurementRecord),
+        )
+        for kind, record in resources:
+            prefix = f"{kind}:"
+            requested = {key[len(prefix) :] for key in target_ids if key.startswith(prefix)}
+            if not requested:
+                continue
+            ids = await session.scalars(
+                select(record.id).where(record.project_id == project_id, record.id.in_(requested))
+            )
+            for id_ in ids:
+                kinds[prefix + id_] = kind
+        return kinds
 
     @staticmethod
     async def effect_target_kinds(
@@ -80,7 +106,7 @@ class SceneObjectRepository:
         }
 
     @staticmethod
-    async def _retire_timeline_targets(
+    async def retire_timeline_targets(
         session: AsyncSession, project_id: str, removed_ids: set[str] | None = None
     ) -> None:
         # Retain exact authored keys for repair. Never bind a track for a removed
@@ -88,16 +114,16 @@ class SceneObjectRepository:
         record = await session.get(ProjectTimelineRecord, project_id)
         if record is None:
             return
-        timeline = StoredProjectTimeline.model_validate(record.data)
+        timeline = StoredProjectTimeline.from_storage(record.data)
         if timeline.model_extra:
             raise ReferenceConflictError(
                 "This timeline requires a newer Camera Path API to remove scene targets"
             )
         retired = set(timeline.retired_visibility_target_ids)
         retired.update(
-            track.target.id
+            track.target.key
             for track in timeline.visibility_tracks
-            if removed_ids is None or track.target.id in removed_ids
+            if removed_ids is None or track.target.key in removed_ids
         )
         changed = len(retired) != len(timeline.retired_visibility_target_ids)
         if changed:
@@ -113,7 +139,7 @@ class SceneObjectRepository:
                 timeline.retired_effect_target_ids[field] = sorted(effect_retired)
                 changed = True
         if changed:
-            record.data = timeline.model_dump(mode="json")
+            record.data = timeline.to_storage()
 
     async def list(self, project_id: str) -> tuple[list[SceneObjectRecord], int]:
         async with self.sessions() as session:
@@ -444,7 +470,7 @@ class SceneObjectRepository:
             raise ReferenceConflictError("Move or remove the object's children before deleting it")
         # The FK clears this association on deletion; capture affected visible pins first.
         comments = await self._referencing_comments(session, project_id, {object_id})
-        await self._retire_timeline_targets(session, project_id, {object_id})
+        await self.retire_timeline_targets(session, project_id, {object_id})
         await session.delete(record)
         await session.flush()
         await self._reorder(session, project_id, [item for item in objects if item.id != object_id])
@@ -454,7 +480,7 @@ class SceneObjectRepository:
 
     @staticmethod
     async def clear_project(session: AsyncSession, project_id: str) -> None:
-        await SceneObjectRepository._retire_timeline_targets(session, project_id)
+        await SceneObjectRepository.retire_timeline_targets(session, project_id)
         await session.execute(
             delete(SceneObjectRecord).where(SceneObjectRecord.project_id == project_id)
         )
@@ -505,7 +531,7 @@ class SceneObjectRepository:
                 .where(ProjectRecord.id == project_id)
                 .values(revision=ProjectRecord.revision + 1)
             )
-            await self._retire_timeline_targets(session, project_id, removed_by_project[project_id])
+            await self.retire_timeline_targets(session, project_id, removed_by_project[project_id])
             # The deferred parent FK permits deleting an entire selected subtree in one statement.
             await session.execute(
                 delete(SceneObjectRecord).where(

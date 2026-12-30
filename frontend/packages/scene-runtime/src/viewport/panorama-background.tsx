@@ -9,6 +9,7 @@ import {
   TextureLoader,
   type Texture,
 } from "three";
+import { viewportTimelineBackgrounds } from "./with-viewport-timeline-visibility-dependents";
 import { useViewportServices } from "./viewport-provider";
 import { useOptionalSceneServices } from "./scene-services-provider";
 
@@ -29,6 +30,8 @@ export function PanoramaBackground({
   preparing,
   retry,
   visible = true,
+  timelineTargetId,
+  authoredVisible = true,
   onReady,
   onError,
   onPreparingError,
@@ -38,12 +41,16 @@ export function PanoramaBackground({
   preparing?: object;
   retry?: object;
   visible?: boolean;
+  timelineTargetId?: string;
+  authoredVisible?: boolean;
   onReady?: () => void | (() => void);
   onError?: (error: Error) => void;
   onPreparingError?: (error: Error) => void;
 }) {
   const scene = useThree((state) => state.scene);
-  const registerBackground = useOptionalRenderPipeline()?.registerBackground;
+  const pipeline = useOptionalRenderPipeline();
+  const registerBackground = pipeline?.registerBackground;
+  const setBackgroundVisibility = pipeline?.setBackgroundVisibility;
   const { setMessage } = useViewportServices();
   const services = useOptionalSceneServices();
   const readPublicAsset = services?.readPublicAsset;
@@ -53,12 +60,14 @@ export function PanoramaBackground({
   const lifecycle = useRef<{
     updateLease: (retry: object | undefined) => void;
     syncBackground: () => void;
+    showTimeline: (visible: boolean) => void;
   }>(null);
   const downloadUrl = useEffectEvent(() => url);
   const acquirePublicFile = useEffectEvent((url: string, signal: AbortSignal) =>
     readPublicAsset?.(url, signal),
   );
   const isVisible = useEffectEvent(() => visible);
+  const readAuthoredVisibility = useEffectEvent(() => authoredVisible);
   const ready = useEffectEvent(() => onReady?.());
   const fail = useEffectEvent(() => {
     if (onError) onError(new Error(UNAVAILABLE));
@@ -87,6 +96,15 @@ export function PanoramaBackground({
     let detach: (() => void) | undefined;
     let releaseReady: void | (() => void);
     let clearError: void | (() => void);
+    let previousBackground: typeof scene.background;
+    function showTimeline(shown: boolean) {
+      const texture = load?.status === "ready" ? load.texture : undefined;
+      if (!texture || !detach) return;
+      if (registerBackground) setBackgroundVisibility?.(shown);
+      else if (shown) scene.background = texture;
+      else if (scene.background === texture)
+        scene.background = previousBackground;
+    }
     function syncBackground() {
       // The same mounted owner can join a successor after its load failed.
       // Replay that result only to the successor, not to the held display.
@@ -102,13 +120,15 @@ export function PanoramaBackground({
       } else if (!detach) {
         if (registerBackground) detach = registerBackground(panorama);
         else {
-          const previous = scene.background;
+          previousBackground = scene.background;
           scene.background = panorama;
           detach = () => {
-            if (scene.background === panorama) scene.background = previous;
+            if (scene.background === panorama)
+              scene.background = previousBackground;
           };
         }
       }
+      if (isVisible()) showTimeline(readAuthoredVisibility());
       releaseReady?.();
       releaseReady = ready();
     }
@@ -208,6 +228,7 @@ export function PanoramaBackground({
           startLoad(latest);
       },
       syncBackground,
+      showTimeline,
     };
     return () => {
       const texture = load?.texture;
@@ -219,12 +240,32 @@ export function PanoramaBackground({
       texture?.dispose();
       clearError?.();
     };
-  }, [registerBackground, scene, authorization]);
+  }, [registerBackground, setBackgroundVisibility, scene, authorization]);
   useLayoutEffect(() => {
     lifecycle.current?.updateLease(retry);
   }, [registerBackground, retry, scene, url, authorization]);
   useLayoutEffect(() => {
     lifecycle.current?.syncBackground();
-  }, [presentation, preparing, registerBackground, scene, visible]);
+  }, [
+    presentation,
+    preparing,
+    registerBackground,
+    scene,
+    visible,
+    authoredVisible,
+  ]);
+  useLayoutEffect(() => {
+    if (!timelineTargetId) return;
+    const binding = {
+      id: timelineTargetId,
+      authoredVisible,
+      apply: (shown: boolean) => lifecycle.current?.showTimeline(shown),
+    };
+    viewportTimelineBackgrounds.set(scene, binding);
+    return () => {
+      if (viewportTimelineBackgrounds.get(scene) === binding)
+        viewportTimelineBackgrounds.delete(scene);
+    };
+  }, [scene, timelineTargetId, authoredVisible]);
   return null;
 }

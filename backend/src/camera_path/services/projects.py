@@ -53,9 +53,7 @@ class ProjectService(ServiceBase):
             await session.flush()
             if timeline is not None:
                 session.add(
-                    ProjectTimelineRecord(
-                        project_id=project.id, data=timeline.model_dump(mode="json")
-                    )
+                    ProjectTimelineRecord(project_id=project.id, data=timeline.to_storage())
                 )
             await CameraTrackRepository(session).create(project.id, project.camera_track)
             await SpeedTimelineRepository(session).replace(project.id, project.motion_profile)

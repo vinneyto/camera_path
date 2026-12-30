@@ -15,6 +15,7 @@ export type ObserveApplyRendererRetirement = (retire: () => void) => () => void;
 export interface SceneServices {
   backend: GaussianRenderingBackend;
   renderObjects?: readonly SceneObject[];
+  timelineLightIds?: ReadonlySet<string>;
   timelineVisibility?: Pick<
     ViewportTimelineFrame,
     "readPresented" | "captureHit"

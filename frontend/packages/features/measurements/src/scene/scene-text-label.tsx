@@ -2,6 +2,7 @@
 
 import type { SceneTextLabel as SavedLabel } from "@camera-path/types/api";
 import { Html } from "@react-three/drei";
+import { useTimelineBadge } from "@camera-path/scene-runtime/viewport/timeline-visibility-group";
 import { SCENE_BADGE_CLASS } from "./scene-badge-class";
 import { SceneLabelMarkdown } from "./scene-label-markdown";
 
@@ -23,10 +24,12 @@ const SCENE_EVENTS = [
 ];
 
 export function SceneTextLabel({ label }: { label: SavedLabel }) {
+  const badgeRef = useTimelineBadge();
   const singleLine = label.line_mode === "single-line";
   const maxHeight = singleLine ? undefined : (label.max_height_px ?? undefined);
   const scroll = maxHeight !== undefined;
   function isolateScrollInput(element: HTMLDivElement | null) {
+    badgeRef?.(element);
     if (!scroll || !element) return;
     // Drei portals into the viewport. Stop native bubbling before scene
     // controls receive it, but don't cancel the browser's wheel/touch scroll.
@@ -49,7 +52,7 @@ export function SceneTextLabel({ label }: { label: SavedLabel }) {
       zIndexRange={LABEL_Z_INDEX_RANGE}
     >
       <div
-        ref={scroll ? isolateScrollInput : undefined}
+        ref={isolateScrollInput}
         data-scene-text-label={label.id}
         data-testid="scene-text-label"
         className={`absolute bottom-1.5 left-0 -translate-x-1/2 select-none border-sky-400 ${SCENE_BADGE_CLASS} ${

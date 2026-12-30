@@ -319,3 +319,79 @@ def test_visibility_exact_predecessor_cannot_be_a_writable_rollback(editor):
     assert readback.json()["timeline"]["duration_seconds"] == 12
     assert "visibility_tracks" not in readback.json()["timeline"]
     assert saved_rows(editor, project) == canonical
+
+
+def test_visibility_accepts_only_typed_native_entities_from_this_project(editor):
+    project = editor.project("Native visibility")
+    label = project.mutate(
+        "POST", "/scene-text-labels", 201, json={"text": "Kitchen", "position": [1, 2, 3]}
+    ).json()
+    distance = project.mutate(
+        "POST", "/distance-measurements", 201, json={"start": [0, 0, 0], "end": [1, 0, 0]}
+    ).json()
+    area = project.mutate(
+        "POST", "/area-measurements", 201, json={"vertices": [[0, 0, 0], [1, 0, 0], [0, 0, 1]]}
+    ).json()
+    light = project.mutate(
+        "POST",
+        OBJECTS,
+        201,
+        json={"light": {"type": "ambient", "color": "#ffffff", "intensity": 1}},
+    ).json()
+    asset = upload(editor, _png(), "png")
+    skybox = project.mutate(
+        "POST", OBJECTS, 201, json={"skybox": True, "library_asset_id": asset["id"]}
+    ).json()
+    tracks = [
+        track(entity["id"], key("hide", 1, False), key("show", 2, True), kind=kind)
+        for kind, entity in (
+            ("text_label", label),
+            ("distance_measurement", distance),
+            ("area_measurement", area),
+            ("light", light),
+            ("skybox", skybox),
+        )
+    ]
+    other = editor.project()
+    other.mutate("PATCH", "/timeline", 422, json={"visibility_tracks": tracks})
+    receipt = project.mutate("PATCH", "/timeline", json={"visibility_tracks": tracks})
+    compiled = project.get(COMPILED).json()["timeline"]
+    assert compiled["visibility_tracks"] == receipt.json()["timeline"]["visibility_tracks"]
+    assert [row["target"]["kind"] for row in compiled["visibility_tracks"]] == [
+        "text_label",
+        "distance_measurement",
+        "area_measurement",
+        "light",
+        "skybox",
+    ]
+    project.mutate("DELETE", f"/scene-text-labels/{label['id']}", 204)
+    after = project.get(COMPILED).json()["timeline"]
+    assert after["stale_visibility_tracks"] == compiled["visibility_tracks"][:1]
+    assert after["visibility_tracks"] == compiled["visibility_tracks"][1:]
+
+
+@pytest.mark.skipif(
+    not os.environ.get("CP_NATIVE_VISIBILITY_PREDECESSOR"), reason="requires the exact #523 base"
+)
+def test_native_visibility_is_readable_by_the_exact_predecessor(editor):
+    predecessor = Path(os.environ["CP_NATIVE_VISIBILITY_PREDECESSOR"]).resolve()
+    project = editor.project("Native Visibility rollback")
+    mesh = project.mutate("POST", OBJECTS, 201, json=BOX).json()
+    label = project.mutate(
+        "POST", "/scene-text-labels", 201, json={"text": "Label", "position": [1, 2, 3]}
+    ).json()
+    legacy = track(mesh["id"], key("legacy-hide", 1, False))
+    native = track(label["id"], key("native-hide", 1, False), kind="text_label")
+    timeline = project.mutate(
+        "PATCH", "/timeline", json={"visibility_tracks": [native, legacy]}
+    ).json()["timeline"]
+    row = read_timeline_row(editor, project)
+
+    boot_source(editor, predecessor)
+    assert project.get().status_code == 200
+    assert project.get(COMPILED).json()["timeline"]["visibility_tracks"] == [legacy]
+    project.mutate("PATCH", "/timeline", 422, json={"duration_seconds": 12})
+    assert read_timeline_row(editor, project) == row
+
+    boot_source(editor, ROOT)
+    assert project.get(COMPILED).json()["timeline"] == timeline

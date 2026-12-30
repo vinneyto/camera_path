@@ -22,6 +22,7 @@ import {
   viewportTimelineContactBases,
   viewportTimelinePlacements,
 } from "./viewport-timeline-placements";
+import { readTimelineBadgeVisibility } from "./publish-timeline-badges";
 import { raycastSceneAtPointer } from "../interaction/raycast-scene-at-pointer";
 import { raycastPlacementSurfaces } from "../picking/raycast-placement-surfaces";
 
@@ -497,7 +498,18 @@ it("draws group drop at the playhead and retains only the admitted world transfo
   mesh.scale.set(2, 1, 1);
   const animated: ViewportTimelineSource = {
     ...source,
-    tracks: [],
+    objects: [
+      ...source.objects,
+      { id: "text_label:label", parent_id: null, visible: true },
+    ],
+    tracks: [
+      {
+        property: "visible",
+        enabled: true,
+        target: { kind: "text_label", id: "label" },
+        keys: [{ id: "hide", time_seconds: 3, value: false }],
+      },
+    ],
     dropTracks: [
       {
         kind: "drop_in",
@@ -531,6 +543,9 @@ it("draws group drop at the playhead and retains only the admitted world transfo
     ).toBe(true);
     expect(mesh.position).toEqual(before);
     expect(world(mesh).x).toBe(2 + dx);
+    expect(readTimelineBadgeVisibility(scene, "text_label:label", true)).toBe(
+      time < 3,
+    );
     expect(readViewportPickPresentation(scene)?.isCurrent()).toBe(true);
   }
 
@@ -547,6 +562,9 @@ it("draws group drop at the playhead and retains only the admitted world transfo
   expect(contact?.()).toBe(false);
   expect(world(mesh).x).toBe(2);
   expect(mesh.matrixWorldAutoUpdate).toBe(true);
+  expect(readTimelineBadgeVisibility(scene, "text_label:label", true)).toBe(
+    true,
+  );
 });
 
 it("keeps a paused contact writable through pointer changes but retires a replaced assembled basis", () => {

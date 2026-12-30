@@ -11,7 +11,8 @@ export function areSceneAssetsReady(
     visibility ?? resolveViewportTimelineVisibility(presentation.objects);
   return presentation.objects.every((object) => {
     if (object.light || object.group) return true;
-    if (object.skybox) return !object.visible || panoramaReady;
+    if (object.skybox)
+      return effective.get(object.id) === false || panoramaReady;
     return (
       effective.get(object.id) === false || Object.hasOwn(ready, object.id)
     );
