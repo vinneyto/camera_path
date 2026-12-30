@@ -447,7 +447,8 @@ export function createEditorActions(store: EditorStoreApi) {
     setCameraMode: (cameraMode: CameraMode) =>
       store.setState((state) => {
         if (state.sceneReview) return state;
-        if (cameraMode === "orbit") return { camera: { cameraMode } };
+        if (cameraMode === "orbit")
+          return { camera: { cameraMode }, touchCameraLook: null };
         const preview = readPreviewTrajectory(state);
         if (preview && !hasProjectCameraView(preview)) return state;
         const selection = enteringTrajectorySelection(state);
@@ -459,6 +460,30 @@ export function createEditorActions(store: EditorStoreApi) {
             ...selection.sceneInteraction,
             hoveredObjectId: null,
           },
+        };
+      }),
+    toggleTouchCameraLook: () =>
+      store.setState((state) => {
+        if (
+          state.camera.cameraMode !== "trajectory" ||
+          state.sceneReview ||
+          state.tool.activeTool ||
+          state.mobilePointSelection
+        )
+          return state;
+        return {
+          touchCameraLook: state.touchCameraLook ? null : { yaw: 0, pitch: 0 },
+          playback: { ...state.playback, playing: false },
+        };
+      }),
+    endTouchCameraLook: () => store.setState({ touchCameraLook: null }),
+    moveTouchCameraLook: (yaw: number, pitch: number) =>
+      store.setState((state) => {
+        const look = state.touchCameraLook;
+        if (!look || state.mobilePointSelection || state.sceneReview)
+          return state;
+        return {
+          touchCameraLook: { yaw: look.yaw + yaw, pitch: look.pitch + pitch },
         };
       }),
     setActiveTool: (activeTool: EditorTool | null) =>
@@ -716,6 +741,7 @@ export function createEditorActions(store: EditorStoreApi) {
       ),
     resetPlayback: () =>
       store.setState({
+        touchCameraLook: null,
         playback: { elapsed: 0, pathPosition: 0, playing: false },
       }),
     setPlaybackFrame: ({
@@ -725,9 +751,11 @@ export function createEditorActions(store: EditorStoreApi) {
       pathPosition: number;
       elapsed: number;
     }) =>
-      store.setState((state) => ({
-        playback: { ...state.playback, pathPosition, elapsed },
-      })),
+      store.setState((state) =>
+        state.touchCameraLook
+          ? state
+          : { playback: { ...state.playback, pathPosition, elapsed } },
+      ),
     advancePlayback: (
       delta: number,
       duration: number,
@@ -752,6 +780,7 @@ export function createEditorActions(store: EditorStoreApi) {
         return {
           ...enteringTrajectorySelection(state),
           playback,
+          touchCameraLook: null,
           ...(state.tool.activeTool === "comment"
             ? { tool: { ...state.tool, activeTool: null } }
             : {}),

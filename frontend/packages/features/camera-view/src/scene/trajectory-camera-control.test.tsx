@@ -15,6 +15,7 @@ import { TrajectoryCameraControl } from "./trajectory-camera-control";
 const tick = vi.hoisted(() => ({
   camera: null as PerspectiveCamera | null,
   elapsed: 0,
+  look: null as { yaw: number; pitch: number } | null,
   callbacks: new Map<number, () => void>(),
 }));
 vi.mock("@react-three/fiber", () => ({
@@ -31,11 +32,15 @@ vi.mock("@react-three/fiber", () => ({
   },
 }));
 vi.mock("@camera-path/store", () => ({
+  useTouchCameraLook: () => tick.look,
   useEditorStoreApi: () => ({
     getState: () => ({ playback: { elapsed: tick.elapsed } }),
   }),
 }));
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  tick.look = null;
+});
 
 const offsets = { yaw_deg: 30, pitch_deg: 19, roll_deg: -13 };
 const later = { yaw_deg: 60, pitch_deg: -16, roll_deg: 8 };
@@ -196,3 +201,23 @@ it.each(["project", "route", "aim"] as const)(
     });
   },
 );
+
+it("holds position and restores the authored orientation after looking around", () => {
+  const { seek, update } = mountCamera();
+  const authoredPose = seek(2);
+  tick.look = { yaw: 0, pitch: 0 };
+  update(route);
+  expect(
+    new Quaternion(...seek(2).orientation).angleTo(
+      new Quaternion(...authoredPose.orientation),
+    ),
+  ).toBeLessThan(1e-6);
+  tick.look = { yaw: 0.4, pitch: -0.3 };
+  update(route);
+  const turnedPose = seek(4);
+  expect(turnedPose.position).toEqual(authoredPose.position);
+  expect(turnedPose.orientation).not.toEqual(authoredPose.orientation);
+  tick.look = null;
+  update(route);
+  expect(seek(2)).toEqual(authoredPose);
+});

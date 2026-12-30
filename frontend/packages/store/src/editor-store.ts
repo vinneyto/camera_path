@@ -132,6 +132,7 @@ export interface EditorState {
   previewTrajectorySelected: boolean;
   trajectoryWriteEpoch: number;
   camera: { cameraMode: CameraMode };
+  touchCameraLook: { yaw: number; pitch: number } | null;
   playback: PlaybackState;
   tool: ToolState;
   mobilePointSelection: MobilePointSelection | null;
@@ -167,6 +168,7 @@ export function createEditorStore(): EditorStoreApi {
     previewTrajectorySelected: false,
     trajectoryWriteEpoch: 0,
     camera: { cameraMode: "orbit" },
+    touchCameraLook: null,
     playback: { elapsed: 0, pathPosition: 0, playing: false },
     tool: { activeTool: null, pendingCloud: null },
     mobilePointSelection: null,

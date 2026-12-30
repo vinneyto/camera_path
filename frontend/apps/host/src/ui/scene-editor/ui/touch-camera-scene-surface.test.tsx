@@ -8,6 +8,9 @@ const state = vi.hoisted(() => ({
   mode: "trajectory",
   elapsed: 0,
   playing: false,
+  looking: false,
+  toggle: vi.fn(),
+  look: vi.fn(),
   seek: vi.fn(),
   play: vi.fn(),
 }));
@@ -15,6 +18,9 @@ vi.mock("@camera-path/actions", () => ({
   useEditorActions: () => ({
     setPlaying: state.play,
     setPlaybackFrame: state.seek,
+    toggleTouchCameraLook: state.toggle,
+    moveTouchCameraLook: state.look,
+    endTouchCameraLook: vi.fn(),
   }),
 }));
 vi.mock("@camera-path/actions/use-scene-write-guard", () => ({
@@ -32,6 +38,7 @@ vi.mock("@camera-path/store", () => ({
   useMobilePointSelection: () => null,
   usePlaybackState: () => ({ elapsed: state.elapsed, playing: state.playing }),
   useSceneReviewActive: () => false,
+  useTouchCameraLook: () => (state.looking ? { yaw: 0, pitch: 0 } : null),
 }));
 vi.mock("@camera-path/trajectory-math", () => ({
   getProjectClock: () => ({
@@ -46,6 +53,9 @@ afterEach(() => {
   state.mobile = true;
   state.elapsed = 0;
   state.playing = false;
+  state.looking = false;
+  state.toggle.mockClear();
+  state.look.mockClear();
   state.seek.mockClear();
   state.play.mockClear();
 });
@@ -62,6 +72,7 @@ it("uses native scroll position to seek, pauses playback, and clamps the route",
   )!;
   fireEvent.pointerDown(container.querySelector("canvas")!, {
     pointerType: "touch",
+    isPrimary: true,
   });
   expect(state.play).toHaveBeenCalledWith(false);
   scroller.scrollTop = 216;
@@ -102,4 +113,39 @@ it("inverts scroll direction and follows an external seek without feeding it bac
   );
   expect(scroller.hasAttribute("data-touch-camera-scroll")).toBe(false);
   expect(container.querySelectorAll("canvas")).toHaveLength(1);
+});
+
+it("toggles on two stationary touches and uses dragging to look without seeking", () => {
+  const view = (
+    <TouchCameraSceneSurface>
+      <canvas />
+      <button>Control</button>
+    </TouchCameraSceneSurface>
+  );
+  const { container, rerender, getByRole } = render(view);
+  const canvas = container.querySelector("canvas")!;
+  const touch = { pointerType: "touch", pointerId: 1, isPrimary: true };
+  for (const target of [canvas, getByRole("button"), canvas]) {
+    fireEvent.pointerDown(target, touch);
+    fireEvent.pointerUp(target, touch);
+  }
+  expect(state.toggle).not.toHaveBeenCalled();
+  fireEvent.pointerDown(canvas, touch);
+  fireEvent.pointerUp(canvas, touch);
+  expect(state.toggle).toHaveBeenCalledTimes(1);
+
+  state.looking = true;
+  rerender(
+    <TouchCameraSceneSurface>
+      <canvas />
+      <button>Control</button>
+    </TouchCameraSceneSurface>,
+  );
+  expect(container.querySelector("[data-touch-camera-scroll]")).toBeNull();
+  fireEvent.pointerDown(canvas, touch);
+  fireEvent.pointerMove(canvas, { ...touch, clientX: 40, clientY: 20 });
+  fireEvent.pointerUp(canvas, touch);
+  expect(state.look).toHaveBeenCalledWith(-0.16, -0.08);
+  expect(state.seek).not.toHaveBeenCalled();
+  expect(state.toggle).toHaveBeenCalledTimes(1);
 });
