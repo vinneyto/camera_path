@@ -129,8 +129,7 @@ export function MobilePointMarker({
             data-hovered={hovered || undefined}
             className={cn(
               "relative grid place-items-center rounded-full",
-              !previewAnchor &&
-                "shadow-md group-aria-expanded/comment-pin:outline-2 group-aria-expanded/comment-pin:outline-offset-0 group-aria-expanded/comment-pin:outline-ring",
+              !previewAnchor && "shadow-md",
             )}
             style={{
               width: MOBILE_POINT_MARKER_SIZE.comment,
@@ -141,6 +140,7 @@ export function MobilePointMarker({
               <MarkerGlyph
                 kind={previewAnchor ? "anchor" : "comment"}
                 hovered={hovered}
+                selected={selected}
               />
             </span>
             {!previewAnchor && conflict && (

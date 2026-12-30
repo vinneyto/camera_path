@@ -27,10 +27,16 @@ export function useSceneTimelineOwner(
     savedTrajectory?.timeline?.visibility_tracks?.some(
       (track) => track.enabled !== false && track.keys.length > 0,
     ) === true ||
+    savedTrajectory?.timeline?.explode_tracks?.some(
+      (track) => track.enabled !== false && track.keys.length > 0,
+    ) === true ||
     savedTrajectory?.timeline?.drop_in_tracks?.some(
       (track) => track.enabled !== false,
     ) === true ||
     savedTrajectory?.timeline?.fade_in_tracks?.some(
+      (track) => track.enabled !== false,
+    ) === true ||
+    savedTrajectory?.timeline?.fade_out_tracks?.some(
       (track) => track.enabled !== false,
     ) === true;
   return {

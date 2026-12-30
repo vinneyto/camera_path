@@ -34,7 +34,7 @@ export function SceneViewportFrame({
   const canCompare = useSceneReviewAvailable();
   return (
     <div
-      className="group/viewport relative h-full w-full"
+      className="group/viewport relative h-full w-full [container-type:size]"
       onPointerLeave={onScenePointerLeave}
     >
       <ViewportProvider>

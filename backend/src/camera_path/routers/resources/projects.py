@@ -45,8 +45,10 @@ async def get_project_timeline_capability(response: Response) -> ProjectTimeline
         version=1,
         visibility_tracks=True,
         native_visibility_tracks=True,
+        annotation_fade_tracks=True,
         fade_in_tracks=True,
         drop_in_tracks=True,
+        explode_tracks=True,
         seconds_camera_aim=True,
     )
 

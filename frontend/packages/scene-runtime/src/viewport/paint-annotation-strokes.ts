@@ -1,4 +1,5 @@
 import type { CommentStroke } from "@camera-path/types/api";
+import { paintAnnotationBrush } from "./paint-annotation-brush";
 
 /** V1 replay in CSS space, independently scaled to fill the target raster. */
 export function paintAnnotationStrokes(
@@ -18,9 +19,21 @@ export function paintAnnotationStrokes(
   );
   context.lineCap = "round";
   context.lineJoin = "round";
-  for (const { color, width_css_px, points } of strokes) {
+  for (const { color, width_css_px, points, width_factors } of strokes) {
     const origin = points[0];
     if (!origin) continue;
+    if (width_factors?.length === points.length) {
+      context.fillStyle = color;
+      paintAnnotationBrush(
+        context,
+        cssWidth,
+        cssHeight,
+        points,
+        width_factors,
+        width_css_px,
+      );
+      continue;
+    }
     context.beginPath();
     if (points.length === 1) {
       context.fillStyle = color;

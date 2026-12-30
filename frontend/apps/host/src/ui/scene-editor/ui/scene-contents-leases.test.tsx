@@ -1107,3 +1107,80 @@ it.each([
     }
   },
 );
+
+it.each([true, false])(
+  "guards canonical capture while a Fade-out source is pending (enabled=%s)",
+  (enabled) => {
+    const store = createEditorStore();
+    const client = new QueryClient({
+      defaultOptions: { queries: { staleTime: Infinity, retry: false } },
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => Promise.resolve(new Response("{}", { status: 404 }))),
+    );
+    client.setQueryData(editorSessionQueryKey, session);
+    rememberProjectRevision(id, 8);
+    client.setQueryData(getGetProjectQueryKey(id), {
+      status: 200,
+      headers: new Headers({ ETag: '"8"' }),
+      data: { id, revision: 8, name: "Project" },
+    });
+    client.setQueryData(getGetCompiledTrajectoryQueryKey(id), {
+      status: 200,
+      headers: new Headers({ ETag: '"7"' }),
+      data: {
+        project_id: id,
+        revision: 7,
+        duration_seconds: 0,
+        total_length: 0,
+        warnings: [],
+        arc_length_table: [],
+        position_segments: [],
+        camera_track: {
+          default_aim: { kind: "follow_path" },
+          default_orientation: {},
+          world_up: [0, 1, 0],
+          keyframes: [],
+          orientation_keyframes: [],
+          depth_of_field_keyframes: [],
+        },
+        motion_profile: { default_speed: 1, keyframes: [] },
+        timeline: {
+          duration_seconds: 10,
+          fade_out_tracks: [
+            {
+              kind: "fade_out",
+              enabled,
+              target: { kind: "text_label", id: "label" },
+              start_seconds: 2,
+              duration_seconds: 2,
+            },
+          ],
+        },
+      },
+    });
+    render(
+      <QueryClientProvider client={client}>
+        <AuthProvider>
+          <ResourceScopeProvider projectId={id}>
+            <EditorStoreProvider store={store}>
+              <UserSettingsStoreProvider store={createUserSettingsStore()}>
+                <EditorActionsProvider actions={createEditorActions(store)}>
+                  <SlotProvider features={[]}>
+                    <ViewportProvider>
+                      <SceneContents background={[0, 0, 0, 1]} dark={false} />
+                    </ViewportProvider>
+                  </SlotProvider>
+                </EditorActionsProvider>
+              </UserSettingsStoreProvider>
+            </EditorStoreProvider>
+          </ResourceScopeProvider>
+        </AuthProvider>
+      </QueryClientProvider>,
+    );
+    const capture = captureInputs.mock.lastCall?.[0];
+    expect(capture?.timeline).toBeUndefined();
+    expect(capture?.canonicalVisibilityMayAffectCapture).toBe(enabled);
+  },
+);
