@@ -18,7 +18,7 @@ export function useMobilePointGesture(
   select: (value: MobilePointSelection) => void,
 ) {
   const canvas = useThree((state) => state.gl.domElement);
-  const { events } = useViewportServices();
+  const { events, frameCapture } = useViewportServices();
   const gesture = useRef<ReturnType<typeof createPointLongPress> | null>(null);
   const ownsHit = useRef<() => boolean>(undefined);
   const allowed = useSceneWriteGuard();
@@ -95,19 +95,29 @@ export function useMobilePointGesture(
   useSceneEvent("surfacePointerDown", ({ hit, event }) => {
     if (!ownsHit.current?.()) return;
     const placement = hit.groupCommentPlacement;
-    gesture.current?.hit(event.nativeEvent, {
-      kind: "surface",
-      ...(placement && {
-        placementCurrent: placement.isWritable ?? placement.isCurrent,
-      }),
-      ...(hit.placementFrame && { placementFrame: hit.placementFrame }),
-      modelId: hit.sceneObjectId ?? null,
-      hit: {
-        position: placement?.assembledPosition ?? hit.position,
-        normal: hit.normal,
-        ...(hit.commentPreview && { preview: hit.commentPreview }),
+    gesture.current?.hit(
+      event.nativeEvent,
+      {
+        kind: "surface",
+        ...(placement && {
+          placementCurrent: placement.isWritable ?? placement.isCurrent,
+        }),
+        ...(hit.placementFrame && { placementFrame: hit.placementFrame }),
+        modelId: hit.sceneObjectId ?? null,
+        hit: {
+          position: placement?.assembledPosition ?? hit.position,
+          normal: hit.normal,
+          ...(hit.commentPreview && { preview: hit.commentPreview }),
+        },
       },
-    });
+      () => {
+        if (hit.placementFrame)
+          frameCapture.retainCommentPlacement(
+            hit.placementFrame,
+            !!hit.commentPreview,
+          );
+      },
+    );
   });
   useSceneEvent("controlsChange", () => gesture.current?.cancel());
 }

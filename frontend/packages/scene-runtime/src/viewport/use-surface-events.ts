@@ -11,15 +11,8 @@ export function useSurfaceEvents(): Pick<
 > {
   const { events, frameCapture } = useViewportServices();
   function withPlacementFrame(hit: SceneSurfaceHit) {
-    const frame = frameCapture.readFrame();
-    if (frame?.elapsedSeconds === undefined) return hit;
-    return {
-      ...hit,
-      placementFrame: {
-        elapsedSeconds: frame.elapsedSeconds,
-        sceneView: frameCapture.readView(),
-      },
-    };
+    const placementFrame = frameCapture.createCommentPlacementFrame();
+    return placementFrame ? { ...hit, placementFrame } : hit;
   }
   return {
     onSurfacePointerDown: (hit, event) =>

@@ -3,6 +3,10 @@
 import { useEditorActions } from "@camera-path/actions";
 import { useCommentPins } from "@camera-path/api/resources/use-comment-pins";
 import { useAuth } from "@camera-path/api/identity/auth-provider";
+import {
+  mapTimelineCommentPoint,
+  useTimelineCommentOffsets,
+} from "@camera-path/scene-runtime/viewport/timeline-comment-offsets";
 import { useMobileScene } from "@camera-path/scene-runtime/viewport/use-mobile-scene";
 import {
   useCameraState,
@@ -30,6 +34,7 @@ export function MobilePointsScene({
   const orbit = useCameraState().cameraMode === "orbit";
   const { activeTool } = useEditorTool();
   const selection = useMobilePointSelection();
+  const dropOffsets = useTimelineCommentOffsets();
   const { selectMobilePoint } = useEditorActions();
   const { playing } = usePlaybackState();
   const show = mobile;
@@ -56,7 +61,16 @@ export function MobilePointsScene({
       {selection?.kind === "surface" &&
         (!selection.hit.preview ||
           selection.hit.preview.presentation === previewPresentation) && (
-          <MobilePointMarker position={selection.hit.position} />
+          <MobilePointMarker
+            position={
+              selection.hit.preview
+                ? selection.hit.position
+                : mapTimelineCommentPoint(
+                    selection.hit.position,
+                    dropOffsets?.get(selection.modelId ?? ""),
+                  )
+            }
+          />
         )}
       {pins
         .filter(({ id }) => !hiddenIds?.has(id) || id === pendingPin?.id)
@@ -72,13 +86,21 @@ export function MobilePointsScene({
             position={
               drag?.preview?.id === pin.id
                 ? drag.preview.position
-                : pin.position
+                : mapTimelineCommentPoint(
+                    pin.position,
+                    pin.preview_proposal_id
+                      ? undefined
+                      : dropOffsets?.get(pin.scene_object_id ?? ""),
+                  )
             }
             previewAnchor={
               drag?.preview?.id === pin.id && drag.preview.icon === "anchor"
             }
             dragPointer={
-              placing && canEdit
+              placing &&
+              canEdit &&
+              (pin.preview_proposal_id ||
+                !dropOffsets?.has(pin.scene_object_id ?? ""))
                 ? drag?.interaction(
                     pin.id,
                     query.data?.headers.get("ETag") ?? null,

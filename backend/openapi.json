@@ -2051,6 +2051,7 @@
           "elapsed_seconds": {
             "anyOf": [
               {
+                "maximum": 9007199254740.99,
                 "minimum": 0.0,
                 "type": "number"
               },
@@ -2132,6 +2133,7 @@
           "elapsed_seconds": {
             "anyOf": [
               {
+                "maximum": 9007199254740.99,
                 "minimum": 0.0,
                 "type": "number"
               },
@@ -2799,6 +2801,7 @@
           "elapsed_seconds": {
             "anyOf": [
               {
+                "maximum": 9007199254740.99,
                 "minimum": 0.0,
                 "type": "number"
               },

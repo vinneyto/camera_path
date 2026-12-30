@@ -28,6 +28,7 @@ import {
 } from "@camera-path/scene-runtime/viewport/viewport-timeline-frame";
 import { resolveViewportTimelineVisibility } from "@camera-path/scene-runtime/viewport/resolve-viewport-timeline-visibility";
 import { composeTimelinePresentation } from "@camera-path/trajectory-math";
+import { getTimelineTrackPresence } from "@camera-path/trajectory-math/lib/get-timeline-track-presence";
 import { evaluateTimelineVisibility } from "@camera-path/trajectory-math/lib/evaluate-timeline-visibility";
 import { readViewportTimelineVisibility } from "./read-viewport-timeline-visibility";
 import { readScenePanorama } from "@camera-path/scene-runtime/viewport/read-scene-panorama";
@@ -76,7 +77,8 @@ export function SceneContents({
   const camera = useThree((s) => s.camera);
   const scene = useThree((s) => s.scene);
   const invalidate = useThree((s) => s.invalidate);
-  const { orbitCamera, frameCapture, setMessage } = useViewportServices();
+  const { orbitCamera, frameCapture, setMessage, setTimelineCommentOffsets } =
+    useViewportServices();
   const store = useEditorStoreApi();
   const projectId = useProjectId();
   const lighting = selectSceneLighting(dark);
@@ -559,8 +561,8 @@ export function SceneContents({
     PICK_LAYERS,
   );
   const timelineOwner = useMemo(
-    () => new ViewportTimelineFrame(scene, backend),
-    [scene, backend],
+    () => new ViewportTimelineFrame(scene, backend, setTimelineCommentOffsets),
+    [scene, backend, setTimelineCommentOffsets],
   );
   const [timelineEnabled, setTimelineEnabled] = useState(!!visibilitySource);
   // Retain the submitter after disable/removal until it can restore authored
@@ -725,7 +727,8 @@ export function SceneContents({
           <SceneFrameCapture
             readCommentElapsed={() => {
               const { playback } = store.getState();
-              return frameTrajectory?.timeline &&
+              return getTimelineTrackPresence(frameTrajectory ?? undefined)
+                .hasTracks &&
                 !playback.playing &&
                 !heldDisplay &&
                 !heldBridge

@@ -40,7 +40,12 @@ CommentSceneObjectId = Annotated[
 
 
 CommentPosition = tuple[FiniteFloat, FiniteFloat, FiniteFloat]
-CommentElapsedSeconds = Annotated[FiniteFloat, Field(ge=0, strict=True)]
+# Keep elapsed seconds within the range that can round to exact integer
+# milliseconds in the browser (Number.MAX_SAFE_INTEGER / 1000).
+MAX_COMMENT_ELAPSED_SECONDS = 9_007_199_254_740.99
+CommentElapsedSeconds = Annotated[
+    FiniteFloat, Field(ge=0, le=MAX_COMMENT_ELAPSED_SECONDS, strict=True)
+]
 
 
 @with_config(ConfigDict(extra="forbid", json_schema_extra={"minProperties": 1}))

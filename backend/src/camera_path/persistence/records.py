@@ -404,7 +404,13 @@ class CommentPinRecord(ProjectChildRecord, Base):
         mapped_column("position_y", Float, nullable=False),
         mapped_column("position_z", Float, nullable=False),
     )
-    elapsed_seconds: Mapped[float | None] = mapped_column(Float)
+    elapsed_seconds: Mapped[float | None] = mapped_column(
+        Float,
+        CheckConstraint(
+            "elapsed_seconds BETWEEN 0 AND 9007199254740.99",
+            name="ck_comment_pins_elapsed_seconds",
+        ),
+    )
     status: Mapped[CommentThreadStatus] = mapped_column(
         enum_column(CommentThreadStatus, "ck_comment_pins_status"),
         server_default=CommentThreadStatus.NOT_IN_PROGRESS.value,

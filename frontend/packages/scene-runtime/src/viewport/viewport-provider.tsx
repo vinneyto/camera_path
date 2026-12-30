@@ -13,6 +13,8 @@ import {
 import type { Vector3 } from "three";
 import { useOptionalEditorStoreApi } from "@camera-path/store/store-provider";
 import { useSceneReview } from "@camera-path/store/use-scene-review";
+import { TimelineCommentOffsetsContext } from "./timeline-comment-offsets";
+import type { ViewportOffsets } from "./resolve-viewport-offsets";
 import { SceneEvents } from "./scene-events";
 import { ViewportAnchorPlacement } from "./viewport-anchor-placement";
 import { ViewportOrbitCamera } from "./orbit-camera-port";
@@ -36,6 +38,7 @@ interface ViewportServices {
   commentComposer: ViewportCommentComposer;
   sceneEdits: ViewportSceneEdits;
   anchorPlacement: ViewportAnchorPlacement;
+  setTimelineCommentOffsets: (offsets?: ViewportOffsets) => void;
   setGroupPresentationOffsets: (offsets: GroupPresentationOffsets) => void;
   setPointFrame: (frame: PointFrame | null) => void;
   setDesktopCommentFrame: (frame: DesktopCommentFrame | null) => void;
@@ -77,6 +80,8 @@ export function ViewportProvider({ children }: { children: ReactNode }) {
   const [events] = useState(() => new SceneEvents());
   const [offsets, setGroupPresentationOffsets] =
     useState<GroupPresentationOffsets>();
+  const [timelineCommentOffsets, setTimelineCommentOffsets] =
+    useState<ViewportOffsets>();
   const [pointFrame, setPointFrame] = useState<PointFrame | null>(null);
   const [desktopCommentFrame, setDesktopCommentFrame] =
     useState<DesktopCommentFrame | null>(null);
@@ -112,6 +117,7 @@ export function ViewportProvider({ children }: { children: ReactNode }) {
     sceneEdits: new ViewportSceneEdits(),
     anchorPlacement: new ViewportAnchorPlacement(),
     setGroupPresentationOffsets,
+    setTimelineCommentOffsets,
     setPointFrame,
     setDesktopCommentFrame,
     openMenu: (items, position) => {
@@ -153,7 +159,11 @@ export function ViewportProvider({ children }: { children: ReactNode }) {
       <PointFrameContext.Provider value={pointFrame}>
         <DesktopCommentFrameContext.Provider value={desktopCommentFrame}>
           <GroupPresentationContext.Provider value={offsets}>
-            {children}
+            <TimelineCommentOffsetsContext.Provider
+              value={timelineCommentOffsets}
+            >
+              {children}
+            </TimelineCommentOffsetsContext.Provider>
           </GroupPresentationContext.Provider>
         </DesktopCommentFrameContext.Provider>
       </PointFrameContext.Provider>

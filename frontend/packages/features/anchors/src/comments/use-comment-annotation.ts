@@ -138,32 +138,13 @@ export function useCommentAnnotation(selection: object, onEdit: () => void) {
         "placementFrame" in selection
           ? (selection.placementFrame as CommentPlacementFrame | undefined)
           : undefined;
-      const assertPlacementFrame = () => {
-        if (!placementFrame) return;
-        const current = frameCapture.readFrame();
-        if (
-          current?.elapsedSeconds !== placementFrame.elapsedSeconds ||
-          !placementFrame.sceneView ||
-          current.sceneView.view_matrix.some(
-            (value, index) =>
-              value !== placementFrame.sceneView?.view_matrix[index],
-          ) ||
-          current.sceneView.projection_matrix.some(
-            (value, index) =>
-              value !== placementFrame.sceneView?.projection_matrix[index],
-          )
-        )
-          throw new Error(
-            "Return to the original comment frame before taking a screenshot.",
+      const capture = placementFrame
+        ? frameCapture.readCommentPlacementPhoto(placementFrame, selection)
+        : await frameCapture.request(
+            controller.signal,
+            selection,
+            beforeComparison,
           );
-      };
-      assertPlacementFrame();
-      const capture = await frameCapture.request(
-        controller.signal,
-        selection,
-        beforeComparison,
-      );
-      assertPlacementFrame();
       if (!controller.signal.aborted && allowed()) setFrame(capture);
     } catch (error) {
       if (!controller.signal.aborted) {

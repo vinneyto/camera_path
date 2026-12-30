@@ -29,7 +29,10 @@ import { withViewportTimelineVisibilityDependents } from "./with-viewport-timeli
 import { resolveViewportTimelineVisibility } from "./resolve-viewport-timeline-visibility";
 
 import { resolveViewportOpacity } from "./resolve-viewport-opacity";
-import { resolveViewportOffsets } from "./resolve-viewport-offsets";
+import {
+  resolveViewportOffsets,
+  type ViewportOffsets,
+} from "./resolve-viewport-offsets";
 import { ViewportObjectOffsets } from "./viewport-object-offsets";
 import { ViewportMeshFade } from "./viewport-mesh-fade";
 
@@ -82,6 +85,7 @@ export class ViewportTimelineFrame {
   private hitSource?: ViewportTimelineSource;
   private hitLeases = new WeakMap<Object3D, object>();
   private pickGeometry?: ReturnType<typeof captureViewportPickGeometry>;
+  private presentedOffsets?: ViewportOffsets;
   private pickValues?: ReadonlyMap<Object3D, boolean>;
   private canPick?: () => boolean;
   private pickRetired = false;
@@ -89,6 +93,7 @@ export class ViewportTimelineFrame {
   private pending?: {
     source: ViewportTimelineSource | undefined;
     values: ReadonlyMap<Object3D, boolean>;
+    offsets?: ViewportOffsets;
     deadline: number;
   };
   private message?: string;
@@ -98,6 +103,7 @@ export class ViewportTimelineFrame {
   constructor(
     private readonly scene: Scene,
     private readonly backend: GaussianRenderingBackend,
+    private readonly onPresentedOffsets?: (offsets?: ViewportOffsets) => void,
   ) {
     this.objectOffsets = new ViewportObjectOffsets(scene);
     this.meshFade = new ViewportMeshFade(backend);
@@ -205,7 +211,9 @@ export class ViewportTimelineFrame {
     const applied = new Map<Object3D, boolean>();
     const original = new Map<Object3D, boolean>();
     const offsets =
-      source && frame && resolveViewportOffsets(source.objects, frame);
+      source && frame
+        ? resolveViewportOffsets(source.objects, frame)
+        : undefined;
     const motion = this.objectOffsets.prepare(offsets);
     let retainMotion = false;
     try {
@@ -224,7 +232,8 @@ export class ViewportTimelineFrame {
         this.native = this.backend.beginViewportVisibility?.();
       if (
         this.pending?.source !== source ||
-        !sameVisibility(this.pending?.values, applied)
+        !sameVisibility(this.pending?.values, applied) ||
+        !sameOffsets(this.pending?.offsets, offsets)
       )
         this.pending = undefined;
       const expired =
@@ -249,6 +258,7 @@ export class ViewportTimelineFrame {
         this.pending ??= {
           source,
           values: applied,
+          offsets,
           deadline: performance.now() + NATIVE_PREPARE_TIMEOUT_MS,
         };
         if (source !== this.hitSource) this.retirePick();
@@ -287,7 +297,7 @@ export class ViewportTimelineFrame {
             report,
             retiring
               ? "Spark is still recovering. The last frame remains displayed until the authored view is ready."
-              : "Spark could not finish this visibility change. The last frame is still displayed; change visibility or exit to retry.",
+              : "Spark could not finish this visibility change. The last frame is still displayed; seek, change visibility, or exit to retry.",
           );
         return false;
       }
@@ -324,6 +334,10 @@ export class ViewportTimelineFrame {
         return true;
       }
       if (!this.runtime.publishPresented(frame)) return false;
+      if (!sameOffsets(this.presentedOffsets, offsets)) {
+        this.presentedOffsets = offsets?.size ? offsets : undefined;
+        this.onPresentedOffsets?.(this.presentedOffsets);
+      }
       const preserveGestures =
         source === this.hitSource &&
         sameGeometry &&
@@ -378,6 +392,10 @@ export class ViewportTimelineFrame {
   reset() {
     this.generation++;
     this.objectOffsets.reset();
+    if (this.presentedOffsets) {
+      this.presentedOffsets = undefined;
+      this.onPresentedOffsets?.();
+    }
     this.meshFade.dispose();
     this.native?.dispose();
     this.native = undefined;
@@ -426,5 +444,16 @@ function sameVisibility(
   if (!previous || previous.size !== next.size) return false;
   for (const [object, visible] of next)
     if (previous.get(object) !== visible) return false;
+  return true;
+}
+
+function sameOffsets(previous?: ViewportOffsets, next?: ViewportOffsets) {
+  if (previous === next) return true;
+  if ((previous?.size ?? 0) !== (next?.size ?? 0)) return false;
+  for (const [id, offset] of next ?? []) {
+    const prior = previous?.get(id);
+    if (!prior || offset.some((value, index) => value !== prior[index]))
+      return false;
+  }
   return true;
 }

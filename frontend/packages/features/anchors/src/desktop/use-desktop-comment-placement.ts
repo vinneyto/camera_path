@@ -1,6 +1,7 @@
 "use client";
 
 import type { SceneSurfaceHit } from "@camera-path/scene-runtime/surface";
+import { useViewportServices } from "@camera-path/scene-runtime/viewport/viewport-provider";
 import { useSceneEvent } from "@camera-path/scene-runtime/viewport/use-scene-event";
 import type { DesktopCommentSelection } from "@camera-path/types/editor-state";
 import { usePointerTap } from "@camera-path/ui-kit/lib/use-pointer-tap";
@@ -25,6 +26,7 @@ export function useDesktopCommentPlacement(
   enabled: boolean,
   select: (selection: DesktopCommentSelection) => void,
 ) {
+  const { frameCapture } = useViewportServices();
   const canvas = useThree((state) => state.gl.domElement);
   const allowed = useSceneWriteGuard();
   const { captureCommentSurface } = useEditorActions();
@@ -62,6 +64,11 @@ export function useDesktopCommentPlacement(
         )
           return;
       }
+      if (hit.placementFrame)
+        frameCapture.retainCommentPlacement(
+          hit.placementFrame,
+          !!hit.commentPreview,
+        );
       select({
         kind: "surface",
         ...(placement && {
