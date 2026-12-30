@@ -1,11 +1,11 @@
 "use client";
 
 import type { CommentProjectLink } from "@camera-path/types/api";
-import { Button, DropdownMenu } from "@camera-path/ui-kit";
+import { Button, ContextMenu } from "@camera-path/ui-kit";
 import { Modal } from "@camera-path/ui-kit/modal";
 import { CONTEXT_MENU_Z_INDEX } from "@camera-path/ui-kit/z-order";
 import { Link2, Paperclip, Plus } from "lucide-react";
-import { useRef, useState, type RefObject } from "react";
+import { useState, type RefObject } from "react";
 import { CommentProjectPicker } from "./comment-project-picker";
 
 export function CommentAttachmentMenu({
@@ -28,16 +28,25 @@ export function CommentAttachmentMenu({
   modal?: boolean;
 }) {
   const [pickerOpen, setPickerOpen] = useState(false);
-  const openingProjectPicker = useRef(false);
   if (locked && pickerOpen) setPickerOpen(false);
 
   return (
     <>
-      <DropdownMenu
+      <ContextMenu
         align="start"
         side="top"
         zIndex={menuZIndex}
         modal={modal}
+        enabled={!locked && !pickerOpen}
+        restoreFocusOnSelect={false}
+        onSelect={(id) => {
+          if (id === "file") {
+            triggerRef.current?.focus({ preventScroll: true });
+            onFile();
+          } else {
+            setPickerOpen(true);
+          }
+        }}
         trigger={
           <Button
             ref={triggerRef}
@@ -51,27 +60,17 @@ export function CommentAttachmentMenu({
             <Plus aria-hidden="true" className="size-4" />
           </Button>
         }
-        onCloseAutoFocus={(event) => {
-          if (openingProjectPicker.current) {
-            event.preventDefault();
-            openingProjectPicker.current = false;
-          }
-        }}
         items={[
           {
+            id: "file",
             label: "Attach file",
             icon: <Paperclip />,
-            disabled: locked || fileDisabled,
-            onSelect: onFile,
+            disabled: fileDisabled,
           },
           {
+            id: "project",
             label: "Link another project",
             icon: <Link2 />,
-            disabled: locked,
-            onSelect: () => {
-              openingProjectPicker.current = true;
-              setPickerOpen(true);
-            },
           },
         ]}
       />

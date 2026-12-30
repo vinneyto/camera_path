@@ -354,6 +354,33 @@ try {
   assert.deepEqual(await state(), kept);
   receipt("application-context-menu", { events: contextEvents, actual: kept });
 
+  const sceneTrigger = page.getByRole("button", {
+    name: "Open scene context menu",
+  });
+  await sceneTrigger.click();
+  const sceneItem = applicationMenu.getByRole("menuitem", {
+    name: "Fixture context action",
+  });
+  const pointBox = await sceneItem.boundingBox();
+  await openMenu();
+  assert.equal(await page.locator("[data-app-context-menu]").count(), 1);
+  assert.equal(await applicationMenu.count(), 0);
+  const anchorBox = await menu.boundingBox();
+  assert.ok(pointBox && anchorBox && anchorBox.x > pointBox.x);
+  await sceneTrigger.click();
+  await sceneItem.waitFor();
+  assert.equal(await page.locator("[data-app-context-menu]").count(), 1);
+  assert.equal(await menu.count(), 0);
+  const itemBox = await sceneItem.boundingBox();
+  const menuEvents = await pointerClick({
+    x: itemBox.x + itemBox.width / 2,
+    y: itemBox.y + itemBox.height / 2,
+  });
+  assert.ok(menuEvents.every((event) => !event.canvas));
+  await applicationMenu.waitFor({ state: "hidden" });
+  assert.deepEqual(await state(), kept);
+  receipt("context-menu-replaces-in-both-directions", { menuEvents });
+
   await page.getByRole("button", { name: "Unrelated dropdown" }).click();
   const otherMenu = page.getByRole("menu", { name: "Unrelated dropdown" });
   await otherMenu.waitFor();

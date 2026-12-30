@@ -11145,6 +11145,7 @@
         "packages/features/anchors/src/model/use-comment-placement-shortcut.ts",
         "packages/features/anchors/src/ports/use-active-editor-tool.tsx",
         "packages/features/anchors/src/ports/use-generating-anchors.ts",
+        "packages/features/anchors/src/scene/anchor-context-menu.tsx",
         "packages/features/anchors/src/scene/anchor-generation-indicator.tsx",
         "packages/features/anchors/src/scene/anchor-marker-content.tsx",
         "packages/features/anchors/src/scene/anchor-marker.tsx",
@@ -11166,7 +11167,7 @@
             {
               "name": "AnchorsScene",
               "file": "packages/features/anchors/src/scene/scene.tsx",
-              "line": 31,
+              "line": 32,
               "column": 1
             }
           ],
@@ -11485,14 +11486,14 @@
             },
             {
               "file": "packages/features/anchors/src/scene/scene.tsx",
-              "line": 254,
-              "column": 33,
+              "line": 251,
+              "column": 37,
               "expression": "hoverObject"
             },
             {
               "file": "packages/features/anchors/src/scene/scene.tsx",
-              "line": 257,
-              "column": 31,
+              "line": 254,
+              "column": 35,
               "expression": "hoverObject"
             }
           ]
@@ -11533,8 +11534,8 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/scene/scene.tsx",
-              "line": 246,
-              "column": 33,
+              "line": 243,
+              "column": 37,
               "expression": "referenceChatObject"
             }
           ]
@@ -11917,7 +11918,7 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/scene/scene.tsx",
-              "line": 72,
+              "line": 73,
               "column": 20,
               "expression": "useDeleteAnchorMutation"
             }
@@ -11995,7 +11996,7 @@
             },
             {
               "file": "packages/features/anchors/src/scene/scene.tsx",
-              "line": 69,
+              "line": 70,
               "column": 48,
               "expression": "useEditorActions"
             },
@@ -12201,7 +12202,7 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/scene/scene.tsx",
-              "line": 32,
+              "line": 33,
               "column": 17,
               "expression": "useAnchors()"
             },
@@ -12267,7 +12268,7 @@
             },
             {
               "file": "packages/features/anchors/src/scene/scene.tsx",
-              "line": 67,
+              "line": 68,
               "column": 53,
               "expression": "useAuth()"
             },
@@ -12315,7 +12316,7 @@
             },
             {
               "file": "packages/features/anchors/src/scene/scene.tsx",
-              "line": 37,
+              "line": 38,
               "column": 16,
               "expression": "useCommentPins(orbit && !playing)"
             }
@@ -12460,7 +12461,7 @@
             },
             {
               "file": "packages/features/anchors/src/scene/scene.tsx",
-              "line": 33,
+              "line": 34,
               "column": 26,
               "expression": "useCameraState()"
             },
@@ -12575,7 +12576,7 @@
             },
             {
               "file": "packages/features/anchors/src/scene/scene.tsx",
-              "line": 68,
+              "line": 69,
               "column": 26,
               "expression": "useEditorTool()"
             },
@@ -12723,7 +12724,7 @@
             },
             {
               "file": "packages/features/anchors/src/scene/scene.tsx",
-              "line": 34,
+              "line": 35,
               "column": 23,
               "expression": "usePlaybackState()"
             }
@@ -14953,6 +14954,12 @@
               "expression": "useAuth()"
             },
             {
+              "file": "packages/features/projects/src/ui/project-list.tsx",
+              "line": 24,
+              "column": 23,
+              "expression": "useAuth()"
+            },
+            {
               "file": "packages/features/projects/src/ui/project-settings.tsx",
               "line": 17,
               "column": 23,
@@ -16519,7 +16526,7 @@
             {
               "name": "TrajectoryScene",
               "file": "packages/features/trajectory/src/scene/scene.tsx",
-              "line": 17,
+              "line": 18,
               "column": 1
             }
           ],
@@ -16552,7 +16559,7 @@
             },
             {
               "file": "packages/features/trajectory/src/scene/scene.tsx",
-              "line": 23,
+              "line": 24,
               "column": 20,
               "expression": "useClearTrajectoryMutation"
             }
@@ -16578,7 +16585,7 @@
             },
             {
               "file": "packages/features/trajectory/src/scene/scene.tsx",
-              "line": 22,
+              "line": 23,
               "column": 19,
               "expression": "useAuth()"
             }
@@ -16596,7 +16603,7 @@
           "usages": [
             {
               "file": "packages/features/trajectory/src/scene/scene.tsx",
-              "line": 18,
+              "line": 19,
               "column": 36,
               "expression": "useDisplayedTrajectory()"
             }
@@ -16639,7 +16646,7 @@
           "usages": [
             {
               "file": "packages/features/trajectory/src/scene/scene.tsx",
-              "line": 20,
+              "line": 21,
               "column": 16,
               "expression": "useCameraState()"
             }
@@ -16658,7 +16665,7 @@
           "usages": [
             {
               "file": "packages/features/trajectory/src/scene/scene.tsx",
-              "line": 21,
+              "line": 22,
               "column": 16,
               "expression": "useEditorTool()"
             }
@@ -16683,7 +16690,7 @@
             },
             {
               "file": "packages/features/trajectory/src/scene/scene.tsx",
-              "line": 33,
+              "line": 47,
               "column": 19,
               "expression": "useSceneInteraction()"
             }
@@ -16702,7 +16709,7 @@
           "usages": [
             {
               "file": "packages/features/trajectory/src/scene/scene.tsx",
-              "line": 19,
+              "line": 20,
               "column": 20,
               "expression": "useTrajectorySelection()"
             }
@@ -19534,6 +19541,7 @@
         "packages/scene-runtime/src/viewport/trajectory-pose-provider.tsx",
         "packages/scene-runtime/src/viewport/use-displayed-scene-group-scope.ts",
         "packages/scene-runtime/src/viewport/use-mobile-scene.ts",
+        "packages/scene-runtime/src/viewport/use-scene-context-menu.ts",
         "packages/scene-runtime/src/viewport/use-scene-event.ts",
         "packages/scene-runtime/src/viewport/use-surface-events.ts",
         "packages/scene-runtime/src/viewport/viewport-anchor-placement.ts",
@@ -19595,7 +19603,7 @@
             },
             {
               "file": "packages/scene-runtime/src/viewport/viewport-provider.tsx",
-              "line": 75,
+              "line": 74,
               "column": 17,
               "expression": "useOptionalEditorStoreApi()"
             }
@@ -19629,25 +19637,6 @@
               "line": 13,
               "column": 25,
               "expression": "useSceneInteraction()"
-            }
-          ]
-        },
-        {
-          "name": "useSceneReview",
-          "kind": "store-hook",
-          "package": "@camera-path/store",
-          "definition": {
-            "file": "packages/store/src/use-scene-review.ts",
-            "line": 7,
-            "column": 1
-          },
-          "statePaths": [],
-          "usages": [
-            {
-              "file": "packages/scene-runtime/src/viewport/viewport-provider.tsx",
-              "line": 76,
-              "column": 18,
-              "expression": "useSceneReview()"
             }
           ]
         },
@@ -20092,8 +20081,11 @@
         "packages/ui-kit/src/checkbox.tsx",
         "packages/ui-kit/src/confirmation-dialog.tsx",
         "packages/ui-kit/src/constants.ts",
+        "packages/ui-kit/src/context-menu-overlay.tsx",
+        "packages/ui-kit/src/context-menu-provider.tsx",
+        "packages/ui-kit/src/context-menu-types.ts",
         "packages/ui-kit/src/context-menu.tsx",
-        "packages/ui-kit/src/dropdown-menu.tsx",
+        "packages/ui-kit/src/create-context-menu-manager.ts",
         "packages/ui-kit/src/editable-provider.tsx",
         "packages/ui-kit/src/image-preview.tsx",
         "packages/ui-kit/src/index.ts",
@@ -20126,6 +20118,7 @@
         "packages/ui-kit/src/timeline/timeline-track-header.tsx",
         "packages/ui-kit/src/tooltip-provider.tsx",
         "packages/ui-kit/src/tooltip.tsx",
+        "packages/ui-kit/src/use-context-menu.ts",
         "packages/ui-kit/src/workspace-header.ts",
         "packages/ui-kit/src/z-order.ts"
       ],
