@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 
+import { ContextMenuProvider } from "@camera-path/ui-kit/context-menu-provider";
 import {
   createEditorActions,
   EditorActionsProvider,
@@ -253,11 +254,13 @@ it.each(recoveryCases)("native touch draft recovery: %s", async (draftCase) => {
       <ResourceScopeProvider projectId="mobile-point-flow">
         <EditorStoreProvider store={store}>
           <EditorActionsProvider actions={actions}>
-            <ViewportProvider>
-              <MobilePointsScene />
-              <MobilePointOverlay />
-              <ConnectEvents />
-            </ViewportProvider>
+            <ContextMenuProvider>
+              <ViewportProvider>
+                <MobilePointsScene />
+                <MobilePointOverlay />
+                <ConnectEvents />
+              </ViewportProvider>
+            </ContextMenuProvider>
           </EditorActionsProvider>
         </EditorStoreProvider>
       </ResourceScopeProvider>

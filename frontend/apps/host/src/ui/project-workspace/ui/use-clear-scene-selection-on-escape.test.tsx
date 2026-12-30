@@ -9,10 +9,10 @@ import {
   useSceneInteraction,
 } from "@camera-path/store";
 import {
-  ViewportProvider,
-  useViewportServices,
-} from "@camera-path/scene-runtime/viewport/viewport-provider";
-import { Modal } from "@camera-path/ui-kit";
+  ContextMenuProvider,
+  Modal,
+  useContextMenu,
+} from "@camera-path/ui-kit";
 import {
   act,
   cleanup,
@@ -36,7 +36,10 @@ function TestEditor({
 }) {
   useClearSceneSelectionOnEscape();
   const { selectedObjectId } = useSceneInteraction();
-  const { openMenu } = useViewportServices();
+  const menu = useContextMenu({
+    items: [{ id: "action", label: "Menu action" }],
+    onSelect: () => {},
+  });
   const [modal, setModal] = useState(false);
   return (
     <>
@@ -46,16 +49,7 @@ function TestEditor({
       <button onClick={() => actions.selectObject({ id: "light" })}>
         List light
       </button>
-      <button
-        onClick={() =>
-          openMenu([{ label: "Menu action", onSelect: () => {} }], {
-            x: 0,
-            y: 0,
-          })
-        }
-      >
-        Menu
-      </button>
+      <button onClick={() => menu.openAt({ x: 0, y: 0 })}>Menu</button>
       <Modal
         open={modal}
         onOpenChange={setModal}
@@ -75,9 +69,9 @@ function setup() {
   render(
     <EditorStoreProvider store={store}>
       <EditorActionsProvider actions={actions}>
-        <ViewportProvider>
+        <ContextMenuProvider>
           <TestEditor actions={actions} />
-        </ViewportProvider>
+        </ContextMenuProvider>
       </EditorActionsProvider>
     </EditorStoreProvider>,
   );

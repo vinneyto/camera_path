@@ -9,15 +9,13 @@ import { MobilePointOverlay } from "@camera-path/feature-anchors/mobile/mobile-p
 import { createRenderPipelineEvents } from "@camera-path/render-pipeline";
 import { SceneSelect } from "@camera-path/scene-runtime/interaction/scene-select";
 import { useMobileScene } from "@camera-path/scene-runtime/viewport/use-mobile-scene";
-import {
-  ViewportProvider,
-  useViewportServices,
-} from "@camera-path/scene-runtime/viewport/viewport-provider";
+import { ViewportProvider } from "@camera-path/scene-runtime/viewport/viewport-provider";
+import { useSceneContextMenu } from "@camera-path/scene-runtime/viewport/use-scene-context-menu";
 import {
   useDesktopCommentSelection,
   useMobilePointSelection,
 } from "@camera-path/store";
-import { DropdownMenu } from "@camera-path/ui-kit";
+import { ContextMenu, ContextMenuProvider } from "@camera-path/ui-kit";
 import { ProjectProviders } from "@host/providers/project-providers";
 import { ProjectCommentRoute } from "@host/ui/project-workspace/ui/project-comment-route";
 import { SceneInputSurface } from "@host/ui/scene-editor/ui/scene-input-surface";
@@ -41,7 +39,10 @@ function FixtureViewport() {
   const desktopSelection = useDesktopCommentSelection();
   const mobileSelection = useMobilePointSelection();
   const selected = mobile ? mobileSelection : desktopSelection;
-  const { openMenu } = useViewportServices();
+  const sceneMenu = useSceneContextMenu({
+    items: [{ id: "fixture", label: "Fixture context action" }],
+    onSelect: () => {},
+  });
   return (
     <div className="group/viewport relative h-screen w-screen">
       <SceneInputSurface>
@@ -66,18 +67,16 @@ function FixtureViewport() {
         </button>
         <button
           type="button"
-          onClick={() =>
-            openMenu([{ label: "Fixture context action", onSelect() {} }], {
-              x: 40,
-              y: 80,
-            })
-          }
+          onClick={() => sceneMenu.openAt({ x: 40, y: 80 })}
         >
           Open scene context menu
         </button>
-        <DropdownMenu
+        <ContextMenu
+          label="Unrelated dropdown"
+          modal
           trigger={<button type="button">Unrelated dropdown</button>}
-          items={[{ label: "Unrelated action", onSelect() {} }]}
+          items={[{ id: "unrelated", label: "Unrelated action" }]}
+          onSelect={() => {}}
         />
       </div>
       {mobile ? <MobilePointOverlay /> : <DesktopCommentOverlay />}
@@ -90,9 +89,11 @@ createRoot(document.getElementById("root")!).render(
     <AuthProvider>
       <ProjectProviders projectId={projectId}>
         <ProjectCommentRoute projectId={projectId} />
-        <ViewportProvider>
-          <FixtureViewport />
-        </ViewportProvider>
+        <ContextMenuProvider>
+          <ViewportProvider>
+            <FixtureViewport />
+          </ViewportProvider>
+        </ContextMenuProvider>
       </ProjectProviders>
     </AuthProvider>
   </QueryClientProvider>,

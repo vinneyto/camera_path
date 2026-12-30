@@ -22,6 +22,7 @@ import { DesktopCommentsScene } from "../desktop/desktop-comments-scene";
 import { MobilePointsScene } from "../mobile/mobile-points-scene";
 import { useGeneratingAnchors } from "../ports/use-generating-anchors";
 import { AnchorToolShortcut } from "../ui/anchor-tool-shortcut";
+import { AnchorContextMenu } from "./anchor-context-menu";
 import { AnchorMarker } from "./anchor-marker";
 import { AnchorPlacementOwner } from "./anchor-placement-owner";
 import { useMarkerDrag } from "./use-marker-drag";
@@ -180,106 +181,107 @@ export function AnchorsScene() {
             const converting = pending?.marker.id === anchor.id;
             const referenceable = activeTool === null && !converting;
             const editable = canEdit && !converting && !heldOverlay;
-            function menu(x: number, y: number) {
-              viewport.openMenu(
-                [
-                  {
-                    destructive: true,
-                    disabled: deletion.isPending,
-                    label: `Delete anchor ${anchor.label}`,
-                    onSelect: () => deletion.mutate(anchor.id),
-                  },
-                ],
-                { x, y },
-              );
-            }
             return (
-              <SceneObject
+              <AnchorContextMenu
                 key={anchor.id}
-                sceneObjectID={id}
-                hoverable={referenceable}
-                selectable={false}
-                clickable={referenceable}
+                label={anchor.label}
+                enabled={editable && referenceable}
+                deleting={deletion.isPending}
+                onDelete={() => deletion.mutate(anchor.id)}
               >
-                {({ hovered, selected }) => (
-                  <AnchorMarker
-                    {...markerPose(anchor)}
-                    presentation={successorAnchors ? "overlay" : undefined}
-                    generationPending={generationPending}
-                    hovered={hovered}
-                    selectable={referenceable}
-                    selected={selected}
-                    markerButton={
-                      canEdit && !converting
-                        ? {
-                            ...(!generationPending && !playing
-                              ? drag.interaction(anchor.id, editRevision, {
-                                  base: anchor.surface_position,
-                                  kind: "anchor",
-                                  marker: anchor,
-                                  // Convert the legacy offset's length into a world-Y preview;
-                                  // the axis changes at drag start, never the stored base.
-                                  height:
-                                    anchor.lift_axis === "world_up"
-                                      ? Math.max(0, anchor.lift)
-                                      : Math.abs(anchor.lift) *
-                                        Math.hypot(...anchor.surface_normal),
-                                  legacyPosition:
-                                    anchor.lift_axis === "surface_normal"
-                                      ? [
-                                          anchor.surface_position[0] +
-                                            anchor.surface_normal[0] *
-                                              anchor.lift,
-                                          anchor.surface_position[1] +
-                                            anchor.surface_normal[1] *
-                                              anchor.lift,
-                                          anchor.surface_position[2] +
-                                            anchor.surface_normal[2] *
-                                              anchor.lift,
-                                        ]
-                                      : undefined,
-                                })
-                              : {}),
-                            onClick: (event) => {
-                              event.stopPropagation();
-                              if (referenceable)
-                                referenceChatObject(anchor.label);
-                            },
-                            onPointerOver: (event) => {
-                              if (
-                                event.pointerType !== "touch" &&
-                                event.buttons === 0 &&
-                                activeTool === null
-                              )
-                                hoverObject({ id });
-                            },
-                            onPointerLeave: () =>
-                              hoverObject({ id: null, ifCurrentId: id }),
-                            onContextMenu: (event) => {
-                              event.stopPropagation();
-                              event.preventDefault();
-                              if (editable && referenceable)
-                                menu(event.clientX, event.clientY);
-                            },
-                          }
-                        : undefined
-                    }
-                    onContextMenu={
-                      editable
-                        ? (event) => {
-                            event.stopPropagation();
-                            event.nativeEvent.preventDefault();
-                            if (referenceable)
-                              menu(
-                                event.nativeEvent.clientX,
-                                event.nativeEvent.clientY,
-                              );
-                          }
-                        : undefined
-                    }
-                  />
+                {(openMenu) => (
+                  <SceneObject
+                    sceneObjectID={id}
+                    hoverable={referenceable}
+                    selectable={false}
+                    clickable={referenceable}
+                  >
+                    {({ hovered, selected }) => (
+                      <AnchorMarker
+                        {...markerPose(anchor)}
+                        presentation={successorAnchors ? "overlay" : undefined}
+                        generationPending={generationPending}
+                        hovered={hovered}
+                        selectable={referenceable}
+                        selected={selected}
+                        markerButton={
+                          canEdit && !converting
+                            ? {
+                                ...(!generationPending && !playing
+                                  ? drag.interaction(anchor.id, editRevision, {
+                                      base: anchor.surface_position,
+                                      kind: "anchor",
+                                      marker: anchor,
+                                      // Convert the legacy offset's length into a world-Y preview;
+                                      // the axis changes at drag start, never the stored base.
+                                      height:
+                                        anchor.lift_axis === "world_up"
+                                          ? Math.max(0, anchor.lift)
+                                          : Math.abs(anchor.lift) *
+                                            Math.hypot(
+                                              ...anchor.surface_normal,
+                                            ),
+                                      legacyPosition:
+                                        anchor.lift_axis === "surface_normal"
+                                          ? [
+                                              anchor.surface_position[0] +
+                                                anchor.surface_normal[0] *
+                                                  anchor.lift,
+                                              anchor.surface_position[1] +
+                                                anchor.surface_normal[1] *
+                                                  anchor.lift,
+                                              anchor.surface_position[2] +
+                                                anchor.surface_normal[2] *
+                                                  anchor.lift,
+                                            ]
+                                          : undefined,
+                                    })
+                                  : {}),
+                                onClick: (event) => {
+                                  event.stopPropagation();
+                                  if (referenceable)
+                                    referenceChatObject(anchor.label);
+                                },
+                                onPointerOver: (event) => {
+                                  if (
+                                    event.pointerType !== "touch" &&
+                                    event.buttons === 0 &&
+                                    activeTool === null
+                                  )
+                                    hoverObject({ id });
+                                },
+                                onPointerLeave: () =>
+                                  hoverObject({ id: null, ifCurrentId: id }),
+                                onContextMenu: (event) => {
+                                  event.stopPropagation();
+                                  event.preventDefault();
+                                  if (editable && referenceable)
+                                    openMenu({
+                                      x: event.clientX,
+                                      y: event.clientY,
+                                    });
+                                },
+                              }
+                            : undefined
+                        }
+                        onContextMenu={
+                          editable
+                            ? (event) => {
+                                event.stopPropagation();
+                                event.nativeEvent.preventDefault();
+                                if (referenceable)
+                                  openMenu({
+                                    x: event.nativeEvent.clientX,
+                                    y: event.nativeEvent.clientY,
+                                  });
+                              }
+                            : undefined
+                        }
+                      />
+                    )}
+                  </SceneObject>
                 )}
-              </SceneObject>
+              </AnchorContextMenu>
             );
           })}
     </>

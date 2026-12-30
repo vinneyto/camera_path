@@ -3,6 +3,7 @@ import { ResourceScopeProvider } from "@camera-path/store";
 import { ThemeProvider } from "@camera-path/ui-kit/theme/theme-provider";
 // @vitest-environment happy-dom
 
+import { ContextMenuProvider } from "@camera-path/ui-kit/context-menu-provider";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   cleanup,
@@ -56,21 +57,23 @@ function mount(details = false) {
   });
   clients.push(client);
   render(
-    <QueryClientProvider client={client}>
-      <ThemeProvider>
-        <UserSettingsProvider>
-          <>
-            {details ? (
-              <ResourceScopeProvider assetId={room.id}>
-                <LibraryAssetDetails assetId={room.id} />
-              </ResourceScopeProvider>
-            ) : (
-              <LibraryAssetList />
-            )}
-          </>
-        </UserSettingsProvider>
-      </ThemeProvider>
-    </QueryClientProvider>,
+    <ContextMenuProvider>
+      <QueryClientProvider client={client}>
+        <ThemeProvider>
+          <UserSettingsProvider>
+            <>
+              {details ? (
+                <ResourceScopeProvider assetId={room.id}>
+                  <LibraryAssetDetails assetId={room.id} />
+                </ResourceScopeProvider>
+              ) : (
+                <LibraryAssetList />
+              )}
+            </>
+          </UserSettingsProvider>
+        </ThemeProvider>
+      </QueryClientProvider>
+    </ContextMenuProvider>,
   );
   return client;
 }
