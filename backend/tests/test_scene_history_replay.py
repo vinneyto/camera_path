@@ -14,7 +14,7 @@ BOX = {"primitive": '{"type":"cube"}'}
 async def history(auth_app):  # noqa: F811
     async with AsyncClient(transport=ASGITransport(app=auth_app), base_url="http://test") as client:
         token = await sign_in(client)
-        client.headers.update(Authorization=f"Bearer {token}")
+        client.headers["Authorization"] = f"Bearer {token}"
         created = await client.post("/api/v1/projects", json={"name": "History"})
         assert created.status_code == 201
         project = f"/api/v1/projects/{created.json()['id']}"
@@ -133,6 +133,6 @@ async def test_replay_rechecks_credentials_after_waiting_for_writer(
         status=403 if credential == "agent-grant-removed" else 401,
     )
     if credential == "editor":
-        client.headers.update(Authorization=f"Bearer {await sign_in(client)}")
+        client.headers["Authorization"] = f"Bearer {await sign_in(client)}"
     assert (await client.get(project + "/scene-history")).json() == before
     assert (await client.get(project + "/scene-objects")).json() == scene

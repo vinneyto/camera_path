@@ -51,6 +51,7 @@ async def list_scene_history(
 ) -> SceneHistory:
     result = await service.list(project_id, actor.user_id)
     set_revision_etag(response, result.revision)
+    response.headers["Cache-Control"] = "private, no-store"
     return result
 
 
@@ -99,4 +100,5 @@ async def replay_scene_edit(
         authorize=authorize,
     )
     set_revision_etag(response, result.revision)
+    response.headers["Cache-Control"] = "private, no-store"
     return result

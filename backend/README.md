@@ -26,6 +26,13 @@ Declarative ORM records live separately from the Pydantic domain/API models. Tes
 repository backed by a temporary database through `create_app()`.
 
 
+Scene Undo/Redo tracks replayable scene edits, not comment or Library history.
+Project reset and Apply that combines scene edits with a private pipeline draft
+clear both stacks for the whole project in the operation's transaction. A
+pipeline-only Apply does not clear scene history. Undoing a structural proposal
+restores it for review; if the same projection cannot be verified against the
+restored scene, the proposal must be reviewed again before Apply.
+
 ## Source layout
 
 The public resource API is composed in `src/camera_path/routers/resources/__init__.py`.

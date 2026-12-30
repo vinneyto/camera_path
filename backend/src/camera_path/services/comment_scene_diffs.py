@@ -1072,8 +1072,12 @@ class CommentSceneDiffs:
                         "The structural proposal no longer matches the scene"
                     )
             history = current_undo_manager.get()
-            if camera is not None and camera.pipeline is not None:
-                # Private job definitions are not replayable. Applying one is an
+            if (
+                camera is not None
+                and camera.pipeline is not None
+                and any(not isinstance(op, SceneDiffSetPipelineDraft) for op in operations)
+            ):
+                # Private job definitions are not replayable. Mixed Apply is an
                 # explicit project-wide history boundary, committed with the job
                 # and scene. Never let Undo skip across the applied proposal.
                 await clear_project_history(session, project_id)

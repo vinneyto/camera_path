@@ -31,14 +31,14 @@ def test_reset_retires_both_stacks_and_stale_replay_after_restart(editor):
     assert p.get(OBJECTS).json() == []
 
 
-def test_pipeline_apply_is_atomic_history_boundary(editor):
+def test_mixed_pipeline_apply_is_atomic_history_boundary(editor):
     from uuid import uuid4
 
     from test_comment_scene_diff import add_model, new_diff, replace
     from test_comment_trajectory_proposal import pipeline
 
     p = editor.project()
-    p.mutate("POST", OBJECTS, 201, json=BOX)
+    obj = p.mutate("POST", OBJECTS, 201, json=BOX).json()
     undo = p.get(HISTORY).json()["undo"][0]
     diff = new_diff(p)
     job = pipeline(p.id)
@@ -55,6 +55,14 @@ def test_pipeline_apply_is_atomic_history_boundary(editor):
     assert p.get(HISTORY).json()["redo"] == []
     assert len(p.get(OBJECTS).json()) == 2
     assert editor.request("GET", f"/api/v1/jobs/{job['job_id']}").json()["status"] == "draft"
+
+    # A pipeline-only change has no scene effect to accidentally skip.
+    p.mutate("PATCH", f"{OBJECTS}/{obj['id']}", json={"name": "Move label"})
+    previous_edit = p.get(HISTORY).json()["undo"]
+    pipeline_only = new_diff(p)
+    draft = replace(editor, p, pipeline_only, pipeline(p.id)).json()
+    p.mutate("POST", pipeline_only + "/apply", json={"revision": draft["revision"]})
+    assert p.get(HISTORY).json()["undo"] == previous_edit
 
 
 def test_scene_history_replays_group_atomically_and_survives_restart(editor):
