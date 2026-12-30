@@ -32,10 +32,13 @@ vi.mock("@camera-path/api/resources", () => ({
 vi.mock("@camera-path/scene-runtime/viewport/use-mobile-scene", () => ({
   useMobileScene: () => state.mobile,
 }));
+vi.mock("@camera-path/scene-runtime/viewport/viewport-provider", () => ({
+  useViewportServices: () => ({ events: { emit: vi.fn() } }),
+}));
 vi.mock("@camera-path/store", () => ({
   useCameraState: () => ({ cameraMode: state.mode }),
   useEditorTool: () => ({ activeTool: null }),
-  useMobilePointSelection: () => null,
+  usePresentedMobilePoint: () => null,
   usePlaybackState: () => ({ elapsed: state.elapsed, playing: state.playing }),
   useSceneReviewActive: () => false,
   useTouchCameraLook: () => (state.looking ? { yaw: 0, pitch: 0 } : null),

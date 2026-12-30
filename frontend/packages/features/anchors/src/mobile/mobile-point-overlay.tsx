@@ -7,6 +7,7 @@ import {
   useCameraState,
   useEditorTool,
   useMobilePointSelection,
+  usePresentedMobilePoint,
   usePendingScenePreview,
   usePlaybackState,
 } from "@camera-path/store";
@@ -28,7 +29,8 @@ export function MobilePointOverlay() {
   const owner = canEdit ? userId : null;
   const { playing } = usePlaybackState();
   const idle = useEditorTool().activeTool === null;
-  const selection = useMobilePointSelection();
+  const retainedSelection = useMobilePointSelection();
+  const selection = usePresentedMobilePoint();
   const preview = usePendingScenePreview();
   const { setPointFrame } = useViewportServices();
   const { closeMobilePoint, completeMobileComment, selectMobilePoint } =
@@ -54,23 +56,29 @@ export function MobilePointOverlay() {
     if (selection === point) input.current?.focus({ preventScroll: true });
   });
   const available =
-    mobile &&
-    orbit &&
-    idle &&
-    !playing &&
-    (selection?.kind !== "surface" || canEdit);
-  // Camera View and playback hide the sheet, not the exact pin owning the
-  // comparison. Other ways of leaving the sheet still retire its selection.
+    mobile && idle && !playing && (selection?.kind !== "surface" || canEdit);
+  // A comparison kept across a camera mode change can continue to own the
+  // preview without a sheet. A pin opened in Camera View has its own sheet.
   const presentingTrajectory =
     mobile &&
     idle &&
     (!orbit || playing) &&
-    selection?.kind === "comment" &&
-    preview?.trajectoryOwner?.pinIds.includes(selection.id);
+    retainedSelection?.kind === "comment" &&
+    preview?.trajectoryOwner?.pinIds.includes(retainedSelection.id);
   useEffect(() => {
-    if (!available && !presentingTrajectory && selection)
-      closeMobilePoint(selection);
-  }, [available, closeMobilePoint, presentingTrajectory, selection]);
+    if (
+      (!available || !selection) &&
+      !presentingTrajectory &&
+      retainedSelection
+    )
+      closeMobilePoint(retainedSelection);
+  }, [
+    available,
+    closeMobilePoint,
+    presentingTrajectory,
+    retainedSelection,
+    selection,
+  ]);
 
   if (!available) return null;
   if (!selection) {
@@ -110,7 +118,7 @@ export function MobilePointOverlay() {
       carriedDraft={composer.carriedGeneration === submission.editorGeneration}
       onClose={() => closeMobilePoint(selection)}
       inputRef={input}
-      onFrameChange={setPointFrame}
+      onFrameChange={orbit ? setPointFrame : undefined}
     />
   );
 }

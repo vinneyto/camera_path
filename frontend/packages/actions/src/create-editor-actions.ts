@@ -59,6 +59,7 @@ export function createEditorActions(store: EditorStoreApi) {
     const mobile = state.mobilePointSelection;
     const desktop = state.sceneInteraction.selectedTarget;
     return {
+      mobilePointPresentedInCameraView: false,
       mobilePointSelection:
         mobile?.kind === "comment" && owner?.pinIds.includes(mobile.id)
           ? mobile
@@ -468,7 +469,7 @@ export function createEditorActions(store: EditorStoreApi) {
           state.camera.cameraMode !== "trajectory" ||
           state.sceneReview ||
           state.tool.activeTool ||
-          state.mobilePointSelection
+          (state.mobilePointSelection && state.mobilePointPresentedInCameraView)
         )
           return state;
         return {
@@ -480,7 +481,11 @@ export function createEditorActions(store: EditorStoreApi) {
     moveTouchCameraLook: (yaw: number, pitch: number) =>
       store.setState((state) => {
         const look = state.touchCameraLook;
-        if (!look || state.mobilePointSelection || state.sceneReview)
+        if (
+          !look ||
+          state.sceneReview ||
+          (state.mobilePointSelection && state.mobilePointPresentedInCameraView)
+        )
           return state;
         return {
           touchCameraLook: { yaw: look.yaw + yaw, pitch: look.pitch + pitch },
@@ -670,11 +675,12 @@ export function createEditorActions(store: EditorStoreApi) {
       store.setState((state) => {
         if (
           state.tool.activeTool !== null ||
-          state.camera.cameraMode !== "orbit" ||
           state.playback.playing ||
           (selection.kind === "surface" &&
             (state.sceneReview ||
-              state.mobilePointSelection ||
+              (state.mobilePointSelection &&
+                (state.camera.cameraMode === "orbit" ||
+                  state.mobilePointPresentedInCameraView)) ||
               !admitCommentSurface(
                 selection.hit,
                 restoreDraft,
@@ -682,7 +688,11 @@ export function createEditorActions(store: EditorStoreApi) {
               )))
         )
           return state;
-        return { mobilePointSelection: selection };
+        return {
+          mobilePointSelection: selection,
+          mobilePointPresentedInCameraView:
+            state.camera.cameraMode === "trajectory",
+        };
       }),
     captureCommentSurface,
     closeMobilePoint: (selection: MobilePointSelection) =>
@@ -752,7 +762,10 @@ export function createEditorActions(store: EditorStoreApi) {
       elapsed: number;
     }) =>
       store.setState((state) =>
-        state.touchCameraLook
+        state.touchCameraLook ||
+        (state.camera.cameraMode === "trajectory" &&
+          state.mobilePointSelection &&
+          state.mobilePointPresentedInCameraView)
           ? state
           : { playback: { ...state.playback, pathPosition, elapsed } },
       ),
@@ -777,6 +790,12 @@ export function createEditorActions(store: EditorStoreApi) {
         if (state.sceneReview) return state;
         const playback = { ...state.playback, playing };
         if (!playing) return { playback };
+        if (
+          state.camera.cameraMode === "trajectory" &&
+          state.mobilePointSelection &&
+          state.mobilePointPresentedInCameraView
+        )
+          return state;
         return {
           ...enteringTrajectorySelection(state),
           playback,

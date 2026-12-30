@@ -7,7 +7,7 @@ import { useMobileScene } from "@camera-path/scene-runtime/viewport/use-mobile-s
 import {
   useCameraState,
   useEditorTool,
-  useMobilePointSelection,
+  usePresentedMobilePoint,
   usePlaybackState,
 } from "@camera-path/store";
 import { MobilePointMarker } from "./mobile-point-marker";
@@ -29,13 +29,13 @@ export function MobilePointsScene({
   const { canEdit } = useAuth();
   const orbit = useCameraState().cameraMode === "orbit";
   const { activeTool } = useEditorTool();
-  const selection = useMobilePointSelection();
+  const selection = usePresentedMobilePoint();
   const { selectMobilePoint } = useEditorActions();
   const { playing } = usePlaybackState();
-  const show = mobile && orbit && !playing;
+  const show = mobile && !playing;
   const query = useCommentPins(show);
   useMobilePointGesture(
-    show && canEdit && activeTool === null,
+    mobile && (!orbit || !playing) && canEdit && activeTool === null,
     !selection,
     selectMobilePoint,
   );
@@ -77,7 +77,7 @@ export function MobilePointsScene({
               drag?.preview?.id === pin.id && drag.preview.icon === "anchor"
             }
             dragPointer={
-              canEdit
+              canEdit && orbit
                 ? drag?.interaction(
                     pin.id,
                     query.data?.headers.get("ETag") ?? null,

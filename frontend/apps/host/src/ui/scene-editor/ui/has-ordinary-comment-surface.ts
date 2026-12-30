@@ -8,7 +8,6 @@ export function hasOrdinaryCommentSurface(
     | "sceneApplyHandoff"
     | "heldCommentAfter"
     | "tool"
-    | "camera"
     | "playback"
   >,
   mobile: boolean,
@@ -18,9 +17,7 @@ export function hasOrdinaryCommentSurface(
     !state.sceneApplyHandoff &&
     !state.heldCommentAfter &&
     (mobile
-      ? state.tool.activeTool === null &&
-        state.camera.cameraMode === "orbit" &&
-        !state.playback.playing
+      ? state.tool.activeTool === null && !state.playback.playing
       : state.tool.activeTool === null || state.tool.activeTool === "comment")
   );
 }

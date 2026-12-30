@@ -126,7 +126,10 @@ export function SceneModels() {
   const mobile = useMobileScene();
   const { playing } = usePlaybackState();
   const canPickMobilePoint =
-    mobile && canEdit && !playing && tool.activeTool === null;
+    mobile &&
+    canEdit &&
+    (!playing || mode === "trajectory") &&
+    tool.activeTool === null;
   const canPickDesktopComment =
     !mobile && canEdit && !playing && tool.activeTool === "comment";
   const viewport = useViewportServices();
@@ -433,17 +436,16 @@ export function SceneModels() {
           )
         }
         interactive={
-          mode === "orbit" &&
-          (canPickMobilePoint ||
-            canPickDesktopComment ||
-            tool.activeTool === "cloud")
+          canPickMobilePoint ||
+          (mode === "orbit" &&
+            (canPickDesktopComment || tool.activeTool === "cloud"))
         }
         surfaceEvents={
-          canEdit && mode === "orbit" && tool.activeTool !== "cloud"
-            ? canPickMobilePoint
-              ? { onSurfacePointerDown: surfaceEvents.onSurfacePointerDown }
-              : surfaceEvents
-            : {}
+          canPickMobilePoint
+            ? { onSurfacePointerDown: surfaceEvents.onSurfacePointerDown }
+            : canEdit && mode === "orbit" && tool.activeTool !== "cloud"
+              ? surfaceEvents
+              : {}
         }
         onReady={(id, surface) => {
           if (presented)

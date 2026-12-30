@@ -136,6 +136,7 @@ export interface EditorState {
   playback: PlaybackState;
   tool: ToolState;
   mobilePointSelection: MobilePointSelection | null;
+  mobilePointPresentedInCameraView: boolean;
   desktopCommentDraft: Extract<
     DesktopCommentSelection,
     { kind: "surface" }
@@ -172,6 +173,7 @@ export function createEditorStore(): EditorStoreApi {
     playback: { elapsed: 0, pathPosition: 0, playing: false },
     tool: { activeTool: null, pendingCloud: null },
     mobilePointSelection: null,
+    mobilePointPresentedInCameraView: false,
     desktopCommentDraft: null,
     desktopCommentPanelSide: "left",
     chatComposer: { message: "" },

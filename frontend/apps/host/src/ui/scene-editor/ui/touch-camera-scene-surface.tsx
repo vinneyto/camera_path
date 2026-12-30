@@ -3,11 +3,12 @@
 import { useEditorActions } from "@camera-path/actions";
 import { useSceneWriteGuard } from "@camera-path/actions/use-scene-write-guard";
 import { useDisplayedTrajectory } from "@camera-path/api/resources";
+import { useViewportServices } from "@camera-path/scene-runtime/viewport/viewport-provider";
 import { useMobileScene } from "@camera-path/scene-runtime/viewport/use-mobile-scene";
 import {
   useCameraState,
   useEditorTool,
-  useMobilePointSelection,
+  usePresentedMobilePoint,
   usePlaybackState,
   useSceneReviewActive,
   useTouchCameraLook,
@@ -29,9 +30,10 @@ export function TouchCameraSceneSurface({
   inverted?: boolean;
 }) {
   const mobile = useMobileScene();
+  const { events } = useViewportServices();
   const { cameraMode } = useCameraState();
   const { activeTool } = useEditorTool();
-  const mobilePoint = useMobilePointSelection();
+  const mobilePoint = usePresentedMobilePoint();
   const review = useSceneReviewActive();
   const { trajectory } = useDisplayedTrajectory();
   const { elapsed, playing } = usePlaybackState();
@@ -110,6 +112,7 @@ export function TouchCameraSceneSurface({
         const top = event.currentTarget.scrollTop;
         if (appliedScroll.current === top) return;
         cancel();
+        events.emit("controlsChange", undefined);
         appliedScroll.current = top;
         if (playing) setPlaying(false);
         const ratio = range > 0 ? Math.max(0, Math.min(1, top / range)) : 0;
