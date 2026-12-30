@@ -113,7 +113,7 @@ class TrajectoryService(ServiceBase):
                         session, project, previous, updated, field, destructive=destructive
                     )
             record = await session.get(ProjectTimelineRecord, project_id)
-            payload = updated.model_dump(mode="json")
+            payload = updated.to_storage()
             if record is None:
                 session.add(ProjectTimelineRecord(project_id=project_id, data=payload))
             else:

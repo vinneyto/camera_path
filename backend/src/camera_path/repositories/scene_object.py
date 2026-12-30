@@ -119,7 +119,7 @@ class SceneObjectRepository:
         record = await session.get(ProjectTimelineRecord, project_id)
         if record is None:
             return
-        timeline = StoredProjectTimeline.model_validate(record.data)
+        timeline = StoredProjectTimeline.from_storage(record.data)
         if timeline.model_extra:
             raise ReferenceConflictError(
                 "This timeline requires a newer Camera Path API to remove scene targets"
@@ -144,7 +144,7 @@ class SceneObjectRepository:
                 timeline.retired_effect_target_ids[field] = sorted(effect_retired)
                 changed = True
         if changed:
-            record.data = timeline.model_dump(mode="json")
+            record.data = timeline.to_storage()
 
     async def list(self, project_id: str) -> tuple[list[SceneObjectRecord], int]:
         async with self.sessions() as session:

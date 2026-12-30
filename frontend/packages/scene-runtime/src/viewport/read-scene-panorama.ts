@@ -12,9 +12,12 @@ export function readScenePanorama(
   presentation?: ScenePresentation,
   base?: readonly SceneObject[],
   timelineSkyboxId?: string,
+  effectiveVisibility?: ReadonlyMap<string, boolean>,
 ): ScenePanorama | undefined {
   const object = objects?.find(
-    ({ skybox, visible, id }) => skybox && (visible || id === timelineSkyboxId),
+    ({ skybox, visible, id }) =>
+      skybox &&
+      (effectiveVisibility?.get(id) ?? (visible || id === timelineSkyboxId)),
   );
   if (!object) return;
   const fileIdentity = (skybox: SceneObject) => [

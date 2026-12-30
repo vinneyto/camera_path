@@ -368,3 +368,30 @@ def test_visibility_accepts_only_typed_native_entities_from_this_project(editor)
     after = project.get(COMPILED).json()["timeline"]
     assert after["stale_visibility_tracks"] == compiled["visibility_tracks"][:1]
     assert after["visibility_tracks"] == compiled["visibility_tracks"][1:]
+
+
+@pytest.mark.skipif(
+    not os.environ.get("CP_NATIVE_VISIBILITY_PREDECESSOR"), reason="requires the exact #523 base"
+)
+def test_native_visibility_is_readable_by_the_exact_predecessor(editor):
+    predecessor = Path(os.environ["CP_NATIVE_VISIBILITY_PREDECESSOR"]).resolve()
+    project = editor.project("Native Visibility rollback")
+    mesh = project.mutate("POST", OBJECTS, 201, json=BOX).json()
+    label = project.mutate(
+        "POST", "/scene-text-labels", 201, json={"text": "Label", "position": [1, 2, 3]}
+    ).json()
+    legacy = track(mesh["id"], key("legacy-hide", 1, False))
+    native = track(label["id"], key("native-hide", 1, False), kind="text_label")
+    timeline = project.mutate(
+        "PATCH", "/timeline", json={"visibility_tracks": [native, legacy]}
+    ).json()["timeline"]
+    row = read_timeline_row(editor, project)
+
+    boot_source(editor, predecessor)
+    assert project.get().status_code == 200
+    assert project.get(COMPILED).json()["timeline"]["visibility_tracks"] == [legacy]
+    project.mutate("PATCH", "/timeline", 422, json={"duration_seconds": 12})
+    assert read_timeline_row(editor, project) == row
+
+    boot_source(editor, ROOT)
+    assert project.get(COMPILED).json()["timeline"] == timeline
