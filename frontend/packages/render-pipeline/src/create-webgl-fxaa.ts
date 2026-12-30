@@ -14,6 +14,12 @@ export function createWebGlFxaa(renderer: WebGLRenderer) {
   const uniforms = UniformsUtils.clone(FXAAShader.uniforms);
   const material = new ShaderMaterial({
     ...FXAAShader,
+    // Use coverage in the edge detector while the shader samples the
+    // original premultiplied RGBA at the resulting subpixel coordinates.
+    fragmentShader: FXAAShader.fragmentShader.replace(
+      "return dot( Sample( tex2D, uv ).rgb, vec3( 0.3, 0.59, 0.11 ) );",
+      "vec4 color = Sample( tex2D, uv ); return 0.5 * (dot(color.rgb, vec3(0.3, 0.59, 0.11)) + color.a);",
+    ),
     uniforms,
     blending: NoBlending,
     depthTest: false,

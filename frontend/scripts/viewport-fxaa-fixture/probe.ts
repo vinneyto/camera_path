@@ -20,7 +20,14 @@ const renderer = gpu
       alpha: true,
       preserveDrawingBuffer: true,
     });
-if (renderer instanceof WebGPURenderer) await renderer.init();
+if (renderer instanceof WebGPURenderer) {
+  await renderer.init();
+  if (
+    !("isWebGPUBackend" in renderer.backend) ||
+    !renderer.backend.isWebGPUBackend
+  )
+    throw new Error("Native WebGPU is required.");
+}
 renderer.setClearColor(0, 0);
 document.body.append(renderer.domElement);
 const scene = new Scene();
@@ -49,7 +56,13 @@ const pipeline =
 const copy = document.createElement("canvas");
 const context = copy.getContext("2d")!;
 
-async function measure(enabled: boolean, dpr: number, width: number) {
+async function measure(
+  enabled: boolean,
+  dpr: number,
+  width: number,
+  dark: boolean,
+) {
+  triangle.material.color.setHex(dark ? 0 : 0xffffff);
   renderer.setPixelRatio(dpr);
   renderer.setSize(width, 132);
   if (pipeline && webgpu) {
@@ -93,7 +106,7 @@ async function measure(enabled: boolean, dpr: number, width: number) {
     const alpha = pixels[index + 3];
     if (alpha > 2 && alpha < 253) {
       edges++;
-      if (pixels[index] < 220) halos++;
+      if (dark ? pixels[index] > 5 : pixels[index] < 220) halos++;
     }
   }
   const sample = (x: number, y: number) =>
@@ -114,4 +127,25 @@ async function measure(enabled: boolean, dpr: number, width: number) {
   };
 }
 
-Object.assign(window, { measure });
+function rebuildFxaaGraph() {
+  if (!(renderer instanceof WebGPURenderer) || !pipeline) return [];
+  const snapshots: number[] = [];
+  for (let index = 0; index < 8; index++) {
+    const replacement = createWebGpuFxaa(source);
+    pipeline.outputColorTransform = false;
+    pipeline.outputNode = replacement.node;
+    pipeline.needsUpdate = true;
+    replacement.resize(renderer);
+    pipeline.render();
+
+    pipeline.outputColorTransform = true;
+    pipeline.outputNode = source;
+    pipeline.needsUpdate = true;
+    replacement.dispose();
+    pipeline.render();
+    snapshots.push(renderer.info.memory.textures);
+  }
+  return snapshots;
+}
+
+Object.assign(window, { measure, rebuildFxaaGraph });

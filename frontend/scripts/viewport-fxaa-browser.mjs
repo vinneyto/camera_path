@@ -33,19 +33,20 @@ try {
     const base = `http://127.0.0.1:${server.httpServer.address().port}`;
     await page.goto(`${base}/scripts/viewport-fxaa-fixture/?${renderer}`);
     await page.waitForFunction(() => typeof window.measure === "function");
-    for (const [dpr, width] of [
-      [1, 180],
-      [1.5, 203],
+    for (const [dpr, width, dark] of [
+      [1, 180, false],
+      [1.5, 203, false],
+      [1, 180, true],
     ]) {
       const off = await page.evaluate(
-        ([dpr, width]) => window.measure(false, dpr, width),
-        [dpr, width],
+        ([dpr, width, dark]) => window.measure(false, dpr, width, dark),
+        [dpr, width, dark],
       );
       const on = await page.evaluate(
-        ([dpr, width]) => window.measure(true, dpr, width),
-        [dpr, width],
+        ([dpr, width, dark]) => window.measure(true, dpr, width, dark),
+        [dpr, width, dark],
       );
-      console.log({ renderer, dpr, width, off, on });
+      console.log({ renderer, dpr, width, dark, off, on });
       assert.equal(off.sceneDraws, 20);
       assert.equal(on.sceneDraws, off.sceneDraws);
       assert.deepEqual(on.size, off.size);
@@ -56,7 +57,15 @@ try {
       );
       assert.ok(
         on.halos < on.edges * 0.05,
-        "translucent white edge should be free of dark halos",
+        "filtered edge should preserve the silhouette color",
+      );
+    }
+    if (renderer === "webgpu") {
+      const textures = await page.evaluate(() => window.rebuildFxaaGraph());
+      assert.equal(textures.length, 8);
+      assert.ok(
+        textures.every((count) => count === textures[0]),
+        JSON.stringify(textures),
       );
     }
     assert.deepEqual(warnings, []);
