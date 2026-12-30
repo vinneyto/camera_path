@@ -758,6 +758,7 @@ export function SceneContents({
                 ? playback.elapsed
                 : undefined;
             }}
+            webGlFxaa
             canonicalVisibilityMayAffectCapture={
               canonicalVisibilityMayAffectCapture
             }

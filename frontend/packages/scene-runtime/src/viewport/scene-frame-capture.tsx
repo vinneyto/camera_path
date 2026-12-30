@@ -1,6 +1,8 @@
 "use client";
+import { WebGLRenderer } from "three";
 
 import {
+  createWebGlFxaa,
   observeWebGpuDeviceLoss,
   readViewportPickPresentation,
   useOptionalRenderPipeline,
@@ -55,6 +57,7 @@ export function SceneFrameCapture({
   readyHandoff,
   onHandoffFrame,
   canonicalVisibilityMayAffectCapture = false,
+  webGlFxaa = false,
   timeline,
 }: {
   after?: ScenePresentation;
@@ -91,6 +94,7 @@ export function SceneFrameCapture({
   readyHandoff?: ScenePresentation;
   onHandoffFrame?: (successor: ScenePresentation, displayed: boolean) => void;
   canonicalVisibilityMayAffectCapture?: boolean;
+  webGlFxaa?: boolean;
   timeline?: {
     owner: ViewportTimelineFrame;
     source: ViewportTimelineSource | undefined;
@@ -117,6 +121,16 @@ export function SceneFrameCapture({
   const rendererUsable = useRef<() => boolean>(undefined);
   const submitTimelineFrame = useRef<(draw: () => void) => boolean>(undefined);
   const finishWebGl = useRef<() => void>(undefined);
+  const fxaa = useRef<ReturnType<typeof createWebGlFxaa>>(undefined);
+  useLayoutEffect(() => {
+    if (!webGlFxaa || pipeline || !(gl instanceof WebGLRenderer)) return;
+    const pass = createWebGlFxaa(gl);
+    fxaa.current = pass;
+    return () => {
+      fxaa.current = undefined;
+      pass.dispose();
+    };
+  }, [gl, pipeline, webGlFxaa]);
   const releaseOrdinaryPhoto = useRef<() => void>(undefined);
   const frame = useRef<{
     after?: ScenePresentation;
@@ -243,6 +257,7 @@ export function SceneFrameCapture({
   const submitWebGl =
     !!(
       canSubmitSuccessor ||
+      webGlFxaa ||
       timelineOwner ||
       canonicalVisibilityMayAffectCapture
     ) && !pipeline;
@@ -273,7 +288,10 @@ export function SceneFrameCapture({
         readyHandoff,
       };
       if (submitWebGl) {
-        const draw = () => state.gl.render(state.scene, state.camera);
+        const draw = () => {
+          state.gl.render(state.scene, state.camera);
+          fxaa.current?.apply();
+        };
         if (timelineOwner) {
           if (!submitTimelineFrame.current?.(draw)) frame.current = undefined;
           else finishWebGl.current?.();

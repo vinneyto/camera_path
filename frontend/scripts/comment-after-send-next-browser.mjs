@@ -598,16 +598,38 @@ try {
       await handle.dispose();
     }
   }
-  const currentAfter = ([selector, expected]) =>
-    window.afterSettlement.current(selector, expected);
-  async function settledAfter(expected, timeout = 8500) {
+  async function settledAfter(
+    expected,
+    { timeout = 8500, continuityAt, recordFrames = false } = {},
+  ) {
     const handle = await page.waitForFunction(
-      currentAfter,
-      [canvasSelector, expected],
+      ([selector, expected, requireContinuity, recordFrames]) => {
+        const sample = window.afterSettlement.inspectCurrent(
+          selector,
+          expected,
+          requireContinuity,
+        );
+        if (sample?.decision) {
+          if (!recordFrames) return { current: sample.decision };
+          const { frames, count, parses } = window.afterSendWitness;
+          return { current: sample.decision, frames, count, parses };
+        }
+        // During a continuity check, only an unchanged painted After renewing
+        // its discovery confirmation (or its next paint) may wait.
+        return requireContinuity && !sample?.retryable
+          ? { reason: sample?.reason }
+          : false;
+      },
+      [canvasSelector, expected, !!continuityAt, recordFrames],
       { timeout },
     );
     try {
-      return await handle.jsonValue();
+      const snapshot = await handle.jsonValue();
+      assert.ok(
+        snapshot.current,
+        `After retired ${continuityAt}: ${snapshot.reason}`,
+      );
+      return recordFrames ? snapshot : snapshot.current;
     } finally {
       await handle.dispose();
     }
@@ -625,12 +647,14 @@ try {
     }
     for (let attempt = 0; attempt < 3; attempt++) {
       if (firstStop) {
-        await settledAfter(expected, remaining()).catch((cause) => {
-          throw new Error(
-            `Send ${send.i + 1}: no current After after stopped ${firstStop} click`,
-            { cause },
-          );
-        });
+        await settledAfter(expected, { timeout: remaining() }).catch(
+          (cause) => {
+            throw new Error(
+              `Send ${send.i + 1}: no current After after stopped ${firstStop} click`,
+              { cause },
+            );
+          },
+        );
         assert.equal(
           await field.inputValue(),
           texts[send.i],
@@ -1060,11 +1084,8 @@ try {
     const path = i === 0 ? create : `${api}/comment-pins/${pin}/thread`;
     const beforeDraft =
       previous &&
-      (await page.evaluate(currentAfter, [canvasSelector, previous]));
-    if (previous) {
-      assert.ok(beforeDraft, `After retired before draft ${i + 1}`);
-      assert.deepEqual(beforeDraft.pose, baseline.pose);
-    }
+      (await settledAfter(previous, { continuityAt: `before draft ${i + 1}` }));
+    if (previous) assert.deepEqual(beforeDraft.pose, baseline.pose);
     await field.fill(text);
     assert.equal(await field.inputValue(), text);
     if (annotated) {
@@ -1219,20 +1240,11 @@ try {
       settled,
     });
   }
-  const { current, frames, count, parses } = await page.evaluate(
-    ([selector, expected]) => {
-      const { frames, count, parses } = window.afterSendWitness;
-      return {
-        current: window.afterSettlement.current(selector, expected),
-        frames,
-        count,
-        parses,
-      };
-    },
-    [canvasSelector, previous],
-  );
+  const { current, frames, count, parses } = await settledAfter(previous, {
+    continuityAt: "before final success",
+    recordFrames: true,
+  });
   checks.frames = frames;
-  assert.ok(current, "After retired before final success");
   assert.deepEqual(current.pose, baseline.pose);
   checks.end = { ...current, count, parses, binaryGets: binaryRequests.length };
   checks.dropouts = checks.frames.filter(unreadable);

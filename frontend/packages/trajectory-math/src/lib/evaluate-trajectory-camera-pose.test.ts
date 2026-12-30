@@ -1,4 +1,5 @@
 import { Vector3 } from "three";
+import { createProjectTimeline } from "./create-project-timeline";
 import { describe, expect, it } from "vitest";
 
 import type {
@@ -136,4 +137,159 @@ describe("evaluateTrajectoryCameraPose", () => {
         .distanceTo(new Vector3(0, 1, 0)),
     ).toBeLessThan(1e-8);
   });
+});
+
+it("holds a roll-free frame through opposed seconds Aim, vertical and coincident targets", () => {
+  const route = createTrajectory({ kind: "follow_path", direction: "forward" });
+  route.timeline = {
+    duration_seconds: 4,
+    camera_progress: {
+      kind: "camera_progress",
+      keys: [
+        {
+          id: "travel-start",
+          time_seconds: 0,
+          progress: 0,
+          interpolation_to_next: "linear",
+        },
+        { id: "travel-end", time_seconds: 4, progress: 1 },
+      ],
+    },
+    aim: {
+      kind: "camera_aim",
+      keys: [
+        {
+          id: "forward",
+          time_seconds: 0,
+          aim: { kind: "follow_path", direction: "forward" },
+        },
+        {
+          id: "back",
+          time_seconds: 1,
+          aim: { kind: "follow_path", direction: "backward" },
+        },
+        {
+          id: "vertical",
+          time_seconds: 2,
+          aim: { kind: "look_at_point", scene_point_id: "above" },
+          target_position: [0.5, 1, 0],
+        },
+        {
+          id: "coincident",
+          time_seconds: 3,
+          aim: { kind: "look_at_point", scene_point_id: "near" },
+          target_position: [0.75, 0, 0],
+          interpolation_to_next: "hold",
+        },
+        {
+          id: "cut",
+          time_seconds: 4,
+          aim: { kind: "follow_path", direction: "forward" },
+        },
+      ],
+    },
+  };
+  const timeline = createProjectTimeline(route);
+  const look = (time: number) =>
+    new Vector3(0, 0, -1).applyQuaternion(timeline.poseAt(time)!.quaternion);
+  expect(look(0).distanceTo(new Vector3(1, 0, 0))).toBeLessThan(1e-8);
+  // A positive half-turn from +X travels via -Z.
+  expect(look(0.5).distanceTo(new Vector3(0, 0, -1))).toBeLessThan(1e-8);
+  expect(
+    timeline.poseAt(0.5)!.up.distanceTo(new Vector3(0, 1, 0)),
+  ).toBeLessThan(1e-8);
+  expect(look(1).distanceTo(new Vector3(-1, 0, 0))).toBeLessThan(1e-8);
+  expect(look(2).distanceTo(new Vector3(0, 1, 0))).toBeLessThan(1e-8);
+  const forwardOrder = [0, 1, 2, 3, 3.9, 4].map(
+    (t) => timeline.poseAt(t)!.quaternion,
+  );
+  for (const [index, time] of [4, 3.9, 3, 2, 1, 0].entries()) {
+    expect(
+      timeline.poseAt(time)!.quaternion.angleTo(forwardOrder[5 - index]),
+    ).toBeLessThan(1e-7);
+  }
+  for (const time of [1, 2, 3]) {
+    const exact = timeline.poseAt(time)!.quaternion;
+    expect(
+      exact.angleTo(timeline.poseAt(time - 0.0001)!.quaternion),
+    ).toBeLessThan(0.001);
+    expect(
+      exact.angleTo(timeline.poseAt(time + 0.0001)!.quaternion),
+    ).toBeLessThan(0.001);
+  }
+  expect(
+    timeline.poseAt(4)!.quaternion.angleTo(timeline.poseAt(3.99)!.quaternion),
+  ).toBeGreaterThan(1);
+});
+
+it.each([null, { kind: "camera_progress", enabled: false, keys: [] } as const])(
+  "samples seconds Aim at a fixed route start with inactive Progress (%j)",
+  (progress) => {
+    const route = createTrajectory({
+      kind: "follow_path",
+      direction: "forward",
+    });
+    route.timeline = {
+      duration_seconds: 4,
+      camera_progress: progress === null ? null : { ...progress, keys: [] },
+      aim: {
+        kind: "camera_aim",
+        keys: [
+          {
+            id: "forward",
+            time_seconds: 0,
+            aim: { kind: "follow_path", direction: "forward" },
+          },
+          {
+            id: "backward",
+            time_seconds: 4,
+            aim: { kind: "follow_path", direction: "backward" },
+          },
+        ],
+      },
+    };
+    const timeline = createProjectTimeline(route);
+    const first = timeline.poseAt(0)!;
+    const last = timeline.poseAt(4)!;
+    expect(first.position.equals(last.position)).toBe(true);
+    expect(first.quaternion.angleTo(last.quaternion)).toBeCloseTo(Math.PI);
+    route.timeline = {
+      duration_seconds: 4,
+      camera_progress: route.timeline.camera_progress,
+    };
+    expect(createProjectTimeline({ ...route }).poseAt(2)).toBeNull();
+  },
+);
+
+it("keeps the complete orientation continuous across the former pole threshold", () => {
+  const pose = (horizontal: number) => {
+    const route = createTrajectory({
+      kind: "follow_path",
+      direction: "forward",
+    });
+    route.timeline = {
+      duration_seconds: 4,
+      camera_progress: null,
+      aim: {
+        kind: "camera_aim",
+        keys: [
+          {
+            id: "ahead",
+            time_seconds: 0,
+            aim: { kind: "look_at_point", scene_point_id: "ahead" },
+            target_position: [0, 0, -1],
+          },
+          {
+            id: "above",
+            time_seconds: 4,
+            aim: { kind: "look_at_point", scene_point_id: "above" },
+            target_position: [horizontal, 1, 0],
+          },
+        ],
+      },
+    };
+    return createProjectTimeline(route).poseAt(4)!.quaternion;
+  };
+  expect(pose(0.0000999).angleTo(pose(0.0001001))).toBeLessThan(0.001);
+  expect(pose(0).angleTo(pose(0.0000001))).toBeLessThan(0.001);
 });

@@ -26,6 +26,7 @@ import { compositePremultipliedOver } from "./composite-premultiplied-over";
 import { createPerspectiveViewDepthNode } from "./create-perspective-view-depth-node";
 import { createSceneToneMappingContext } from "./create-scene-tone-mapping-context";
 import { createTransparentSceneOutput } from "./create-transparent-scene-output";
+import { createWebGpuFxaa } from "./create-webgpu-fxaa";
 import { createWebGpuSelectionOutline } from "./create-webgpu-selection-outline";
 import {
   GROUP_FOCUS_FOG_COLOR,
@@ -57,6 +58,7 @@ interface PipelineResources {
     setVisible(visible: boolean): void;
   };
   effectDisposers: (() => void)[];
+  fxaa?: ReturnType<typeof createWebGpuFxaa>;
   opaque: ReturnType<typeof scenePass>;
   outsideGroup: ReturnType<typeof scenePass>;
   overlay: ReturnType<typeof scenePass>;
@@ -197,10 +199,12 @@ export function RenderPipelineProvider({
           withEffects,
         );
       }
-      resources.pipeline.outputNode = compositePremultipliedOver(
-        withEffects,
-        resources.overlay,
+      const fxaa = createWebGpuFxaa(
+        compositePremultipliedOver(withEffects, resources.overlay),
       );
+      resources.pipeline.outputNode = fxaa.node;
+      resources.fxaa = fxaa;
+      effectDisposers.push(fxaa.dispose);
       resources.pipeline.needsUpdate = true;
     } catch (error) {
       for (const dispose of effectDisposers.reverse()) dispose();
@@ -401,6 +405,7 @@ export function RenderPipelineProvider({
     const backgroundScene = new Scene();
     const background = scenePass(backgroundScene, camera);
     const pipeline = new RenderPipeline(renderer, opaque);
+    pipeline.outputColorTransform = false;
     const selectionOutline = createWebGpuSelectionOutline(
       scene,
       camera,
@@ -459,7 +464,8 @@ export function RenderPipelineProvider({
       resourcesRef.current.selectionOutline.setEnabled(
         selectionOutlineCount.current > 0,
       );
-      const { pipeline } = resourcesRef.current;
+      const { pipeline, fxaa } = resourcesRef.current;
+      fxaa?.resize(renderer);
       const draw = () => pipeline.render();
       if (frameRenderer.current) {
         if (!frameRenderer.current(draw)) return;

@@ -17083,7 +17083,7 @@
           "usages": [
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 886,
+              "line": 887,
               "column": 19,
               "expression": "completeSceneApplyHandoff"
             }
@@ -17371,13 +17371,13 @@
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 906,
+              "line": 907,
               "column": 17,
               "expression": "invalidateSceneReviewFrame"
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 943,
+              "line": 944,
               "column": 19,
               "expression": "invalidateSceneReviewFrame"
             }
@@ -17395,7 +17395,7 @@
           "usages": [
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 944,
+              "line": 945,
               "column": 17,
               "expression": "recordSceneReviewFrame"
             }
@@ -19248,91 +19248,91 @@
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 773,
+              "line": 774,
               "column": 32,
               "expression": "live.sceneApplyHandoff?.held"
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 776,
+              "line": 777,
               "column": 27,
               "expression": "live.heldCommentAfter"
-            },
-            {
-              "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 777,
-              "column": 28,
-              "expression": "live.heldCommentAfterCameraOnly"
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
               "line": 778,
               "column": 28,
-              "expression": "live.pendingScenePreview"
+              "expression": "live.heldCommentAfterCameraOnly"
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
               "line": 779,
               "column": 28,
-              "expression": "live.sceneApplyHandoff"
+              "expression": "live.pendingScenePreview"
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
               "line": 780,
               "column": 28,
+              "expression": "live.sceneApplyHandoff"
+            },
+            {
+              "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
+              "line": 781,
+              "column": 28,
               "expression": "live.sceneReview"
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 801,
+              "line": 802,
               "column": 28,
               "expression": "live.heldCommentAfter"
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 802,
+              "line": 803,
               "column": 27,
               "expression": "live.commentSurfaceEpoch"
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 802,
+              "line": 803,
               "column": 56,
               "expression": "commentSurfaceEpoch"
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 806,
+              "line": 807,
               "column": 47,
               "expression": "store.getState().playback.elapsed"
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 836,
+              "line": 837,
               "column": 52,
               "expression": "store.getState()"
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 845,
+              "line": 846,
               "column": 16,
               "expression": "store.getState().heldCommentAfter"
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 890,
+              "line": 891,
               "column": 42,
               "expression": "store.getState().playback.elapsed"
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 902,
+              "line": 903,
               "column": 18,
               "expression": "store.getState().heldCommentAfter"
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 920,
+              "line": 921,
               "column": 18,
               "expression": "store.getState().heldCommentAfter"
             }
@@ -19386,8 +19386,10 @@
         "packages/render-pipeline/src/create-render-pipeline-events.ts",
         "packages/render-pipeline/src/create-scene-tone-mapping-context.ts",
         "packages/render-pipeline/src/create-transparent-scene-output.ts",
+        "packages/render-pipeline/src/create-webgl-fxaa.ts",
         "packages/render-pipeline/src/create-webgl-group-focus.ts",
         "packages/render-pipeline/src/create-webgl-selection-outline.ts",
+        "packages/render-pipeline/src/create-webgpu-fxaa.ts",
         "packages/render-pipeline/src/create-webgpu-renderer.ts",
         "packages/render-pipeline/src/create-webgpu-selection-outline.ts",
         "packages/render-pipeline/src/group-focus-fog.tsx",
@@ -20024,6 +20026,7 @@
         "packages/trajectory-math/src/lib/compose-timeline-presentation.ts",
         "packages/trajectory-math/src/lib/create-playback-table.ts",
         "packages/trajectory-math/src/lib/create-project-timeline.ts",
+        "packages/trajectory-math/src/lib/create-seconds-aim-sampler.ts",
         "packages/trajectory-math/src/lib/create-timeline-frame-runtime.ts",
         "packages/trajectory-math/src/lib/evaluate-aim.ts",
         "packages/trajectory-math/src/lib/evaluate-bezier-tangent.ts",

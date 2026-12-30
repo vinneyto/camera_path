@@ -99,6 +99,24 @@ returns the same compiled shape at the committed ETag. For example:
   new operation kind. Apply still compares the old typed operations with the exact
   reviewed proposal and project revisions.
 
+## Seconds Camera Aim (#516)
+
+When the capability response advertises `seconds_camera_aim`, write the
+`aim` field with a `camera_aim` track on the existing revision-checked
+timeline endpoint. Each key has an ID, `time_seconds`, `aim` with a saved scene
+point or forward/backward route direction, and optional
+`interpolation_to_next`. Send `"aim": "legacy"` to restore route-relative
+Camera Aim. The expanded timeline displays read-only keys.
+
+The camera resolves each key against the route pose at that second. With no
+active Camera Progress, it rotates in place at the start of the route. Between
+keys it interpolates unwrapped heading and elevation around the authored world
+up, with a positive turn for an exact half-turn tie. A vertical key keeps its
+heading, and a coincident or deleted target inherits the nearest applicable
+aim in key order. Holds cut at the next key. The existing Orientation track
+adds local yaw, pitch and roll after Aim. Changing Speed or progress does not
+move the keys' times. This mode requires a route for the key poses.
+
 ## Legacy agent operations
 
 The legacy lanes retain their own read, settings and keyframe operations. Discover
