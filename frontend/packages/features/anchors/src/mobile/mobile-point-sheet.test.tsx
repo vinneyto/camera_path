@@ -815,6 +815,132 @@ it("keeps stationary pen pressure and ignores release pressure in the saved stro
   ]);
 });
 
+it("stops drawing when the tip lifts with the barrel button held", async () => {
+  open(pin);
+  fireEvent.change(screen.getByRole("textbox", { name: "Comment text" }), {
+    target: { value: "Pen tip release" },
+  });
+  startScreenshot();
+  const marks =
+    await screen.findByLabelText<HTMLCanvasElement>("Annotation canvas");
+  vi.spyOn(marks, "getBoundingClientRect").mockReturnValue(
+    new DOMRect(0, 0, 100, 100),
+  );
+  marks.setPointerCapture = vi.fn();
+  marks.hasPointerCapture = vi.fn(() => true);
+  marks.releasePointerCapture = vi.fn();
+  const pen = {
+    pointerId: 13,
+    pointerType: "pen",
+    isPrimary: true,
+    clientY: 20,
+  };
+  fireEvent.pointerDown(marks, {
+    ...pen,
+    button: 0,
+    buttons: 1,
+    clientX: 10,
+    pressure: 0.16,
+  });
+  fireEvent.pointerMove(marks, {
+    ...pen,
+    button: -1,
+    buttons: 3,
+    clientX: 20,
+    pressure: 0.04,
+  });
+  fireEvent.pointerMove(marks, {
+    ...pen,
+    button: 0,
+    buttons: 2,
+    clientX: 30,
+    pressure: 0,
+  });
+  fireEvent.pointerMove(marks, {
+    ...pen,
+    button: -1,
+    buttons: 2,
+    clientX: 40,
+    pressure: 0,
+  });
+  fireEvent.pointerUp(marks, {
+    ...pen,
+    button: 2,
+    buttons: 0,
+    clientX: 50,
+    pressure: 0,
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Send comment" }));
+  await waitFor(() => expect(state.submit).toHaveBeenCalledOnce());
+  expect(state.encode.mock.calls[0]?.[1]).toMatchObject([
+    {
+      points: [
+        [0.1, 0.2],
+        [0.2, 0.2],
+      ],
+      width_factors: [0.55, 0.4],
+    },
+  ]);
+  expect(marks.releasePointerCapture).toHaveBeenCalledExactlyOnceWith(13);
+});
+
+it("does not rewrite the last stored width when releasing a capped pen stroke", async () => {
+  open(pin);
+  fireEvent.change(screen.getByRole("textbox", { name: "Comment text" }), {
+    target: { value: "Capped pen stroke" },
+  });
+  startScreenshot();
+  const marks =
+    await screen.findByLabelText<HTMLCanvasElement>("Annotation canvas");
+  vi.spyOn(marks, "getBoundingClientRect").mockReturnValue(
+    new DOMRect(0, 0, 4096, 100),
+  );
+  marks.setPointerCapture = vi.fn();
+  const pen = {
+    pointerId: 13,
+    pointerType: "pen",
+    isPrimary: true,
+    clientY: 20,
+  };
+  fireEvent.pointerDown(marks, {
+    ...pen,
+    button: 0,
+    buttons: 1,
+    clientX: 0,
+    pressure: 0.04,
+  });
+  act(() => {
+    for (let x = 1; x < 2048; x++) {
+      fireEvent.pointerMove(marks, {
+        ...pen,
+        button: -1,
+        buttons: 1,
+        clientX: x,
+        pressure: 0.04,
+      });
+    }
+    fireEvent.pointerMove(marks, {
+      ...pen,
+      button: -1,
+      buttons: 1,
+      clientX: 2048,
+      pressure: 1,
+    });
+    fireEvent.pointerUp(marks, {
+      ...pen,
+      button: 0,
+      buttons: 0,
+      clientX: 2047,
+      pressure: 0,
+    });
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Send comment" }));
+  await waitFor(() => expect(state.submit).toHaveBeenCalledOnce());
+  const [stroke] = state.encode.mock.calls[0]?.[1] ?? [];
+  expect(stroke.points).toHaveLength(2048);
+  expect(stroke.width_factors?.at(-1)).toBe(0.4);
+});
+
 it("starts a fresh screenshot history after canceling a capture", async () => {
   open(pin);
   const undo = () =>

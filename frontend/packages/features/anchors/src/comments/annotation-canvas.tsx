@@ -125,7 +125,17 @@ export function AnnotationCanvas({
   function sample(event: PointerEvent<HTMLCanvasElement>, release = false) {
     event.stopPropagation();
     const active = pointer.current;
-    if (locked || active?.id !== event.pointerId) return;
+    if (active?.id !== event.pointerId) return;
+    if (!release && event.pointerType === "pen" && !(event.buttons & 1)) {
+      // The tip can lift while another pen button remains pressed. Browsers
+      // then send a move, not pointerup. Finish at the last contact sample.
+      pointer.current = null;
+      if (event.currentTarget.hasPointerCapture(event.pointerId))
+        event.currentTarget.releasePointerCapture(event.pointerId);
+      finishStroke();
+      return;
+    }
+    if (locked) return;
     const rect = event.currentTarget.getBoundingClientRect();
     if (
       touchInput &&
@@ -170,13 +180,15 @@ export function AnnotationCanvas({
       width,
       hasPenPressure,
     };
-    extendStroke(
-      location(event, rect),
-      width,
+    extendStroke(location(event, rect), width, {
+      stationaryPressureSample:
+        distance === 0 && pressure !== undefined && hasPenPressure,
       // Earlier 0.5 samples were provisional; once the pen provides real
       // pressure, those samples belong to the same pressure-based stroke.
-      acquiredPressure ? penWidth(defaultContactPressure) : undefined,
-    );
+      pressurePrefixWidth: acquiredPressure
+        ? penWidth(defaultContactPressure)
+        : undefined,
+    });
   }
 
   function finish(event: PointerEvent<HTMLCanvasElement>) {

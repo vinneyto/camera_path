@@ -4679,6 +4679,68 @@ it("sends an unmarked screenshot only after entering a nonblank comment", async 
   });
 });
 
+it("does not change mouse stroke width when moving beyond the canvas edge", async () => {
+  stubScreenshotRaster();
+  const test = setup({ capture: true });
+  test.create();
+  type("Canvas edge");
+  startScreenshot();
+  const canvas =
+    await screen.findByLabelText<HTMLCanvasElement>("Annotation canvas");
+  vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue(
+    new DOMRect(0, 0, 500, 300),
+  );
+  canvas.setPointerCapture = vi.fn();
+  const mouse = {
+    pointerId: 1,
+    pointerType: "mouse",
+    isPrimary: true,
+    button: 0,
+    clientY: 40,
+  };
+  for (const outside of [false, true]) {
+    const down = new PointerEvent("pointerdown", {
+      ...mouse,
+      buttons: 1,
+      clientX: 490,
+      bubbles: true,
+    });
+    const edge = new PointerEvent("pointermove", {
+      ...mouse,
+      buttons: 1,
+      clientX: 500,
+      bubbles: true,
+    });
+    Object.defineProperty(down, "timeStamp", { value: 10 });
+    Object.defineProperty(edge, "timeStamp", { value: 20 });
+    fireEvent(canvas, down);
+    fireEvent(canvas, edge);
+    if (outside) {
+      const move = new PointerEvent("pointermove", {
+        ...mouse,
+        buttons: 1,
+        clientX: 900,
+        bubbles: true,
+      });
+      Object.defineProperty(move, "timeStamp", { value: 21 });
+      fireEvent(canvas, move);
+    }
+    fireEvent.pointerUp(canvas, {
+      ...mouse,
+      buttons: 0,
+      clientX: outside ? 900 : 500,
+    });
+  }
+  fireEvent.click(send());
+  await waitFor(() => expect(test.writes).toHaveLength(1));
+  const [control, outside] = test.writes[0].body.annotation?.strokes ?? [];
+  expect(control.points).toEqual([
+    [0.98, 0.133333],
+    [1, 0.133333],
+  ]);
+  expect(outside).toEqual(control);
+});
+
 it("undoes and redoes whole strokes, then exports only the new drawing branch", async () => {
   const { arc, clearRect } = stubScreenshotRaster();
   const test = setup({ capture: true });
