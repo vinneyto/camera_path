@@ -445,9 +445,7 @@ export async function verifyTimelineReview({ browser, origin, token, config }) {
       return retirement;
     } finally {
       await stale.dispose();
-      // Startup retirement alone needs a frozen draw. Restore the Canvas's
-      // normal loop so the subsequent asynchronous LiDAR capture can complete.
-      await page.evaluate(() => window.setSubmissionLoop("restore"));
+      await page.evaluate(() => window.setSubmissionLoop("demand"));
     }
   }
   async function selectRoute({ preview }) {
@@ -642,9 +640,12 @@ export async function verifyTimelineReview({ browser, origin, token, config }) {
     if (!capture && !guest) {
       await button("Return to orbit camera").click();
       await pressed("After").waitFor();
-      if (lidarSuccessor)
+      if (lidarSuccessor) {
+        // The explicit startup/playback probe used demand rendering. Resume
+        // the normal Canvas loop before waiting for asynchronous LiDAR draws.
+        await page.evaluate(() => window.setSubmissionLoop("restore"));
         frames.lidarSuccessor = await raceSuccessor(originalCanvas);
-      else {
+      } else {
         allowApply = true;
         await apply.click();
         await page
