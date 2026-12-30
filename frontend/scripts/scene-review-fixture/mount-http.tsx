@@ -281,13 +281,19 @@ function FrameProbe() {
     if (!submissionProbe) return;
     const { set, setFrameloop } = get();
     let mode: "never" | "demand" | undefined;
+    let requestedMode = get().frameloop;
     // Canvas.configure reapplies its own frameloop prop on parent commits.
-    set({ setFrameloop: (requested) => setFrameloop(mode ?? requested) });
+    set({
+      setFrameloop: (requested) => {
+        requestedMode = requested;
+        setFrameloop(mode ?? requested);
+      },
+    });
     Object.assign(window, {
-      setSubmissionLoop: (next: NonNullable<typeof mode>) => {
-        mode = next;
-        setFrameloop(next);
-        if (next === "demand") get().invalidate();
+      setSubmissionLoop: (next: NonNullable<typeof mode> | "restore") => {
+        mode = next === "restore" ? undefined : next;
+        setFrameloop(mode ?? requestedMode);
+        if (next !== "never") get().invalidate();
       },
     });
     return () => set({ setFrameloop });

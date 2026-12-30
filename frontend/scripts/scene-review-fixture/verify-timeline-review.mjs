@@ -445,7 +445,9 @@ export async function verifyTimelineReview({ browser, origin, token, config }) {
       return retirement;
     } finally {
       await stale.dispose();
-      await page.evaluate(() => window.setSubmissionLoop("demand"));
+      // Startup retirement alone needs a frozen draw. Restore the Canvas's
+      // normal loop so the subsequent asynchronous LiDAR capture can complete.
+      await page.evaluate(() => window.setSubmissionLoop("restore"));
     }
   }
   async function selectRoute({ preview }) {
