@@ -53,9 +53,9 @@ export function TrajectoryCameraControl() {
 
   useFrame(() => {
     const fov = drive.current?.fov ?? 50;
-    if (camera.fov !== fov) {
-      camera.fov = fov;
-      camera.updateProjectionMatrix();
+    if (Math.abs(camera.fov - fov) > 1e-7) {
+      const halfAngle = (fov * Math.PI) / 360;
+      camera.setFocalLength(camera.getFilmHeight() / (2 * Math.tan(halfAngle)));
     }
     if (look) {
       const origin = lookOrigin.current;
