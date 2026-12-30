@@ -111,12 +111,12 @@ runner docs.
 
 ## Update a pull request branch
 
-With the backend and frontend development dependencies installed, fetch the base
-and prepare a merge without manually combining generated files:
+From a clean checkout of the pull request branch with the backend and frontend
+development dependencies installed, fetch the base and prepare a merge:
 
 ```bash
 git fetch origin main
-python scripts/merge_generated.py origin/main
+python scripts/merge_generated.py FETCH_HEAD
 ```
 
 The command merges the selected commit without committing or pushing. If Git
@@ -124,13 +124,15 @@ reports conflicts in handwritten source files, resolve and stage those files,
 then run `python scripts/merge_generated.py --continue`. It regenerates the
 OpenAPI schema, CLI operation catalogue, frontend HTTP client/types and frontend
 module map from the merged sources, including when those generated files have
-conflicts. It stages only generator-owned paths. Do not select one branch's
-generated output or resolve generated JSON by hand.
+conflicts. It stages only generator-owned paths. Move any untracked files out
+of those paths before continuing. Do not select one branch's generated output
+or resolve generated JSON by hand.
 
 Review `git diff --cached`, run the relevant tests and commit the merge. If a
-generator fails, fix the failure and rerun `--continue`; use
-`git merge --abort` to abandon the merge. This is a local development command:
-GitHub's web merge does not run it.
+generator fails, the helper restores the generated working copies without
+changing the index or your staged resolutions. Fix the failure and rerun
+`--continue`, or use `git merge --abort` to abandon the merge. GitHub's web merge
+does not run this local command.
 
 ## External agents
 

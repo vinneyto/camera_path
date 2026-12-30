@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import argparse
+import os
+import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -38,7 +41,11 @@ def generated(path: str) -> bool:
 
 def unresolved(root: Path) -> list[str]:
     result = git(root, "diff", "--name-only", "--diff-filter=U", "-z")
-    return [path.decode("utf-8") for path in result.stdout.split(b"\0") if path]
+    return split_paths(result.stdout)
+
+
+def split_paths(data: bytes) -> list[str]:
+    return [os.fsdecode(path) for path in data.split(b"\0") if path]
 
 
 def merge_in_progress(root: Path) -> bool:
@@ -58,6 +65,33 @@ def regenerate(root: Path) -> None:
         subprocess.run(command, cwd=cwd, check=True)
 
 
+def regenerate_with_recovery(root: Path) -> None:
+    # Save the working copies, not a parent tree: unmerged files can have
+    # conflict markers, and Git must retain the original index stages.
+    with tempfile.TemporaryDirectory(prefix="merge-generated-") as temp:
+        outputs = [(root / name, Path(temp) / name) for name in GENERATED_PATHS]
+        for path, backup in outputs:
+            if path.exists() or path.is_symlink():
+                backup.parent.mkdir(parents=True, exist_ok=True)
+                if path.is_dir() and not path.is_symlink():
+                    shutil.copytree(path, backup, symlinks=True)
+                else:
+                    shutil.copy2(path, backup, follow_symlinks=False)
+        try:
+            regenerate(root)
+        except BaseException:
+            # Orval can add or remove files before a later step fails. Restore
+            # only generator outputs so the merge can be retried or aborted.
+            for path, backup in outputs:
+                if path.is_dir() and not path.is_symlink():
+                    shutil.rmtree(path)
+                else:
+                    path.unlink(missing_ok=True)
+                if backup.exists() or backup.is_symlink():
+                    shutil.move(backup, path)
+            raise
+
+
 def finish_merge(root: Path) -> int:
     if not merge_in_progress(root):
         print("No merge in progress.", file=sys.stderr)
@@ -67,38 +101,39 @@ def finish_merge(root: Path) -> int:
         print("Resolve and git add these source conflicts first:", file=sys.stderr)
         for path in source_conflicts:
             print(f"  {path}", file=sys.stderr)
-        print(
-            "Then rerun: python scripts/merge_generated.py --continue", file=sys.stderr
-        )
+        print("Then rerun: python scripts/merge_generated.py --continue", file=sys.stderr)
+        return 1
+
+    # Refuse even ignored untracked files in output directories: a generator
+    # may remove them, or the helper could stage them if they are not ignored.
+    output_extras = split_paths(
+        git(root, "ls-files", "--others", "-z", "--", *GENERATED_PATHS).stdout
+    )
+    if output_extras:
+        print("Move these untracked files out of generator-owned paths:", file=sys.stderr)
+        for path in output_extras:
+            print(f"  {path}", file=sys.stderr)
         return 1
 
     # Generators read the working tree; unstaged or untracked source inputs
     # would produce outputs that disagree with the merge commit's index.
     unstaged = git(root, "diff", "--name-only", "-z").stdout
     untracked = git(root, "ls-files", "--others", "--exclude-standard", "-z").stdout
-    local_sources = {
-        path.decode("utf-8")
-        for path in (unstaged + untracked).split(b"\0")
-        if path and not generated(path.decode("utf-8"))
-    }
+    local_sources = {path for path in split_paths(unstaged + untracked) if not generated(path)}
     if local_sources:
-        print(
-            "Stage or remove these source edits before regeneration:", file=sys.stderr
-        )
+        print("Stage or remove these source edits before regeneration:", file=sys.stderr)
         for path in sorted(local_sources):
             print(f"  {path}", file=sys.stderr)
         return 1
 
-    regenerate(root)
+    regenerate_with_recovery(root)
     # Scope staging to generator-owned paths; never stage an unrelated file.
     git(root, "add", "-A", "--", *GENERATED_PATHS)
     if unresolved(root):
         print("Unresolved paths remain; inspect git status.", file=sys.stderr)
         return 1
     git(root, "diff", "--cached", "--check")
-    print(
-        "Merge prepared. Review git diff --cached, then git commit; nothing was pushed."
-    )
+    print("Merge prepared. Review git diff --cached, then git commit; nothing was pushed.")
     return 0
 
 
@@ -110,9 +145,7 @@ def begin_merge(root: Path, ref: str) -> int:
         )
         return 1
     if git(root, "status", "--porcelain", "--untracked-files=all").stdout:
-        print(
-            "Start with a clean worktree (including untracked files).", file=sys.stderr
-        )
+        print("Start with a clean worktree (including untracked files).", file=sys.stderr)
         return 1
     if git(root, "symbolic-ref", "--quiet", "HEAD", check=False).returncode:
         print("Check out a branch before merging.", file=sys.stderr)
@@ -126,6 +159,7 @@ def begin_merge(root: Path, ref: str) -> int:
         "--no-ff",
         "--no-commit",
         "--no-autostash",
+        "--no-rerere-autoupdate",
         target.stdout.decode().strip(),
         check=False,
     )
