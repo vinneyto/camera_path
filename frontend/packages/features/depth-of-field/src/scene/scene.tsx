@@ -16,6 +16,7 @@ export function DepthOfFieldScene() {
   const timed = !!authored && authored !== "legacy";
   const keyframe = createProjectTimeline(trajectory ?? null).depthOfFieldAt(
     playback.elapsed,
+    mode === "trajectory" ? playback.touchRoute : undefined,
   );
   const hasLegacyRoute = !!trajectory?.position_segments.length;
   const enabled =

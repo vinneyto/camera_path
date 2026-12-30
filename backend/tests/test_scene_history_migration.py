@@ -13,6 +13,8 @@ from camera_path.config import settings
 BEFORE_HISTORY = "20261230_0085_comment_timeline_time"
 DRAFT_HISTORY = "20261230_0087_scene_history"
 INCARNATION = "20261230_0088_scene_incarnation"
+TOUCH_SCROLL = "20261230_0086_touch_scroll"
+MERGED = "20261230_0089_merge_touch_history"
 PRESERVED_TABLES = (
     "projects",
     "scene_objects",
@@ -67,7 +69,10 @@ def _seed_draft(config, path):
 
 
 def _assert_database(db, revision, original, *, migrated):
-    assert db.execute("SELECT version_num FROM alembic_version").fetchall() == [(revision,)]
+    expected = (revision,) if isinstance(revision, str) else revision
+    assert {row[0] for row in db.execute("SELECT version_num FROM alembic_version")} == set(
+        expected
+    )
     for table, (columns, rows) in original.items():
         extra = {"incarnation"} if table == "scene_objects" and migrated else set()
         assert {c[1] for c in db.execute(f"PRAGMA table_info({table})")} == set(columns) | extra
@@ -88,17 +93,21 @@ def test_scene_history_upgrade_from_applied_draft_and_roundtrip(tmp_path, monkey
     command.upgrade(config, "head")
     command.upgrade(config, "head")
     with closing(sqlite3.connect(path)) as db:
-        first = _assert_database(db, INCARNATION, original, migrated=True)
+        first = _assert_database(db, MERGED, original, migrated=True)
         assert len(set(first.values())) == 2
         assert all(value.startswith("legacy:") for value in first.values())
 
     command.downgrade(config, DRAFT_HISTORY)
     with closing(sqlite3.connect(path)) as db:
-        _assert_database(db, DRAFT_HISTORY, original, migrated=False)
+        # Downgrading only the history branch keeps the mobile migration.
+        _assert_database(db, (DRAFT_HISTORY, TOUCH_SCROLL), original, migrated=False)
+        assert "invert_touch_camera_scroll" in {
+            c[1] for c in db.execute("PRAGMA table_info(editor_settings)")
+        }
 
     command.upgrade(config, "head")
     with closing(sqlite3.connect(path)) as db:
-        renewed = _assert_database(db, INCARNATION, original, migrated=True)
+        renewed = _assert_database(db, MERGED, original, migrated=True)
         assert set(renewed.values()).isdisjoint(first.values())
 
 
@@ -107,6 +116,8 @@ def test_scene_history_migration_has_one_head_and_fresh_roundtrip(tmp_path, monk
     config = _migrations(path, monkeypatch)
     scripts = ScriptDirectory.from_config(config)
     [head] = scripts.get_heads()
+    assert head == MERGED
+    assert set(scripts.get_revision(MERGED).down_revision) == {TOUCH_SCROLL, INCARNATION}
     assert scripts.get_revision(INCARNATION).down_revision == DRAFT_HISTORY
     assert INCARNATION in {s.revision for s in scripts.iterate_revisions(head, DRAFT_HISTORY)}
 
@@ -178,3 +189,24 @@ def test_scene_history_downgrade_refuses_new_entries_without_mutating_data(tmp_p
             "SELECT operations FROM scene_edit_history WHERE revision=9"
         ).fetchone() == (payload,)
         assert db.execute("PRAGMA foreign_key_check").fetchall() == []
+
+
+def test_scene_history_upgrade_from_mobile_scroll_keeps_editor_settings(tmp_path, monkeypatch):
+    path = tmp_path / "mobile-scroll.sqlite3"
+    config = _migrations(path, monkeypatch)
+    command.upgrade(config, TOUCH_SCROLL)
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute(
+            "INSERT INTO editor_settings (user_id, invert_touch_camera_scroll) VALUES ('editor', 1)"
+        )
+        db.execute("INSERT INTO projects (id,name,revision) VALUES ('p','Keep scene',8)")
+    command.upgrade(config, "head")
+    with closing(sqlite3.connect(path)) as db:
+        assert db.execute("SELECT version_num FROM alembic_version").fetchall() == [(MERGED,)]
+        assert db.execute(
+            "SELECT invert_touch_camera_scroll FROM editor_settings WHERE user_id='editor'"
+        ).fetchone() == (1,)
+        assert db.execute("SELECT revision FROM projects WHERE id='p'").fetchone() == (8,)
+        assert db.execute("SELECT count(*) FROM scene_edit_history").fetchone() == (0,)
+        assert "incarnation" in {c[1] for c in db.execute("PRAGMA table_info(scene_objects)")}
+        assert db.execute("PRAGMA integrity_check").fetchall() == [("ok",)]

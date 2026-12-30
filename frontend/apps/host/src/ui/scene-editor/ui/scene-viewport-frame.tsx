@@ -6,6 +6,7 @@ import { FLOATING_UI_Z_INDEX_MIN } from "@camera-path/ui-kit";
 import { useTheme } from "@camera-path/ui-kit/theme/theme-provider";
 import { EditorWindow } from "./editor-window";
 import { SceneInputSurface } from "./scene-input-surface";
+import { TouchCameraSceneSurface } from "./touch-camera-scene-surface";
 import { SceneMessage } from "./scene-message";
 import type { SceneViewportFrameProps } from "./scene-viewport-types";
 import { useSceneReview } from "@camera-path/store/use-scene-review";
@@ -18,10 +19,15 @@ export function SceneViewportFrame({
   available,
   renderScene,
   recording,
+  invertTouchCameraScroll,
   unavailableMessage = "This renderer is unavailable in this browser",
   editorRenderer,
   onScenePointerLeave,
 }: SceneViewportFrameProps) {
+  const InputSurface =
+    invertTouchCameraScroll === undefined
+      ? SceneInputSurface
+      : TouchCameraSceneSurface;
   const dark = useTheme().theme === "dark";
   const review = useSceneReview();
   const notice = useSceneReviewNotice();
@@ -39,12 +45,15 @@ export function SceneViewportFrame({
           />
         )}
         {available && (
-          <SceneInputSurface recording={recording}>
+          <InputSurface
+            recording={recording}
+            inverted={invertTouchCameraScroll}
+          >
             {renderScene({
               background: dark ? DARK_BACKGROUND : LIGHT_BACKGROUND,
               dark,
             })}
-          </SceneInputSurface>
+          </InputSurface>
         )}
         {available === false && <SceneMessage message={unavailableMessage} />}
         {available && !review && (

@@ -1,0 +1,105 @@
+"use client";
+
+import { useEditorActions } from "@camera-path/actions";
+import { useSceneWriteGuard } from "@camera-path/actions/use-scene-write-guard";
+import { useDisplayedTrajectory } from "@camera-path/api/resources";
+import { useMobileScene } from "@camera-path/scene-runtime/viewport/use-mobile-scene";
+import {
+  useCameraState,
+  useEditorTool,
+  useMobilePointSelection,
+  usePlaybackState,
+  useSceneReviewActive,
+} from "@camera-path/store";
+import { getProjectClock } from "@camera-path/trajectory-math";
+import type { ReactNode } from "react";
+import { SceneInputSurface } from "./scene-input-surface";
+import { useTouchCameraScroll } from "./use-touch-camera-scroll";
+
+const PIXELS_PER_SECOND = 72;
+
+export function TouchCameraSceneSurface({
+  children,
+  recording,
+  inverted = false,
+}: {
+  children: ReactNode;
+  recording?: boolean;
+  inverted?: boolean;
+}) {
+  const mobile = useMobileScene();
+  const { cameraMode } = useCameraState();
+  const { activeTool } = useEditorTool();
+  const mobilePoint = useMobilePointSelection();
+  const review = useSceneReviewActive();
+  const { trajectory } = useDisplayedTrajectory();
+  const { elapsed, playing, touchRoute } = usePlaybackState();
+  const { getTouchScrollEpoch, scrollTouchCamera, setPlaying } =
+    useEditorActions();
+  const allowed = useSceneWriteGuard();
+  const clock = getProjectClock(trajectory ?? null);
+  const enabled =
+    mobile &&
+    cameraMode === "trajectory" &&
+    !recording &&
+    !review &&
+    activeTool === null &&
+    !mobilePoint &&
+    !!trajectory?.position_segments.length &&
+    clock.duration > 0 &&
+    clock.frameAt(0).cameraProgress !== null;
+  const range = Math.ceil(clock.duration * PIXELS_PER_SECOND);
+  const progress =
+    touchRoute &&
+    touchRoute.projectId === trajectory?.project_id &&
+    touchRoute.revision === trajectory.revision
+      ? touchRoute.progress
+      : (clock.frameAt(elapsed).cameraProgress ?? 0);
+  const { retire, ...scroll } = useTouchCameraScroll({
+    enabled,
+    scope: clock,
+    inverted,
+    target: range * (inverted ? 1 - progress : progress),
+    getEpoch: getTouchScrollEpoch,
+    write(top, epoch) {
+      if (!trajectory || !allowed()) return false;
+      const ratio = Math.max(0, Math.min(1, top / range));
+      const progress = inverted ? 1 - ratio : ratio;
+      return scrollTouchCamera(epoch, clock.duration * progress, {
+        projectId: trajectory.project_id,
+        revision: trajectory.revision,
+        progress,
+      });
+    },
+  });
+
+  return (
+    <div
+      {...scroll}
+      data-touch-camera-scroll={enabled || undefined}
+      className={
+        enabled
+          ? "h-full w-full overscroll-contain overflow-y-auto touch-pan-y [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          : "h-full w-full"
+      }
+      onPointerDownCapture={(event) => {
+        retire();
+        if (
+          enabled &&
+          playing &&
+          event.pointerType === "touch" &&
+          event.target instanceof HTMLCanvasElement &&
+          allowed()
+        )
+          setPlaying(false);
+      }}
+    >
+      <div className={enabled ? "sticky top-0 h-full w-full" : "h-full w-full"}>
+        <SceneInputSurface recording={recording} panY={enabled}>
+          {children}
+        </SceneInputSurface>
+      </div>
+      {enabled && <div aria-hidden="true" style={{ height: range }} />}
+    </div>
+  );
+}

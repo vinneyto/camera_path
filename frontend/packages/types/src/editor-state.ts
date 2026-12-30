@@ -55,6 +55,11 @@ export interface ToolState {
   /** A placement preview armed by a held native modifier, not by an edit. */
   readonly commentPlacementModifier?: "Control" | "Meta";
 }
+export type TouchCameraRouteProgress = Readonly<{
+  projectId: string;
+  revision: number;
+  progress: number;
+}>;
 export interface PlaybackState {
   /** @minimum 0 */
   readonly elapsed: number;
@@ -64,4 +69,6 @@ export interface PlaybackState {
    */
   readonly pathPosition: PathPosition;
   readonly playing: boolean;
+  /** Manual route travel, not a sample of the authored camera-progress track. */
+  readonly touchRoute?: TouchCameraRouteProgress;
 }

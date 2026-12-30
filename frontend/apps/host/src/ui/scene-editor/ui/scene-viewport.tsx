@@ -15,6 +15,7 @@ export function SceneViewport(props: SceneViewportProps) {
       editorRenderer="webgl"
       onScenePointerLeave={props.onScenePointerLeave}
       recording={props.recording}
+      invertTouchCameraScroll={props.invertTouchCameraScroll}
       unavailableMessage="This renderer is unavailable in this browser"
       renderScene={(context) => (
         <Canvas

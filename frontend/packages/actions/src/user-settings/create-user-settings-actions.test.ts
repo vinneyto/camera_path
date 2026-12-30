@@ -223,6 +223,36 @@ it("retires an old read even after A → B → A returns to the same session ID"
   expect(reload).not.toHaveBeenCalled();
 });
 
+it("keeps sparse inversion fallback scoped to the editor across account and session changes", async () => {
+  actions.restore();
+  await actions.setAuth({ kind: "editor", userId: "A", sessionId: A });
+  await actions.save({ invert_touch_camera_scroll: true });
+  expect(settings().invertTouchCameraScroll).toBe(true);
+  const held = Promise.withResolvers<ReturnType<typeof response>>();
+  vi.mocked(getEditorSettings).mockReturnValueOnce(held.promise);
+  actions.setAuth({ kind: "transition" });
+  const replacement = actions.setAuth({
+    kind: "editor",
+    userId: "B",
+    sessionId: B,
+  });
+  expect(settings().invertTouchCameraScroll).toBe(false);
+  held.resolve(response({ show_grid: false }));
+  await replacement;
+  expect(settings().invertTouchCameraScroll).toBe(false);
+  expect(settings().showGrid).toBe(false);
+
+  store = createUserSettingsStore();
+  actions = createUserSettingsActions(store);
+  actions.restore();
+  await actions.setAuth({
+    kind: "editor",
+    userId: "A",
+    sessionId: "rotated-a",
+  });
+  expect(settings().invertTouchCameraScroll).toBe(true);
+});
+
 it("waits for a signed-in renderer save before reloading and does not reload on failure", async () => {
   actions.restore();
   await setEditorSession(A);

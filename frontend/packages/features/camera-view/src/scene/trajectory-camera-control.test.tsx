@@ -32,7 +32,10 @@ vi.mock("@react-three/fiber", () => ({
 }));
 vi.mock("@camera-path/store", () => ({
   useEditorStoreApi: () => ({
-    getState: () => ({ playback: { elapsed: tick.elapsed } }),
+    getState: () => ({
+      camera: { cameraMode: "trajectory" },
+      playback: { elapsed: tick.elapsed },
+    }),
   }),
 }));
 afterEach(cleanup);
