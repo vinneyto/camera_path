@@ -25,7 +25,7 @@ import {
   Button,
   ConfirmationDialog,
   CONTEXT_MENU_Z_INDEX,
-  DropdownMenu,
+  ContextMenu,
 } from "@camera-path/ui-kit";
 import { MessageComposer } from "@camera-path/ui-kit/message-composer";
 import { Ellipsis, Trash2, X } from "lucide-react";
@@ -258,8 +258,18 @@ export function MobilePointSheet({
                   </Button>
                 )}
                 {canEdit && !review && surface && model && (
-                  <DropdownMenu
+                  <ContextMenu
+                    label="More"
+                    modal
                     zIndex={SHEET_Z_INDEX + 1}
+                    enabled={!busy && !submission.ownsAttempt(selection)}
+                    restoreFocusOnSelect={false}
+                    onSelect={() => {
+                      if (!allowed()) return;
+                      comment.reset();
+                      object.reset();
+                      setConfirmDelete(true);
+                    }}
                     trigger={
                       <Button
                         ref={moreButton}
@@ -275,14 +285,9 @@ export function MobilePointSheet({
                     }
                     items={[
                       {
+                        id: "delete",
                         label: removeLabel,
                         destructive: true,
-                        onSelect: () => {
-                          if (!allowed()) return;
-                          comment.reset();
-                          object.reset();
-                          setConfirmDelete(true);
-                        },
                       },
                     ]}
                   />

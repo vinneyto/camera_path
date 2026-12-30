@@ -1,18 +1,20 @@
 "use client";
 
 import Link from "next/link";
-import type { MouseEventHandler, ReactNode } from "react";
+import type { HTMLAttributes, ReactNode } from "react";
 import { Card } from "./card";
 import { ListThumbnail } from "./list-thumbnail";
 
-interface ListCardProps {
+interface ListCardProps extends Pick<
+  HTMLAttributes<HTMLElement>,
+  "aria-haspopup" | "aria-expanded" | "onContextMenu" | "onKeyDown"
+> {
   href: string;
   title: string;
   thumbnailUrl?: string | null;
   leading?: ReactNode;
   children?: ReactNode;
   busy?: boolean;
-  onContextMenu?: MouseEventHandler<HTMLDivElement>;
 }
 
 export function ListCard({
@@ -23,6 +25,9 @@ export function ListCard({
   children,
   busy,
   onContextMenu,
+  onKeyDown,
+  "aria-haspopup": hasPopup,
+  "aria-expanded": expanded,
 }: ListCardProps) {
   return (
     <Card
@@ -33,6 +38,9 @@ export function ListCard({
       <ListThumbnail url={thumbnailUrl} name={title} busy={busy} />
       <div className="min-w-0 flex-1">
         <Link
+          aria-haspopup={hasPopup}
+          aria-expanded={expanded}
+          onKeyDown={onKeyDown}
           className="block truncate text-xs font-medium after:absolute after:inset-0 after:z-10 after:rounded-lg after:content-[''] focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-ring focus-visible:after:ring-offset-2 focus-visible:after:ring-offset-background"
           href={href}
         >

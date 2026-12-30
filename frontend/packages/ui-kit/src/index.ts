@@ -3,11 +3,13 @@ export { Button } from "@camera-path/ui-kit/button";
 export { Card } from "@camera-path/ui-kit/card";
 export { Checkbox } from "@camera-path/ui-kit/checkbox";
 export { ConfirmationDialog } from "@camera-path/ui-kit/confirmation-dialog";
-export {
-  ContextMenu,
-  type ContextMenuPosition,
-} from "@camera-path/ui-kit/context-menu";
-export { DropdownMenu } from "@camera-path/ui-kit/dropdown-menu";
+export { ContextMenu } from "./context-menu";
+export { ContextMenuProvider } from "./context-menu-provider";
+export type {
+  ContextMenuItem,
+  ContextMenuPosition,
+} from "./context-menu-types";
+export { useContextMenu } from "./use-context-menu";
 export { Input } from "@camera-path/ui-kit/input";
 export { DESKTOP_WORKSPACE_HEADER_HEIGHT } from "./workspace-header";
 export { Modal, useModalClose } from "@camera-path/ui-kit/modal";

@@ -24,7 +24,7 @@ import { SceneModels } from "@camera-path/feature-scene-models/scene/scene";
 import { SceneSkybox } from "@camera-path/feature-scene-models/scene/scene-skybox";
 import { useOptionalRenderPipeline } from "@camera-path/render-pipeline";
 import { useSceneServices } from "@camera-path/scene-runtime/viewport/scene-services-provider";
-import { useViewportServices } from "@camera-path/scene-runtime/viewport/viewport-provider";
+import { useSceneContextMenu } from "@camera-path/scene-runtime/viewport/use-scene-context-menu";
 import { SlotProvider } from "@camera-path/slots";
 import { useEditorStoreApi } from "@camera-path/store/store-provider";
 import { createUserSettingsStore } from "@camera-path/store/user-settings-store";
@@ -35,6 +35,7 @@ import type {
   CommentThread,
   SceneObject,
 } from "@camera-path/types/api";
+import { ContextMenuProvider } from "@camera-path/ui-kit/context-menu-provider";
 import { ThemeProvider } from "@camera-path/ui-kit/theme/theme-provider";
 import { ProjectProviders } from "@host/providers/project-providers";
 import { SceneViewport } from "@host/ui/scene-editor/ui/scene-viewport";
@@ -185,7 +186,10 @@ function ControlsProbe() {
   const actions = useEditorActions();
   const store = useEditorStoreApi();
   const query = useQueryClient();
-  const { openMenu } = useViewportServices();
+  const menu = useSceneContextMenu({
+    items: [{ id: "edit", label: "Fixture edit" }],
+    onSelect: () => edit.mutate({ kind: "delete", id: pin.id }),
+  });
   const edit = useCommentPinMutation();
   const message = useSubmitCommentThreadMessage();
   useLayoutEffect(() => {
@@ -229,16 +233,7 @@ function ControlsProbe() {
         x: cached?.data[0]?.position[0],
       };
     };
-    probe.openMenu = () =>
-      openMenu(
-        [
-          {
-            label: "Fixture edit",
-            onSelect: () => edit.mutate({ kind: "delete", id: pin.id }),
-          },
-        ],
-        { x: 340, y: 12 },
-      );
+    probe.openMenu = () => menu.openAt({ x: 340, y: 12 });
     probe.start = () => {
       const intent = review();
       if (!intent) throw new Error("fixture review lease unavailable");
@@ -270,7 +265,7 @@ function ControlsProbe() {
         ),
       );
     };
-  }, [actions, store, query, openMenu, edit, message]);
+  }, [actions, store, query, menu, edit, message]);
   return null;
 }
 
@@ -299,7 +294,9 @@ createRoot(document.getElementById("fixture")!).render(
                 },
               ]}
             >
-              <Viewport bottomOverlayHeight={0} />
+              <ContextMenuProvider>
+                <Viewport bottomOverlayHeight={0} />
+              </ContextMenuProvider>
             </SlotProvider>
           </ProjectProviders>
         </UserSettingsStoreProvider>

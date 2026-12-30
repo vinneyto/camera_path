@@ -4,7 +4,7 @@ import { useRef, useState } from "react";
 
 import type { useDeleteLibraryAssetsMutation as useDeleteLibraryAssets } from "@camera-path/actions";
 import type { LibraryAsset } from "@camera-path/types/api";
-import { Button, ConfirmationDialog, DropdownMenu } from "@camera-path/ui-kit";
+import { Button, ConfirmationDialog, ContextMenu } from "@camera-path/ui-kit";
 
 interface LibrarySelectionActionsProps {
   selected: LibraryAsset[];
@@ -35,7 +35,15 @@ export function LibrarySelectionActions({
 
   return (
     <>
-      <DropdownMenu
+      <ContextMenu
+        label="Actions"
+        enabled={!deletion.isPending}
+        modal
+        restoreFocusOnSelect={false}
+        onSelect={() => {
+          deletion.reset();
+          setConfirmation([...selected]);
+        }}
         trigger={
           <Button
             ref={trigger}
@@ -49,18 +57,12 @@ export function LibrarySelectionActions({
         }
         items={[
           {
+            id: "delete",
             label: "Delete selected",
             destructive: true,
-            disabled: !selected.length,
-            onSelect: () => {
-              deletion.reset();
-              setConfirmation([...selected]);
-            },
+            disabled: !selected.length || deletion.isPending,
           },
         ]}
-        onCloseAutoFocus={(event) => {
-          if (confirmation) event.preventDefault();
-        }}
       />
       <ConfirmationDialog
         open={confirmation !== null}
