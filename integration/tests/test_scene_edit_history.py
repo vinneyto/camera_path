@@ -3,10 +3,11 @@
 import json
 import sqlite3
 from contextlib import closing, contextmanager
+from copy import copy
 from uuid import uuid4
 
 import pytest
-from conftest import Backend
+from conftest import Backend, Project
 from test_api_keys import issue
 from test_project_timeline import scene_point
 
@@ -111,6 +112,136 @@ def replay(project, direction, expected=200, **extra):
         json={"entry_id": row["id"], "direction": direction},
         **extra,
     )
+
+
+def test_scene_history_is_isolated_between_editors(editor):
+    first = editor.project()
+    second_editor = copy(editor)
+    second_editor.email = "history-peer@example.test"
+    second = Project(second_editor, first.id)
+    db_path = editor.directory / "db.sqlite3"
+    with closing(sqlite3.connect(db_path)) as db:
+        first_identity = db.execute(
+            "SELECT username, user_id, credential_version FROM editors WHERE id='editor'"
+        ).fetchone()
+    second_identity = (second_editor.email, str(uuid4()), str(uuid4()))
+    identities = {first: first_identity, second: second_identity}
+
+    def as_editor(project):
+        # The application has one editor login slot. Switch the account in the
+        # fixture DB while keeping each user's own identity and HTTP session.
+        with closing(sqlite3.connect(db_path)) as db, db:
+            db.execute(
+                "UPDATE editors SET username=?, user_id=?, credential_version=? WHERE id='editor'",
+                identities[project],
+            )
+        return project
+
+    as_editor(second)
+    second_editor.login()
+    session = "/api/v1/auth/session"
+    assert second_editor.request("GET", session).json()["user_id"] == second_identity[1]
+    as_editor(first)
+    assert editor.request("GET", session).json()["user_id"] == first_identity[1]
+
+    def read_both():
+        return snapshot(as_editor(first), OBJECTS), snapshot(as_editor(second), OBJECTS)
+
+    peer_box = as_editor(second).mutate("POST", OBJECTS, 201, json=BOX).json()
+    (peer_creation,) = second.get(HISTORY).json()["undo"]
+    second.mutate("PATCH", f"{OBJECTS}/{peer_box['id']}", json={"visible": False})
+    (peer_redo,) = replay(second, "undo").json()["redo"]
+
+    as_editor(first).mutate("POST", OBJECTS, 201, json=BOX)
+    first_history = first.get(HISTORY).json()
+    (first_entry,) = first_history["undo"]
+    assert first_history["redo"] == []
+    peer_history = {
+        "revision": first_history["revision"],
+        "undo": [peer_creation],
+        "redo": [peer_redo],
+    }
+    assert as_editor(second).get(HISTORY).json() == peer_history
+
+    before = read_both()
+    as_editor(second).mutate(
+        "POST", HISTORY + "/replay", 409, json={"entry_id": first_entry["id"], "direction": "undo"}
+    )
+    assert read_both() == before
+
+    own_undo = replay(as_editor(first), "undo").json()
+    revision = first_history["revision"] + 1
+    assert own_undo == {"revision": revision, "undo": [], "redo": [first_entry]}
+    assert first.get(OBJECTS).json() == [peer_box]
+    assert as_editor(second).get(HISTORY).json() == {**peer_history, "revision": revision}
+
+    before = read_both()
+    as_editor(second).mutate(
+        "POST", HISTORY + "/replay", 409, json={"entry_id": first_entry["id"], "direction": "redo"}
+    )
+    assert read_both() == before
+
+
+def test_scene_history_rolls_back_partial_redo(editor):
+    p = editor.project()
+    first = p.mutate("POST", OBJECTS, 201, json=BOX).json()
+    second = p.mutate("POST", OBJECTS, 201, json={**BOX, "position": [1, 0, 0]}).json()
+    ungrouped = p.get(OBJECTS).json()
+    previous = p.get(HISTORY).json()
+    group = p.mutate(
+        "POST", OBJECTS + "/group", 201, json={"object_ids": [first["id"], second["id"]]}
+    ).json()
+    grouped = p.get(OBJECTS).json()
+    assert {obj["id"]: obj["parent_id"] for obj in grouped} == {
+        group["id"]: None,
+        first["id"]: group["id"],
+        second["id"]: group["id"],
+    }
+    applied = p.get(HISTORY).json()
+    entry, *older = applied["undo"]
+    assert older == previous["undo"]
+    assert applied["redo"] == []
+
+    undone = replay(p, "undo").json()
+    assert undone == {"revision": applied["revision"] + 1, "undo": older, "redo": [entry]}
+    assert p.get(OBJECTS).json() == ungrouped
+    before = snapshot(p, OBJECTS)
+    path = p.path + HISTORY + "/replay"
+    payload = {"entry_id": entry["id"], "direction": "redo"}
+    headers = {"If-Match": before[0]}
+
+    db_path = editor.directory / "db.sqlite3"
+    with closing(sqlite3.connect(db_path)) as db, db:
+        # The group is absent before Redo. The trigger only fires once the
+        # transaction has inserted it and is about to reparent a child.
+        db.execute("""
+            CREATE TRIGGER reject_history_reparent BEFORE UPDATE OF parent_id ON scene_objects
+            WHEN OLD.parent_id IS NULL AND EXISTS (
+                SELECT 1 FROM scene_objects AS parent
+                WHERE parent.project_id = OLD.project_id AND parent.id = NEW.parent_id
+            )
+            BEGIN SELECT RAISE(ABORT, 'fixture rejects reparent after group insert'); END
+        """)
+    try:
+        failure = editor.request("POST", path, 409, headers=headers, json=payload)
+        assert failure.json()["code"] == "revision_conflict"
+        assert snapshot(p, OBJECTS) == before
+    finally:
+        with closing(sqlite3.connect(db_path)) as db, db:
+            db.execute("DROP TRIGGER reject_history_reparent")
+
+    restored = editor.request("POST", path, headers=headers, json=payload)
+    revision = undone["revision"] + 1
+    expected = {**applied, "revision": revision}
+    assert restored.json() == expected
+    after = snapshot(p, OBJECTS)
+    etag, (_, history, scene) = after
+    assert etag == restored.headers["etag"] == f'"{revision}"'
+    assert history == expected
+    assert scene == grouped
+
+    p.mutate("POST", HISTORY + "/replay", 409, json=payload)
+    assert snapshot(p, OBJECTS) == after
 
 
 def test_reset_retires_both_stacks_and_stale_replay_after_restart(editor):
@@ -392,7 +523,6 @@ def test_undo_restores_object_without_resurrecting_deleted_thread(editor):
 
 
 def test_timeline_replay_checks_directional_removal_for_agent(editor):
-    from conftest import Project
     from test_project_timeline import progress
 
     project_id = editor.request(
