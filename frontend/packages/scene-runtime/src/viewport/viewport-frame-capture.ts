@@ -259,6 +259,7 @@ export class ViewportFrameCapture {
     selection: object,
   ) {
     this.checkRenderer();
+    if (this.error) throw new Error(this.error);
     const receipt = this.placements.get(placement);
     const ordinary = this.connection?.readOrdinaryCommentScope?.(selection);
     const comparison =

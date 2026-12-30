@@ -71,7 +71,7 @@ export function MobilePointOverlay() {
       closeMobilePoint(selection);
   }, [available, closeMobilePoint, presentingTrajectory, selection]);
 
-  if (!available) return null;
+  if (!available || presentingTrajectory) return null;
   if (!selection) {
     return canEdit &&
       (submission.attempt ||
