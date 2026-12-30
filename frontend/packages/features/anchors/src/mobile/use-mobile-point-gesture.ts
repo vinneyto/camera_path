@@ -129,6 +129,7 @@ export function useMobilePointGesture(
           );
         if (active.startedPlaying) setPlaying(false);
       },
+      placement?.isCurrent,
     );
   });
   useSceneEvent("controlsChange", () => gesture.current?.cancel());

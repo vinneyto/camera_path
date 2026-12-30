@@ -364,9 +364,16 @@ it.each(["touch", "mouse"] as const)(
   },
 );
 
-it.each(["unrelated Drop", "target Drop round trip", "retired surface"])(
+it.each([
+  ["unrelated Drop", "proposal", "unrelated"],
+  ["target Drop round trip", "proposal", "round trip"],
+  ["retired surface", "proposal", "retirement"],
+  ["saved model with unrelated Drop", "saved", "unrelated"],
+  ["saved model moves and returns before recognition", "saved", "round trip"],
+  ["saved model moves and returns after recognition", "saved", "open draft"],
+] as const)(
   "keeps a Camera View hold bound to the exact admitted After hit: %s",
-  async (change) => {
+  async (_name, model, change) => {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
     extend({ Group, Mesh });
     const canvas = document.body.appendChild(document.createElement("canvas"));
@@ -402,7 +409,8 @@ it.each(["unrelated Drop", "target Drop round trip", "retired surface"])(
       username: "editor",
     });
     const drop: SceneObject = { ...cube, id: "drop", position: [5, 0, 0] };
-    const base = { etag: '"7"', objects: [drop] };
+    const saved: SceneObject = { ...cube, id: "saved", position: [-5, 0, 0] };
+    const base = { etag: '"7"', objects: [drop, saved] };
     const previewId = "202cd23f-b039-44c8-beed-f77bd7faf846";
     type Actions = ReturnType<typeof useEditorActions>;
     type Store = ReturnType<typeof useEditorStoreApi>;
@@ -527,11 +535,14 @@ it.each(["unrelated Drop", "target Drop round trip", "retired surface"])(
 
     try {
       await render();
+      const hitId = model === "saved" ? saved.id : previewId;
+      const hitX = model === "saved" ? saved.position[0] : 0;
       await vi.waitFor(() =>
-        expect(ready).toHaveBeenCalledWith(previewId, expect.anything()),
+        expect(ready).toHaveBeenCalledWith(hitId, expect.anything()),
       );
       const { actions, store, frameCapture } = services!;
-      const target = change === "target Drop round trip" ? previewId : drop.id;
+      const target =
+        change === "round trip" || change === "open draft" ? hitId : drop.id;
       const source: ViewportTimelineSource = {
         revision: 7,
         tracks: [],
@@ -590,7 +601,7 @@ it.each(["unrelated Drop", "target Drop round trip", "retired surface"])(
         actions.setPlaybackFrame({ elapsed: 1, pathPosition: 0 });
         actions.setPlaying(true);
       });
-      const original = draw(1, 0);
+      const original = draw(1, hitX);
       actions.recordSceneReviewFrame(after!, true, null, rendererCurrent);
       act(() =>
         actions.advancePlayback(1, 4, (elapsed) => ({
@@ -602,45 +613,61 @@ it.each(["unrelated Drop", "target Drop round trip", "retired surface"])(
       await pointer("pointerdown");
       expect(admitted).toHaveBeenCalledTimes(1);
       const hit = admitted.mock.calls[0][0];
-      expect(hit.sceneObjectId).toBeUndefined();
-      expect(hit.commentPreview?.surface).toEqual({
-        proposalId: "proposal",
-        revision: 1,
-      });
-      expect(hit.groupCommentPlacement?.isCurrent()).toBe(true);
+      const placement = hit.groupCommentPlacement!;
+      if (model === "saved") {
+        expect(hit.sceneObjectId).toBe(saved.id);
+        expect(hit.commentPreview).toBeUndefined();
+        expect(placement.isWritable?.()).toBe(true);
+      } else {
+        expect(hit.sceneObjectId).toBeUndefined();
+        expect(hit.commentPreview?.surface).toEqual({
+          proposalId: "proposal",
+          revision: 1,
+        });
+      }
+      expect(placement.isCurrent()).toBe(true);
       expect(store.getState().playback).toMatchObject({
         elapsed: 2,
         playing: false,
       });
       expect(store.getState().mobilePointSelection).toBeNull();
 
-      if (change === "retired surface") {
+      if (change === "open draft")
+        await act(async () => vi.advanceTimersByTime(MOBILE_LONG_PRESS_MS));
+      const opened = store.getState().mobilePointSelection;
+      if (change === "open draft")
+        expect(opened).toMatchObject({ kind: "surface", modelId: saved.id });
+
+      if (change === "retirement") {
         act(() =>
           store.setState((s) => ({
             commentSurfaceEpoch: s.commentSurfaceEpoch + 1,
           })),
         );
       }
-      const newer = draw(2, 0.25);
+      const newer = draw(2, hitX + 0.25);
       expect(newer.y).toBeLessThan(original.y);
       expect(newer.view.view_matrix).not.toEqual(original.view.view_matrix);
       actions.recordSceneReviewFrame(after!, true, null, rendererCurrent);
-      if (change === "target Drop round trip")
-        expect(draw(1, 0).y).toBe(original.y);
-      expect(actions.isCommentPreviewHitCurrent(hit.commentPreview!)).toBe(
-        true,
-      );
+      if (change === "round trip" || change === "open draft")
+        expect(draw(1, hitX).y).toBe(original.y);
+      if (hit.commentPreview)
+        expect(actions.isCommentPreviewHitCurrent(hit.commentPreview)).toBe(
+          true,
+        );
+      expect(placement.isCurrent()).toBe(change === "unrelated");
+      if (model === "saved") expect(placement.isWritable?.()).toBe(true);
 
-      await act(async () => vi.advanceTimersByTime(MOBILE_LONG_PRESS_MS));
+      if (change !== "open draft")
+        await act(async () => vi.advanceTimersByTime(MOBILE_LONG_PRESS_MS));
       const selection = store.getState().mobilePointSelection;
-      if (change === "unrelated Drop") {
+      if (change === "unrelated" || change === "open draft") {
         expect(selection).toMatchObject({
           kind: "surface",
-          modelId: null,
+          modelId: model === "saved" ? saved.id : null,
           hit: {
-            position: hit.position,
+            position: placement.assembledPosition,
             normal: hit.normal,
-            preview: hit.commentPreview,
           },
           placementFrame: { elapsedSeconds: 1, sceneView: original.view },
         });
@@ -648,17 +675,21 @@ it.each(["unrelated Drop", "target Drop round trip", "retired surface"])(
           throw new Error("Missing admitted draft");
         expect(selection.hit.preview).toBe(hit.commentPreview);
         expect(selection.placementFrame).toBe(hit.placementFrame);
+        expect(selection.placementCurrent).toBe(
+          placement.isWritable ?? placement.isCurrent,
+        );
         expect(selection.placementCurrent?.()).toBe(true);
-        expect(
-          frameCapture.readCommentPlacementPhoto(
-            selection.placementFrame!,
-            selection,
-          ),
-        ).toBe(original.photo);
+        if (change === "open draft") expect(selection).toBe(opened);
+        if (model === "proposal")
+          expect(
+            frameCapture.readCommentPlacementPhoto(
+              selection.placementFrame!,
+              selection,
+            ),
+          ).toBe(original.photo);
       } else {
         expect(selection).toBeNull();
-        expect(hit.groupCommentPlacement?.isCurrent()).toBe(false);
-        expect(timeline.captureHit(scene.getObjectByName(previewId)!)?.()).toBe(
+        expect(timeline.captureHit(scene.getObjectByName(hitId)!)?.()).toBe(
           true,
         );
       }
