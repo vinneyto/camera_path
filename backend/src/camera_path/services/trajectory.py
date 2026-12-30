@@ -180,9 +180,9 @@ class TrajectoryService(ServiceBase):
         *,
         destructive: bool,
     ) -> None:
-        before = {track.target.id: track for track in getattr(previous, field)}
-        after = {track.target.id: track for track in getattr(updated, field)}
-        if removes_effect_tracks(before, after):
+        before = {track.target.key: track for track in getattr(previous, field)}
+        after = {track.target.key: track for track in getattr(updated, field)}
+        if removes_effect_tracks(before, after, field=field):
             require_destructive_permission(destructive)
         retired = previous.stale_effect_targets(field, project.effect_target_kinds)
         project.effect_target_kinds.update(

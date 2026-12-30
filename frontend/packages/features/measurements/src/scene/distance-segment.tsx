@@ -57,6 +57,7 @@ export function DistanceSegment({
       viewportTimelineVisibilityDependents.set(line, {
         id: timelineTargetId,
         authoredVisible: true,
+        opacityMaterial: line.material,
       });
     scene.add(line);
     invalidate();

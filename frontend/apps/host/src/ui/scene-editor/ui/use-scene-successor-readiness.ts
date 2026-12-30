@@ -52,6 +52,7 @@ export function useSceneSuccessorReadiness({
 }) {
   const store = useEditorStoreApi();
   const invalidate = useThree((s) => s.invalidate);
+  const successorBounds = successor && assetBounds.get(successor);
   const {
     source: successorVisibilitySource,
     malformed: malformedSuccessorVisibility,
@@ -66,6 +67,7 @@ export function useSceneSuccessorReadiness({
             displayed: replacementObjects,
             presentation: successor,
             trajectory: authoritativeTrajectory,
+            bounds: successorBounds,
             onMalformed: () => {
               malformed = true;
             },
@@ -79,6 +81,7 @@ export function useSceneSuccessorReadiness({
     projectId,
     replacementObjects,
     successor,
+    successorBounds,
   ]);
   const tracksStagedVisibility = !!successorVisibilitySource;
   // Only a staged timeline candidate needs React to follow seeks. The drawn

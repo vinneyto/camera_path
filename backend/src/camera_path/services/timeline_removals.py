@@ -20,8 +20,11 @@ def removes_visibility_content(before, after) -> bool:
     return any(id_ not in after or removes_keys(track, after[id_]) for id_, track in before.items())
 
 
-def removes_effect_tracks(before, after) -> bool:
-    return bool(before.keys() - after.keys())
+def removes_effect_tracks(before, after, *, field: str) -> bool:
+    return any(
+        id_ not in after or (field == "explode_tracks" and removes_keys(track, after[id_]))
+        for id_, track in before.items()
+    )
 
 
 def removes_timeline_content(before: StoredProjectTimeline, after: StoredProjectTimeline) -> bool:
@@ -36,8 +39,9 @@ def removes_timeline_content(before: StoredProjectTimeline, after: StoredProject
         )
         or any(
             removes_effect_tracks(
-                {track.target.id: track for track in getattr(before, name)},
-                {track.target.id: track for track in getattr(after, name)},
+                {track.target.key: track for track in getattr(before, name)},
+                {track.target.key: track for track in getattr(after, name)},
+                field=name,
             )
             for name in OBJECT_EFFECT_FIELDS
         )

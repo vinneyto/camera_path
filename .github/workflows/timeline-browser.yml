@@ -54,6 +54,10 @@ jobs:
         run: |
           python3 -c 'import sys, xml.etree.ElementTree as ET; cases = ET.parse(sys.argv[1]).findall(".//testcase"); sys.exit(0 if len(cases) == 7 and all(all(case.find(tag) is None for tag in ("skipped", "failure", "error")) for case in cases) else "Expected seven passing, unskipped browser cases")' \
             "$RUNNER_TEMP/timeline-browser/results.xml"
+      - name: Verify native annotation and mesh fades in WebGL and WebGPU
+        working-directory: frontend
+        shell: bash
+        run: node scripts/viewport-fade-browser.mjs 2>&1 | tee "$RUNNER_TEMP/timeline-browser/viewport-fade.log"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

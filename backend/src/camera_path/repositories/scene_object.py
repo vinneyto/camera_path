@@ -100,10 +100,15 @@ class SceneObjectRepository:
                 SceneObjectRecord.is_skybox.is_(False),
             )
         )
-        return {
+        effect_kinds = {
             id_: "group" if group else "mesh" if primitive or format_ == "glb" else "placement"
             for id_, group, primitive, format_ in rows
         }
+        annotations = {key for key in target_ids if ":" in key}
+        effect_kinds.update(
+            await SceneObjectRepository.visibility_target_kinds(session, project_id, annotations)
+        )
+        return effect_kinds
 
     @staticmethod
     async def retire_timeline_targets(
@@ -131,9 +136,9 @@ class SceneObjectRepository:
         for field in OBJECT_EFFECT_FIELDS:
             prior = set(timeline.retired_effect_target_ids.get(field, []))
             effect_retired = prior | {
-                track.target.id
+                track.target.key
                 for track in getattr(timeline, field)
-                if removed_ids is None or track.target.id in removed_ids
+                if removed_ids is None or track.target.key in removed_ids
             }
             if effect_retired != prior:
                 timeline.retired_effect_target_ids[field] = sorted(effect_retired)

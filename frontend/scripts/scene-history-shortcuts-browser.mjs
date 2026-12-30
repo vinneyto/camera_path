@@ -14,7 +14,10 @@ export async function verifySceneHistoryShortcuts(page, config, token) {
   page.setDefaultTimeout(12_000);
   const posts = [];
   const errors = [];
-  page.on("pageerror", (error) => errors.push(error.message));
+  page.on("pageerror", (error) => {
+    errors.push(error.stack ?? error.message);
+    console.error(error.stack ?? error.message);
+  });
   page.on("request", (request) => {
     const path = new URL(request.url()).pathname;
     if (path.startsWith(`${base}/`) && request.method() === "POST") {
@@ -98,6 +101,20 @@ export async function verifySceneHistoryShortcuts(page, config, token) {
   await page.goto(url, { waitUntil: "domcontentloaded", timeout: 40_000 });
   await page.getByRole("heading", { name, exact: true }).waitFor();
   await initial;
+  // The hidden seed has no visible bounds to auto-frame. Establish a real,
+  // deterministic camera pose before exercising the keyboard and compositor.
+  await page.waitForFunction(
+    () =>
+      window.editor?.getStatus().state === "ready" &&
+      window.editor.getStatus().canEdit,
+  );
+  await page.evaluate(() => {
+    window.editor.setCamera({
+      ...window.editor.getCamera(),
+      position: [0, 0, 5],
+      target: [0, 0, 0],
+    });
+  });
   await canvas.click({ position: { x: 30, y: 450 } });
   await expectPixels("initial", false);
   await page.evaluate(() => {

@@ -237,7 +237,7 @@ class ProjectRepository:
                 session,
                 project_id,
                 {
-                    track.target.id
+                    track.target.key
                     for field in OBJECT_EFFECT_FIELDS
                     for track in getattr(timeline, field)
                 },

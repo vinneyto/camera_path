@@ -231,44 +231,6 @@ export function SceneContents({
   const visibilityTrajectory = holding
     ? lastPairedTrajectory
     : authoritativeTrajectory;
-  const [drawnVisibility, setDrawnVisibility] = useState<{
-    presentation: ScenePresentation;
-    source: ViewportTimelineSource;
-  }>();
-  // The pending geometry can reparent or remove a saved target, but cannot
-  // replace the visibility payload with the camera proposal's stored copy.
-  // Keep the pairing stable through ordinary pose/store updates.
-  const liveVisibilitySource = useMemo(() => {
-    if (showingSuccessor) return successorVisibilitySource;
-    return !heldDisplay && !review && visibilityBase?.etag === displayEtag
-      ? readViewportTimelineVisibility({
-          projectId,
-          etag: displayEtag,
-          saved: visibilityBase?.objects,
-          displayed: renderObjects,
-          presentation: presented,
-          trajectory: visibilityTrajectory,
-        })
-      : undefined;
-  }, [
-    review,
-    renderObjects,
-    visibilityBase,
-    visibilityTrajectory,
-    displayEtag,
-    projectId,
-    presented,
-    heldDisplay,
-    showingSuccessor,
-    successorVisibilitySource,
-  ]);
-  // A reply may advance one cached query before the others. Do not apply a
-  // new revision's visibility or live clock to the old, display-only graph.
-  const visibilitySource = heldDisplay
-    ? drawnVisibility?.presentation === heldDisplay
-      ? drawnVisibility.source
-      : undefined
-    : liveVisibilitySource;
   const appearance = presented
     ? presented.appearance
     : review?.snapshot
@@ -285,6 +247,49 @@ export function SceneContents({
         1,
       ]
     : background;
+  const { backend, bounds, reportBounds, requestDepth, radius } =
+    useSceneRenderBackend(frameBackground, depthSupported);
+  const [drawnVisibility, setDrawnVisibility] = useState<{
+    presentation: ScenePresentation;
+    source: ViewportTimelineSource;
+  }>();
+  // The pending geometry can reparent or remove a saved target, but cannot
+  // replace the visibility payload with the camera proposal's stored copy.
+  // Keep the pairing stable through ordinary pose/store updates.
+  const timelineBounds = presented ? assetBounds.get(presented) : bounds;
+  const liveVisibilitySource = useMemo(() => {
+    if (showingSuccessor) return successorVisibilitySource;
+    return !heldDisplay && !review && visibilityBase?.etag === displayEtag
+      ? readViewportTimelineVisibility({
+          projectId,
+          etag: displayEtag,
+          saved: visibilityBase?.objects,
+          displayed: renderObjects,
+          presentation: presented,
+          trajectory: visibilityTrajectory,
+          bounds: timelineBounds,
+        })
+      : undefined;
+  }, [
+    review,
+    renderObjects,
+    visibilityBase,
+    visibilityTrajectory,
+    timelineBounds,
+    displayEtag,
+    projectId,
+    presented,
+    heldDisplay,
+    showingSuccessor,
+    successorVisibilitySource,
+  ]);
+  // A reply may advance one cached query before the others. Do not apply a
+  // new revision's visibility or live clock to the old, display-only graph.
+  const visibilitySource = heldDisplay
+    ? drawnVisibility?.presentation === heldDisplay
+      ? drawnVisibility.source
+      : undefined
+    : liveVisibilitySource;
   // Use the same committed presentation for the graph, line and camera pose.
   // The held store overlay is intentionally not advanced until the frame ack.
   const exactNormalAfter =
@@ -408,8 +413,6 @@ export function SceneContents({
     replacementObjects,
     sampleStagedVisibility,
   });
-  const { backend, bounds, reportBounds, requestDepth, radius } =
-    useSceneRenderBackend(frameBackground, depthSupported);
   const {
     timelineOwner,
     timelineEnabled,
