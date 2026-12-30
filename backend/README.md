@@ -21,6 +21,20 @@ assembles the legacy aggregate while the frontend migrates to resource requests.
 Declarative ORM records live separately from the Pydantic domain/API models. Tests inject a
 repository backed by a temporary database through `create_app()`.
 
+
+## Source layout
+
+The public resource API is composed in `src/camera_path/routers/resources/__init__.py`.
+Each domain owns its request handlers (projects, anchors, scene points, trajectory,
+seconds timeline, individual camera tracks, chat and events). Keep new handlers
+in the relevant router rather than in the composition entrypoint.
+
+Model definitions live in `src/camera_path/models/` (scene, camera, timeline
+tracks, timeline envelope, trajectory, project, chat and common primitives).
+Existing `from camera_path.models import ...` consumers remain compatible; new
+implementations should import types from the owning domain module. Changes in
+module layout alone must leave the published OpenAPI schema unchanged.
+
 ## Run
 
 ```bash
