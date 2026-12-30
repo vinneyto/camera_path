@@ -162,8 +162,8 @@ class TrajectoryService(ServiceBase):
         *,
         destructive: bool,
     ) -> None:
-        before = {track.target.id: track for track in getattr(previous, field)}
-        after = {track.target.id: track for track in getattr(updated, field)}
+        before = {track.target.key: track for track in getattr(previous, field)}
+        after = {track.target.key: track for track in getattr(updated, field)}
         if before.keys() - after.keys():
             require_destructive_permission(destructive)
         retired = previous.stale_effect_targets(field, project.effect_target_kinds)

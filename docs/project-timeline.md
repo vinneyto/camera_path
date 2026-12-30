@@ -348,3 +348,13 @@ When `native_visibility_tracks` is advertised, Visibility also accepts
 saved project resource. A deleted entity's track remains stale for repair.
 Visibility changes are presentation-only. A measurement's geometry and badge
 share a gate, and scene lighting and backgrounds use the rendered sample.
+
+### Native annotation fades
+
+When `annotation_fade_tracks` is advertised, use `fade_in_tracks` and
+`fade_out_tracks` with a saved `text_label`, `distance_measurement`, or
+`area_measurement` target. Fade-in holds zero before its start, and Fade-out
+holds zero after its end. Both factors multiply when present. The result
+multiplies native authored opacity for the geometry and its badge. Visibility
+can hide a faded annotation at any time. Mesh and group Fade-in retains its
+existing interval behavior, and Fade-out accepts native annotations only.

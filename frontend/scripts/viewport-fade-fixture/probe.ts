@@ -154,3 +154,8 @@ async function probe(alphaMode: "OPAQUE" | "MASK" | "BLEND", glass: boolean) {
 }
 
 Object.assign(window, { probe });
+
+Object.assign(window, {
+  measureAnnotations: async () =>
+    (await import("./measurements")).measureAnnotations(gpu),
+});

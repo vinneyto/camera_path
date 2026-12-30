@@ -590,6 +590,9 @@ export function SceneContents({
     ) === true ||
     savedTrajectory.data?.data.timeline?.fade_in_tracks?.some(
       (track) => track.enabled !== false,
+    ) === true ||
+    savedTrajectory.data?.data.timeline?.fade_out_tracks?.some(
+      (track) => track.enabled !== false,
     ) === true;
   const radius = Object.values(bounds).length
     ? Math.max(...Object.values(bounds).map((b) => b.radius))

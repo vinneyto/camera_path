@@ -7,6 +7,7 @@
  */
 import type { CameraProgressTrack } from './cameraProgressTrack';
 import type { FadeInTrack } from './fadeInTrack';
+import type { FadeOutTrack } from './fadeOutTrack';
 import type { SecondsDepthOfFieldTrack } from './secondsDepthOfFieldTrack';
 import type { SecondsOrientationTrack } from './secondsOrientationTrack';
 import type { VisibilityTrack } from './visibilityTrack';
@@ -21,6 +22,11 @@ export interface ProjectTimelinePatch {
      * @maxItems 512
      */
   fade_in_tracks?: FadeInTrack[];
+  /**
+     * Replace all annotation fade-out tracks; omit to retain them.
+     * @maxItems 512
+     */
+  fade_out_tracks?: FadeOutTrack[];
   orientation?: SecondsOrientationTrack | 'legacy';
   /**
      * Replace all visibility tracks; omit to keep them, or send [] to clear.

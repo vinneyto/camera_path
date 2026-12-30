@@ -33,8 +33,8 @@ def compile_timeline(project: Project) -> CompiledProjectTimeline | None:
     for field in OBJECT_EFFECT_FIELDS:
         stale = timeline.stale_effect_targets(field, project.effect_target_kinds)
         tracks = getattr(timeline, field)
-        effects[field] = [track for track in tracks if track.target.id not in stale]
-        effects[f"stale_{field}"] = [track for track in tracks if track.target.id in stale]
+        effects[field] = [track for track in tracks if track.target.key not in stale]
+        effects[f"stale_{field}"] = [track for track in tracks if track.target.key in stale]
     return CompiledProjectTimeline(
         **effects,
         duration_seconds=timeline.duration_seconds,

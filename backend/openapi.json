@@ -363,6 +363,32 @@
         "title": "AnchorUpdate",
         "type": "object"
       },
+      "AnnotationFadeTarget": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "text_label",
+              "distance_measurement",
+              "area_measurement"
+            ],
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "id"
+        ],
+        "title": "AnnotationFadeTarget",
+        "type": "object"
+      },
       "ApiKeyCreate": {
         "additionalProperties": false,
         "properties": {
@@ -3365,6 +3391,14 @@
             "title": "Fade In Tracks",
             "type": "array"
           },
+          "fade_out_tracks": {
+            "items": {
+              "$ref": "#/components/schemas/FadeOutTrack"
+            },
+            "maxItems": 512,
+            "title": "Fade Out Tracks",
+            "type": "array"
+          },
           "orientation": {
             "anyOf": [
               {
@@ -3385,6 +3419,15 @@
             "maxItems": 512,
             "readOnly": true,
             "title": "Stale Fade In Tracks",
+            "type": "array"
+          },
+          "stale_fade_out_tracks": {
+            "items": {
+              "$ref": "#/components/schemas/FadeOutTrack"
+            },
+            "maxItems": 512,
+            "readOnly": true,
+            "title": "Stale Fade Out Tracks",
             "type": "array"
           },
           "stale_visibility_tracks": {
@@ -4593,6 +4636,34 @@
         "title": "ErrorResponse",
         "type": "object"
       },
+      "FadeInTarget": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "placement",
+              "group",
+              "text_label",
+              "distance_measurement",
+              "area_measurement"
+            ],
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "id"
+        ],
+        "title": "FadeInTarget",
+        "type": "object"
+      },
       "FadeInTrack": {
         "additionalProperties": false,
         "description": "Fade from transparent to each mesh material's authored opacity.",
@@ -4618,7 +4689,7 @@
             "type": "number"
           },
           "target": {
-            "$ref": "#/components/schemas/ObjectEffectTarget"
+            "$ref": "#/components/schemas/FadeInTarget"
           }
         },
         "required": [
@@ -4628,6 +4699,43 @@
           "kind"
         ],
         "title": "FadeInTrack",
+        "type": "object"
+      },
+      "FadeOutTrack": {
+        "additionalProperties": false,
+        "description": "Fade a native annotation from its authored opacity to transparent.",
+        "properties": {
+          "duration_seconds": {
+            "exclusiveMinimum": 0.0,
+            "title": "Duration Seconds",
+            "type": "number"
+          },
+          "enabled": {
+            "default": true,
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "kind": {
+            "const": "fade_out",
+            "title": "Kind",
+            "type": "string"
+          },
+          "start_seconds": {
+            "minimum": 0.0,
+            "title": "Start Seconds",
+            "type": "number"
+          },
+          "target": {
+            "$ref": "#/components/schemas/AnnotationFadeTarget"
+          }
+        },
+        "required": [
+          "target",
+          "start_seconds",
+          "duration_seconds",
+          "kind"
+        ],
+        "title": "FadeOutTrack",
         "type": "object"
       },
       "Failure": {
@@ -6199,31 +6307,6 @@
         "title": "MotionProfileUpdate",
         "type": "object"
       },
-      "ObjectEffectTarget": {
-        "additionalProperties": false,
-        "properties": {
-          "id": {
-            "maxLength": 128,
-            "minLength": 1,
-            "title": "Id",
-            "type": "string"
-          },
-          "kind": {
-            "enum": [
-              "placement",
-              "group"
-            ],
-            "title": "Kind",
-            "type": "string"
-          }
-        },
-        "required": [
-          "kind",
-          "id"
-        ],
-        "title": "ObjectEffectTarget",
-        "type": "object"
-      },
       "OrientationTimeline": {
         "properties": {
           "default_orientation": {
@@ -6854,6 +6937,11 @@
       },
       "ProjectTimelineCapability": {
         "properties": {
+          "annotation_fade_tracks": {
+            "const": true,
+            "title": "Annotation Fade Tracks",
+            "type": "boolean"
+          },
           "fade_in_tracks": {
             "const": true,
             "title": "Fade In Tracks",
@@ -6880,6 +6968,7 @@
           "version",
           "visibility_tracks",
           "native_visibility_tracks",
+          "annotation_fade_tracks",
           "fade_in_tracks"
         ],
         "title": "ProjectTimelineCapability",
@@ -6928,6 +7017,15 @@
             },
             "maxItems": 512,
             "title": "Fade In Tracks",
+            "type": "array"
+          },
+          "fade_out_tracks": {
+            "description": "Replace all annotation fade-out tracks; omit to retain them.",
+            "items": {
+              "$ref": "#/components/schemas/FadeOutTrack"
+            },
+            "maxItems": 512,
+            "title": "Fade Out Tracks",
             "type": "array"
           },
           "orientation": {

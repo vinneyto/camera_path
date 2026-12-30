@@ -32,6 +32,23 @@ try {
         ([mode, glass]) => window.probe(mode, glass),
         [mode, glass],
       );
+    const annotations = await page.evaluate(() => window.measureAnnotations());
+    const factors = [0, 0.5, 1, 0.5, 0, 0.5];
+    for (const [index, { geometry, badges }] of annotations.entries()) {
+      const factor = factors[index];
+      assert.deepEqual(badges, Array(2).fill([factor === 0, factor]));
+      for (const [channel, sum] of geometry.entries()) {
+        const opaque = annotations[2].geometry[channel];
+        assert.ok(opaque > 500, JSON.stringify({ renderer, annotations }));
+        if (factor === 0)
+          assert.equal(sum, 0, JSON.stringify({ renderer, annotations }));
+        else if (factor < 1)
+          assert.ok(
+            sum > 0 && sum < opaque,
+            JSON.stringify({ renderer, annotations }),
+          );
+      }
+    }
     const opaque = await run("OPAQUE");
     const mask = await run("MASK");
     const blend = await run("BLEND");

@@ -8,6 +8,7 @@
 import type { CameraProgressTrack } from './cameraProgressTrack';
 import type { CompiledSecondsDepthOfFieldTrack } from './compiledSecondsDepthOfFieldTrack';
 import type { FadeInTrack } from './fadeInTrack';
+import type { FadeOutTrack } from './fadeOutTrack';
 import type { SecondsOrientationTrack } from './secondsOrientationTrack';
 import type { VisibilityTrack } from './visibilityTrack';
 
@@ -18,9 +19,13 @@ export interface CompiledProjectTimeline {
   duration_seconds: number;
   /** @maxItems 512 */
   fade_in_tracks?: FadeInTrack[];
+  /** @maxItems 512 */
+  fade_out_tracks?: FadeOutTrack[];
   orientation?: SecondsOrientationTrack | 'legacy';
   /** @maxItems 512 */
   readonly stale_fade_in_tracks?: readonly FadeInTrack[];
+  /** @maxItems 512 */
+  readonly stale_fade_out_tracks?: readonly FadeOutTrack[];
   /**
      * Retained tracks for unavailable targets. Never use these for playback.
      * @maxItems 512

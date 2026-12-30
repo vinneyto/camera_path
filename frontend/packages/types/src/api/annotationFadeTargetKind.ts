@@ -6,10 +6,11 @@
  * OpenAPI spec version: 1.0.0
  */
 
-export type ObjectEffectTargetKind = typeof ObjectEffectTargetKind[keyof typeof ObjectEffectTargetKind];
+export type AnnotationFadeTargetKind = typeof AnnotationFadeTargetKind[keyof typeof AnnotationFadeTargetKind];
 
 
-export const ObjectEffectTargetKind = {
-  placement: 'placement',
-  group: 'group',
+export const AnnotationFadeTargetKind = {
+  text_label: 'text_label',
+  distance_measurement: 'distance_measurement',
+  area_measurement: 'area_measurement',
 } as const;

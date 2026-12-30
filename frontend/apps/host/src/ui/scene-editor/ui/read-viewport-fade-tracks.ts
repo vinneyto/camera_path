@@ -15,6 +15,7 @@ export function readViewportFadeTracks(
   const tracks: FadeInTrack[] = [];
   for (const track of authored) {
     const { target, start_seconds, duration_seconds } = track;
+    if (target.kind !== "placement" && target.kind !== "group") continue;
     if (
       track.enabled === false ||
       track.kind !== "fade_in" ||
