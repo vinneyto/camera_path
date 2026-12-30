@@ -22,6 +22,7 @@ import {
   viewportTimelineContactBases,
   viewportTimelinePlacements,
 } from "./viewport-timeline-placements";
+import { readTimelineBadgeVisibility } from "./publish-timeline-badges";
 import { raycastSceneAtPointer } from "../interaction/raycast-scene-at-pointer";
 import { raycastPlacementSurfaces } from "../picking/raycast-placement-surfaces";
 
@@ -410,6 +411,7 @@ describe("viewport timeline admission", () => {
         expect.anything(),
         false,
         false,
+        false,
       );
       expect(report).toHaveBeenCalledWith(
         expect.stringContaining("last frame"),
@@ -484,4 +486,172 @@ it("draws group fade against each authored material without touching shared user
   opaque.dispose();
   translucent.dispose();
   geometry.dispose();
+});
+
+it("draws group drop at the playhead and retains only the admitted world transform", () => {
+  const { scene, mesh, child, owner, submit } = fixture();
+  viewportTimelineContactBases.set(
+    mesh,
+    new Matrix4().makeTranslation(2, 0, 0).scale(new Vector3(2, 1, 1)),
+  );
+  child.position.set(-1, 3, 0);
+  mesh.scale.set(2, 1, 1);
+  const animated: ViewportTimelineSource = {
+    ...source,
+    objects: [
+      ...source.objects,
+      { id: "text_label:label", parent_id: null, visible: true },
+    ],
+    tracks: [
+      {
+        property: "visible",
+        enabled: true,
+        target: { kind: "text_label", id: "label" },
+        keys: [{ id: "hide", time_seconds: 3, value: false }],
+      },
+    ],
+    dropTracks: [
+      {
+        kind: "drop_in",
+        target: { kind: "group", id: "parent" },
+        start_seconds: 2,
+        duration_seconds: 4,
+        distance_metres: 8,
+        direction: [100, 0, 0],
+      },
+    ],
+  };
+  const before = mesh.position.clone();
+  const world = (node: Group) =>
+    new Vector3().setFromMatrixPosition(node.matrixWorld);
+  for (const [time, dx] of [
+    [2, 8],
+    [4, 4],
+    [6, 0],
+    [4, 4],
+    [1, 0],
+  ]) {
+    expect(
+      submit(time, {
+        source: animated,
+        draw: () => {
+          expect(world(mesh).x).toBe(2 + dx);
+          expect(world(child)).toEqual(new Vector3(-1 + dx, 3, 0));
+          expect(mesh.matrixWorld.elements[0]).toBe(2);
+        },
+      }),
+    ).toBe(true);
+    expect(mesh.position).toEqual(before);
+    expect(world(mesh).x).toBe(2 + dx);
+    expect(readTimelineBadgeVisibility(scene, "text_label:label", true)).toBe(
+      time < 3,
+    );
+    expect(readViewportPickPresentation(scene)?.isCurrent()).toBe(true);
+  }
+
+  expect(submit(2, { source: animated })).toBe(true);
+  const contact = owner.captureHit(mesh);
+  expect(contact?.()).toBe(true);
+  expect(contact?.toAssembled?.([10, 0, 0])).toEqual([2, 0, 0]);
+  let checks = 0;
+  expect(submit(4, { source: animated, canDraw: () => ++checks === 1 })).toBe(
+    false,
+  );
+  expect(world(mesh).x).toBe(10);
+  expect(submit(4, { source: undefined })).toBe(true);
+  expect(contact?.()).toBe(false);
+  expect(world(mesh).x).toBe(2);
+  expect(mesh.matrixWorldAutoUpdate).toBe(true);
+  expect(readTimelineBadgeVisibility(scene, "text_label:label", true)).toBe(
+    true,
+  );
+});
+
+it("keeps a paused contact writable through pointer changes but retires a replaced assembled basis", () => {
+  const { mesh, owner, submit } = fixture();
+  viewportTimelineContactBases.set(
+    mesh,
+    new Matrix4().makeTranslation(2, 0, 0),
+  );
+  mesh.userData.sceneSurfacePickable = true;
+  expect(submit(2)).toBe(true);
+  const hit = owner.captureHit(mesh)!;
+  expect(hit()).toBe(true);
+  mesh.userData.sceneSurfacePickable = false;
+  expect(hit()).toBe(false);
+  expect(hit.retainsContact()).toBe(true);
+  expect(hit.toAssembled?.([2, 0, 0])).toEqual([2, 0, 0]);
+  viewportTimelineContactBases.set(
+    mesh,
+    new Matrix4().makeTranslation(3, 0, 0),
+  );
+  expect(hit.retainsContact()).toBe(false);
+});
+
+it("renews an expired native preparation on a different Drop offset at equal visibility", () => {
+  const { owner, ready, submit, mesh } = fixture();
+  viewportTimelineContactBases.set(
+    mesh,
+    new Matrix4().makeTranslation(2, 0, 0),
+  );
+  const sourceWithEffects: ViewportTimelineSource = {
+    ...source,
+    objects: source.objects.map((object) => ({
+      ...object,
+      mesh: object.id === "mesh",
+    })),
+    tracks: [],
+    fadeTracks: [
+      {
+        kind: "fade_in",
+        target: { kind: "group", id: "parent" },
+        start_seconds: 1,
+        duration_seconds: 4,
+      },
+    ],
+    dropTracks: [
+      {
+        kind: "drop_in",
+        target: { kind: "group", id: "parent" },
+        start_seconds: 1,
+        duration_seconds: 4,
+        direction: [0, 1, 0],
+        distance_metres: 8,
+      },
+    ],
+  };
+  const now = vi.spyOn(performance, "now").mockReturnValue(0);
+  try {
+    const seek = (time: number) => submit(time, { source: sourceWithEffects });
+    expect(seek(0)).toBe(true);
+    ready.mockReturnValue(false);
+    expect(seek(3)).toBe(false);
+    now.mockReturnValue(4001);
+    expect(seek(3)).toBe(false);
+    expect(ready).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.anything(),
+      false,
+      false,
+      true,
+    );
+    expect(seek(4)).toBe(false);
+    expect(ready).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.anything(),
+      false,
+      true,
+      true,
+    );
+    expect(owner.readPresented()?.elapsedSeconds).toBe(0);
+    ready.mockReturnValue(true);
+    expect(seek(4)).toBe(true);
+    expect(seek(2)).toBe(true);
+    const point = new Vector3().setFromMatrixPosition(mesh.matrixWorld);
+    expect(owner.captureHit(mesh)?.toAssembled?.(point.toArray())).toEqual([
+      2, 0, 0,
+    ]);
+  } finally {
+    now.mockRestore();
+  }
 });
