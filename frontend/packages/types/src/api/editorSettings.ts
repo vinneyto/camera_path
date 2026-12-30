@@ -10,6 +10,7 @@ import type { EditorSettingsGaussianDpr } from './editorSettingsGaussianDpr';
 export interface EditorSettings {
   accent_color?: string | null;
   gaussian_dpr?: EditorSettingsGaussianDpr;
+  invert_touch_camera_scroll?: boolean | null;
   show_grid?: boolean | null;
   webgpu_tile_renderer?: boolean | null;
 }

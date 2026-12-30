@@ -11,6 +11,7 @@ export interface EditorSettingsUpdate {
   /** @pattern ^#[0-9a-fA-F]{6}$ */
   accent_color?: string;
   gaussian_dpr?: EditorSettingsUpdateGaussianDpr;
+  invert_touch_camera_scroll?: boolean;
   show_grid?: boolean;
   webgpu_tile_renderer?: boolean;
 }

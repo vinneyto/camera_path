@@ -16,6 +16,7 @@ import { validateEditorSettings } from "./validate-editor-settings";
 
 const CHAT_VISIBILITY_KEY = "camera-path-desktop-chat-visible";
 const REFRAME_COMMENTS_KEY = "camera-path-always-reframe-desktop-comments";
+const TOUCH_SCROLL_KEY = "camera-path-invert-touch-camera-scroll";
 type Field = keyof EditorSettingsUpdate;
 interface SessionScope {
   auth: EditorSettingsAuth;
@@ -33,6 +34,34 @@ export function createUserSettingsActions(store: UserSettingsStoreApi) {
   let scope = newScope({ kind: "unconfirmed" });
   let editVersion = 0;
   let reloading = false;
+  const cachedInversion = new Map<string, boolean>();
+
+  function inversionKey(auth: EditorSettingsAuth) {
+    return auth.kind === "editor"
+      ? `${TOUCH_SCROLL_KEY}:${auth.userId ?? auth.sessionId}`
+      : TOUCH_SCROLL_KEY;
+  }
+
+  function readInversion(auth: EditorSettingsAuth) {
+    const key = inversionKey(auth);
+    const current = cachedInversion.get(key);
+    if (current !== undefined) return current;
+    try {
+      return localStorage.getItem(key) === "true";
+    } catch {
+      return false;
+    }
+  }
+
+  function cacheInversion(auth: EditorSettingsAuth, value: boolean) {
+    const key = inversionKey(auth);
+    cachedInversion.set(key, value);
+    try {
+      localStorage.setItem(key, String(value));
+    } catch {
+      // The preference remains usable in this document.
+    }
+  }
 
   function newScope(auth: EditorSettingsAuth): SessionScope {
     return {
@@ -51,11 +80,19 @@ export function createUserSettingsActions(store: UserSettingsStoreApi) {
     }));
   }
   function apply(value: EditorSettingsUpdate) {
-    const { webgpu_tile_renderer, show_grid, gaussian_dpr, accent_color } =
-      value;
+    const {
+      webgpu_tile_renderer,
+      show_grid,
+      gaussian_dpr,
+      accent_color,
+      invert_touch_camera_scroll,
+    } = value;
     patch({
       ...(webgpu_tile_renderer !== undefined
         ? { webGpuTileRenderer: webgpu_tile_renderer }
+        : {}),
+      ...(invert_touch_camera_scroll !== undefined
+        ? { invertTouchCameraScroll: invert_touch_camera_scroll }
         : {}),
       ...(show_grid !== undefined ? { showGrid: show_grid } : {}),
       ...(gaussian_dpr !== undefined ? { gaussianDpr: gaussian_dpr } : {}),
@@ -63,7 +100,9 @@ export function createUserSettingsActions(store: UserSettingsStoreApi) {
     });
   }
   function cache(value: EditorSettingsUpdate) {
-    const { accent_color, ...editor } = value;
+    const { accent_color, invert_touch_camera_scroll, ...editor } = value;
+    if (invert_touch_camera_scroll !== undefined)
+      cacheInversion(scope.auth, invert_touch_camera_scroll);
     if (Object.keys(editor).length) {
       try {
         const serialized = JSON.stringify({
@@ -217,7 +256,10 @@ export function createUserSettingsActions(store: UserSettingsStoreApi) {
     save,
     restore() {
       if (store.getState().userSettings.ready) return;
-      apply(readEditorSettings());
+      apply({
+        ...readEditorSettings(),
+        invert_touch_camera_scroll: readInversion(scope.auth),
+      });
       try {
         apply(
           validateEditorSettings({
@@ -299,6 +341,10 @@ export function createUserSettingsActions(store: UserSettingsStoreApi) {
         previous.auth.kind === "bootstrap" &&
         previous.auth.attempt === auth.attempt;
       const adopted = matchesBootstrap ? previous.bootstrapEdits : {};
+      const inversion = adopted.invert_touch_camera_scroll;
+      if (inversion !== undefined) cacheInversion(auth, inversion);
+      patch({ invertTouchCameraScroll: inversion ?? readInversion(auth) });
+      if (owner !== scope) return;
       if (auth.kind !== "editor") {
         // A confirmed guest or a matching failed check may now switch locally.
         // The consumed choice is cached, never queued for a later account.
