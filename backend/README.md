@@ -13,7 +13,11 @@ Projects, anchors, scene points, trajectory segments, timelines, and chat messag
 separate SQLAlchemy tables. Small polymorphic resource values remain JSON payloads inside their
 own rows, while ownership, order, and references are relational. Development uses SQLite at
 `~/.camera-path/camera_path.sqlite3` by default, preserving the previous backend location. Set
-`CAMERA_PATH_DATABASE_URL` to another async SQLAlchemy URL.
+`CAMERA_PATH_DATABASE_URL` to another async SQLAlchemy URL. Writable file-backed SQLite
+uses write-ahead logging (WAL) so revision-consistent read snapshots do not block unrelated
+writes. Keep the database on a writable local volume and use SQLite's backup API (as the
+release script does), not a live copy of just the `.sqlite3` file. In-memory databases keep
+SQLite's memory journal.
 
 The HTTP routers depend on domain-specific services. Each resource repository combines its
 contract and SQLAlchemy implementation in one class. The compatibility `ProjectRepository`
