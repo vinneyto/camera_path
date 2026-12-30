@@ -8,6 +8,9 @@ export function hasProjectCameraView(
 ): boolean {
   const orientation = trajectory?.timeline?.orientation;
   return Boolean(
+    trajectory?.timeline?.camera_position ||
+    trajectory?.timeline?.camera_orientation ||
+    trajectory?.timeline?.camera_fov ||
     trajectory?.position_segments.length ||
     (orientation && orientation !== "legacy" && orientation.keys.length),
   );

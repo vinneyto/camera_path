@@ -35,7 +35,46 @@ export function PlaybackTimelineTracks({
   const { camera_progress, aim, orientation, depth_of_field } = timeline ?? {};
   const visibilityTracks = timeline?.visibility_tracks ?? [];
   const tracks = [
-    camera_progress &&
+    timeline?.camera_position && {
+      id: "native-camera-position",
+      title: "Camera Position",
+      color: "var(--chart-speed)",
+      disabled: false,
+      keys: timeline.camera_position.keys.map((key) => ({
+        ...key,
+        label:
+          key.value.kind === "world"
+            ? key.value.position.join(", ")
+            : `${key.value.trajectory_id} · u=${key.value.u}`,
+      })),
+    },
+    timeline?.camera_orientation && {
+      id: "native-camera-orientation",
+      title: "Camera Orientation",
+      color: "var(--chart-orientation)",
+      disabled: false,
+      keys: timeline.camera_orientation.keys.map((key) => ({
+        ...key,
+        label:
+          key.value.kind === "trajectory"
+            ? `${key.value.trajectory_id} · u=${key.value.u}`
+            : key.value.kind === "look_at"
+              ? `Look at ${key.value.target.join(", ")}`
+              : "Quaternion",
+      })),
+    },
+    timeline?.camera_fov && {
+      id: "native-camera-fov",
+      title: "Camera FOV",
+      color: "var(--chart-dof)",
+      disabled: false,
+      keys: timeline.camera_fov.keys.map((key) => ({
+        ...key,
+        label: `${key.fov_degrees}°`,
+      })),
+    },
+    !timeline?.camera_position &&
+      camera_progress &&
       camera_progress !== "legacy" && {
         id: "seconds-camera-progress",
         title: "Camera progress",
@@ -46,7 +85,8 @@ export function PlaybackTimelineTracks({
           label: `${key.progress}`,
         })),
       },
-    aim &&
+    !timeline?.camera_orientation &&
+      aim &&
       aim !== "legacy" && {
         id: "seconds-camera-aim",
         title: "Camera Aim",
@@ -64,7 +104,8 @@ export function PlaybackTimelineTracks({
                 : "Missing scene point",
         })),
       },
-    orientation &&
+    !timeline?.camera_orientation &&
+      orientation &&
       orientation !== "legacy" && {
         id: "seconds-camera-orientation",
         title: "Camera orientation",
@@ -255,7 +296,7 @@ export function PlaybackTimelineTracks({
             />
           </div>
         </div>
-        {implicitProgress && (
+        {implicitProgress && !timeline?.camera_position && (
           <section
             aria-label="Camera progress track"
             className="border-b last:border-b-0"

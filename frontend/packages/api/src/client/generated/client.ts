@@ -160,6 +160,7 @@ import type {
   TelegramPasswordRequest,
   TokenResponse,
   Trajectory,
+  TrajectoryObjectsReplace,
   TransportStatus,
   UploadRequest,
   UploadResponse,
@@ -20854,6 +20855,135 @@ export function useGetTrajectory<TData = Awaited<ReturnType<typeof getTrajectory
 
 
 
+
+export type replaceTrajectoryObjectsResponse200 = {
+  data: CompiledTrajectory
+  status: 200
+}
+
+export type replaceTrajectoryObjectsResponse401 = {
+  data: void
+  status: 401
+}
+
+export type replaceTrajectoryObjectsResponse404 = {
+  data: ErrorResponse
+  status: 404
+}
+
+export type replaceTrajectoryObjectsResponse409 = {
+  data: ErrorResponse
+  status: 409
+}
+
+export type replaceTrajectoryObjectsResponse422 = {
+  data: ErrorResponse
+  status: 422
+}
+
+export type replaceTrajectoryObjectsResponse428 = {
+  data: ErrorResponse
+  status: 428
+}
+
+export type replaceTrajectoryObjectsResponseSuccess = (replaceTrajectoryObjectsResponse200) & {
+  headers: Headers;
+};
+export type replaceTrajectoryObjectsResponseError = (replaceTrajectoryObjectsResponse401 | replaceTrajectoryObjectsResponse404 | replaceTrajectoryObjectsResponse409 | replaceTrajectoryObjectsResponse422 | replaceTrajectoryObjectsResponse428) & {
+  headers: Headers;
+};
+
+export type replaceTrajectoryObjectsResponse = (replaceTrajectoryObjectsResponseSuccess | replaceTrajectoryObjectsResponseError)
+
+export const getReplaceTrajectoryObjectsUrl = (projectId: string,) => {
+
+
+
+
+  return `/api/v1/projects/${projectId}/trajectory-objects`
+}
+
+/**
+ * Save independent directed curves by stable ID. Omitted curves are deleted; referenced curves cannot be removed. Does not change the timeline.
+ * @summary Replace project trajectory objects
+ */
+export const replaceTrajectoryObjects = async (projectId: string,
+    trajectoryObjectsReplace: TrajectoryObjectsReplace, options?: Parameters<typeof orvalFetch>[1]): Promise<replaceTrajectoryObjectsResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return orvalFetch<replaceTrajectoryObjectsResponse>(getReplaceTrajectoryObjectsUrl(projectId),
+  {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(trajectoryObjectsReplace)
+  }
+);}
+
+
+
+
+
+export const getReplaceTrajectoryObjectsMutationKey = () => ['replaceTrajectoryObjects'] as const;
+
+export const getReplaceTrajectoryObjectsMutationOptions = <TError = void | ErrorResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof replaceTrajectoryObjects>>, TError,ReplaceTrajectoryObjectsMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof replaceTrajectoryObjects>>, TError,ReplaceTrajectoryObjectsMutationVariables, TContext> => {
+
+const mutationKey = getReplaceTrajectoryObjectsMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof replaceTrajectoryObjects>>, ReplaceTrajectoryObjectsMutationVariables> = (props) => {
+          const {projectId,data} = props ?? {};
+
+          return  replaceTrajectoryObjects(projectId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ReplaceTrajectoryObjectsMutationResult = NonNullable<Awaited<ReturnType<typeof replaceTrajectoryObjects>>>
+    export type ReplaceTrajectoryObjectsMutationBody = TrajectoryObjectsReplace
+    export type ReplaceTrajectoryObjectsMutationError = void | ErrorResponse
+    export type ReplaceTrajectoryObjectsMutationVariables = {projectId: string;data: TrajectoryObjectsReplace}
+
+    /**
+ * @summary Replace project trajectory objects
+ */
+export const useReplaceTrajectoryObjects = <TError = void | ErrorResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof replaceTrajectoryObjects>>, TError,ReplaceTrajectoryObjectsMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof replaceTrajectoryObjects>>,
+        TError,
+        ReplaceTrajectoryObjectsMutationVariables,
+        TContext
+      > => {
+      return useMutation(getReplaceTrajectoryObjectsMutationOptions(options), queryClient);
+    }
 
 export type getCompiledTrajectoryResponse200 = {
   data: CompiledTrajectory

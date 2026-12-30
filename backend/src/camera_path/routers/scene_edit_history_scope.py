@@ -19,6 +19,7 @@ SCENE_EDIT_LABELS = {
     "createSplineSegment": "Add spline segment",
     "createSpiralSegment": "Add spiral segment",
     "deleteTrajectorySegment": "Remove trajectory segment",
+    "replaceTrajectoryObjects": "Edit trajectory objects",
     "patchProjectTimeline": "Edit project timeline",
     "deleteSpeedTimeline": "Clear speed timeline",
     "updateMotionProfile": "Edit motion profile",

@@ -2,7 +2,15 @@
 
 from camera_path.models import OBJECT_EFFECT_FIELDS, StoredProjectTimeline
 
-CAMERA_TRACK_FIELDS = ("camera_progress", "aim", "orientation", "depth_of_field")
+CAMERA_TRACK_FIELDS = (
+    "camera_progress",
+    "aim",
+    "orientation",
+    "depth_of_field",
+    "camera_position",
+    "camera_orientation",
+    "camera_fov",
+)
 
 
 def removes_keys(before, after) -> bool:

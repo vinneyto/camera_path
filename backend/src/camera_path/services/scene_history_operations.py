@@ -58,7 +58,7 @@ class Resource:
 RESOURCES = {
     table.name: Resource(table, columns, order)
     for table, columns, order in (
-        (records.ProjectRecord.__table__, ("viewport_appearance",), None),
+        (records.ProjectRecord.__table__, ("viewport_appearance", "trajectory_objects"), None),
         (records.SceneObjectRecord.__table__, (), "sort_order"),
         (records.AnchorRecord.__table__, (), None),
         (records.ScenePointRecord.__table__, (), None),

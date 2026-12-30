@@ -98,6 +98,7 @@
   "replaceAnchorWithAsset": {"method": "POST", "path": "projects/{project_id}/anchors/{anchor_id}/replace-with-asset", "summary": "Replace an anchor with a library asset", "path_parameters": ["project_id", "anchor_id"], "revision": true, "body": true},
   "replaceCommentSceneDiff": {"method": "PUT", "path": "projects/{project_id}/comment-pins/{pin_id}/thread/scene-diff", "summary": "Replace a comment thread's scene diff (supports create_anchor)", "auth": "self-issued-local-client", "path_parameters": ["project_id", "pin_id"], "body": true},
   "replaceJobDefinition": {"method": "PUT", "path": "jobs/{job_id}/definition", "summary": "Replace Job Definition", "path_parameters": ["job_id"], "body": true},
+  "replaceTrajectoryObjects": {"method": "PUT", "path": "projects/{project_id}/trajectory-objects", "summary": "Replace project trajectory objects", "path_parameters": ["project_id"], "revision": true, "body": true},
   "replaySceneEdit": {"method": "POST", "path": "projects/{project_id}/scene-history/replay", "summary": "Undo or redo your latest scene edit", "path_parameters": ["project_id"], "revision": true, "body": true},
   "resetProject": {"method": "POST", "path": "projects/{project_id}/reset", "summary": "Reset a project", "path_parameters": ["project_id"], "revision": true},
   "saveUserChatMessage": {"method": "POST", "path": "projects/{project_id}/chat/user-messages", "summary": "Save a user chat message", "path_parameters": ["project_id"], "revision": true, "body": true},

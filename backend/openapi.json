@@ -823,6 +823,87 @@
         "title": "AttemptRequest",
         "type": "object"
       },
+      "BezierControls": {
+        "additionalProperties": false,
+        "properties": {
+          "p0": {
+            "maxItems": 3,
+            "minItems": 3,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "P0",
+            "type": "array"
+          },
+          "p1": {
+            "maxItems": 3,
+            "minItems": 3,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "P1",
+            "type": "array"
+          },
+          "p2": {
+            "maxItems": 3,
+            "minItems": 3,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "P2",
+            "type": "array"
+          },
+          "p3": {
+            "maxItems": 3,
+            "minItems": 3,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "P3",
+            "type": "array"
+          }
+        },
+        "required": [
+          "p0",
+          "p1",
+          "p2",
+          "p3"
+        ],
+        "title": "BezierControls",
+        "type": "object"
+      },
       "BoundingBox": {
         "additionalProperties": false,
         "properties": {
@@ -866,6 +947,70 @@
           "max"
         ],
         "title": "BoundingBox",
+        "type": "object"
+      },
+      "CameraFovKeyframe": {
+        "additionalProperties": false,
+        "properties": {
+          "fov_degrees": {
+            "exclusiveMaximum": 180.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Fov Degrees",
+            "type": "number"
+          },
+          "id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Id",
+            "type": "string"
+          },
+          "interpolation_to_next": {
+            "default": "linear",
+            "enum": [
+              "smoothstep",
+              "linear",
+              "hold"
+            ],
+            "title": "Interpolation To Next",
+            "type": "string"
+          },
+          "time_seconds": {
+            "minimum": 0.0,
+            "title": "Time Seconds",
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "time_seconds",
+          "fov_degrees"
+        ],
+        "title": "CameraFovKeyframe",
+        "type": "object"
+      },
+      "CameraFovTrack": {
+        "additionalProperties": false,
+        "properties": {
+          "keys": {
+            "items": {
+              "$ref": "#/components/schemas/CameraFovKeyframe"
+            },
+            "maxItems": 4096,
+            "minItems": 1,
+            "title": "Keys",
+            "type": "array"
+          },
+          "kind": {
+            "const": "camera_fov",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "keys"
+        ],
+        "title": "CameraFovTrack",
         "type": "object"
       },
       "CameraKeyframe": {
@@ -1148,6 +1293,82 @@
         "title": "CameraOrientationKeyframeUpdate",
         "type": "object"
       },
+      "CameraPositionKeyframe": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Id",
+            "type": "string"
+          },
+          "interpolation_to_next": {
+            "default": "linear",
+            "enum": [
+              "smoothstep",
+              "linear",
+              "hold"
+            ],
+            "title": "Interpolation To Next",
+            "type": "string"
+          },
+          "time_seconds": {
+            "minimum": 0.0,
+            "title": "Time Seconds",
+            "type": "number"
+          },
+          "value": {
+            "discriminator": {
+              "mapping": {
+                "trajectory": "#/components/schemas/TrajectoryReference",
+                "world": "#/components/schemas/WorldPosition"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/WorldPosition"
+              },
+              {
+                "$ref": "#/components/schemas/TrajectoryReference"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "id",
+          "time_seconds",
+          "value"
+        ],
+        "title": "CameraPositionKeyframe",
+        "type": "object"
+      },
+      "CameraPositionTrack": {
+        "additionalProperties": false,
+        "properties": {
+          "keys": {
+            "items": {
+              "$ref": "#/components/schemas/CameraPositionKeyframe"
+            },
+            "maxItems": 4096,
+            "minItems": 1,
+            "title": "Keys",
+            "type": "array"
+          },
+          "kind": {
+            "const": "camera_position",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "keys"
+        ],
+        "title": "CameraPositionTrack",
+        "type": "object"
+      },
       "CameraProgressKeyframe": {
         "additionalProperties": false,
         "properties": {
@@ -1251,6 +1472,86 @@
           "pipeline"
         ],
         "title": "CameraProposalProjection",
+        "type": "object"
+      },
+      "CameraRotationKeyframe": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Id",
+            "type": "string"
+          },
+          "interpolation_to_next": {
+            "default": "linear",
+            "enum": [
+              "smoothstep",
+              "linear",
+              "hold"
+            ],
+            "title": "Interpolation To Next",
+            "type": "string"
+          },
+          "time_seconds": {
+            "minimum": 0.0,
+            "title": "Time Seconds",
+            "type": "number"
+          },
+          "value": {
+            "discriminator": {
+              "mapping": {
+                "look_at": "#/components/schemas/WorldLookAt",
+                "quaternion": "#/components/schemas/QuaternionOrientation",
+                "trajectory": "#/components/schemas/TrajectoryReference"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/QuaternionOrientation"
+              },
+              {
+                "$ref": "#/components/schemas/TrajectoryReference"
+              },
+              {
+                "$ref": "#/components/schemas/WorldLookAt"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "id",
+          "time_seconds",
+          "value"
+        ],
+        "title": "CameraRotationKeyframe",
+        "type": "object"
+      },
+      "CameraRotationTrack": {
+        "additionalProperties": false,
+        "properties": {
+          "keys": {
+            "items": {
+              "$ref": "#/components/schemas/CameraRotationKeyframe"
+            },
+            "maxItems": 4096,
+            "minItems": 1,
+            "title": "Keys",
+            "type": "array"
+          },
+          "kind": {
+            "const": "camera_orientation",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "keys"
+        ],
+        "title": "CameraRotationTrack",
         "type": "object"
       },
       "CameraTrackUpdate": {
@@ -3422,6 +3723,36 @@
             "default": "legacy",
             "title": "Aim"
           },
+          "camera_fov": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CameraFovTrack"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "camera_orientation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CameraRotationTrack"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "camera_position": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CameraPositionTrack"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "camera_progress": {
             "anyOf": [
               {
@@ -3811,6 +4142,13 @@
             "title": "Total Length",
             "type": "number"
           },
+          "trajectory_objects": {
+            "items": {
+              "$ref": "#/components/schemas/CompiledTrajectoryObject"
+            },
+            "title": "Trajectory Objects",
+            "type": "array"
+          },
           "warnings": {
             "items": {
               "type": "string"
@@ -3830,6 +4168,72 @@
           "camera_track"
         ],
         "title": "CompiledTrajectory",
+        "type": "object"
+      },
+      "CompiledTrajectoryObject": {
+        "additionalProperties": false,
+        "properties": {
+          "arc_length_table": {
+            "items": {
+              "$ref": "#/components/schemas/ArcLengthSample"
+            },
+            "title": "Arc Length Table",
+            "type": "array"
+          },
+          "id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Id",
+            "type": "string"
+          },
+          "legacy_source": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Legacy Source"
+          },
+          "name": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "position_segments": {
+            "items": {
+              "$ref": "#/components/schemas/CubicBezier3D"
+            },
+            "title": "Position Segments",
+            "type": "array"
+          },
+          "segments": {
+            "items": {
+              "$ref": "#/components/schemas/BezierControls"
+            },
+            "maxItems": 256,
+            "minItems": 1,
+            "title": "Segments",
+            "type": "array"
+          },
+          "total_length": {
+            "title": "Total Length",
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "segments",
+          "position_segments",
+          "arc_length_table",
+          "total_length"
+        ],
+        "title": "CompiledTrajectoryObject",
         "type": "object"
       },
       "CompleteRequest": {
@@ -7415,6 +7819,36 @@
             ],
             "title": "Aim"
           },
+          "camera_fov": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CameraFovTrack"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "camera_orientation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CameraRotationTrack"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "camera_position": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CameraPositionTrack"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "camera_progress": {
             "anyOf": [
               {
@@ -7582,6 +8016,13 @@
           "total_length": {
             "title": "Total Length",
             "type": "number"
+          },
+          "trajectory_objects": {
+            "items": {
+              "$ref": "#/components/schemas/CompiledTrajectoryObject"
+            },
+            "title": "Trajectory Objects",
+            "type": "array"
           },
           "warnings": {
             "items": {
@@ -8574,6 +9015,42 @@
           "download_url"
         ],
         "title": "PublicScenePreviewAsset",
+        "type": "object"
+      },
+      "QuaternionOrientation": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "const": "quaternion",
+            "title": "Kind",
+            "type": "string"
+          },
+          "quaternion": {
+            "maxItems": 4,
+            "minItems": 4,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Quaternion",
+            "type": "array"
+          }
+        },
+        "required": [
+          "kind",
+          "quaternion"
+        ],
+        "title": "QuaternionOrientation",
         "type": "object"
       },
       "RaiseCommentMarker": {
@@ -11806,6 +12283,87 @@
         "title": "Trajectory",
         "type": "object"
       },
+      "TrajectoryObjectCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "segments": {
+            "items": {
+              "$ref": "#/components/schemas/BezierControls"
+            },
+            "maxItems": 256,
+            "minItems": 1,
+            "title": "Segments",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "segments"
+        ],
+        "title": "TrajectoryObjectCreate",
+        "type": "object"
+      },
+      "TrajectoryObjectsReplace": {
+        "additionalProperties": false,
+        "properties": {
+          "trajectory_objects": {
+            "description": "At most 256 cubic segments and 32768 compiled arc samples across the project.",
+            "items": {
+              "$ref": "#/components/schemas/TrajectoryObjectCreate"
+            },
+            "maxItems": 128,
+            "title": "Trajectory Objects",
+            "type": "array"
+          }
+        },
+        "required": [
+          "trajectory_objects"
+        ],
+        "title": "TrajectoryObjectsReplace",
+        "type": "object"
+      },
+      "TrajectoryReference": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "const": "trajectory",
+            "title": "Kind",
+            "type": "string"
+          },
+          "trajectory_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Trajectory Id",
+            "type": "string"
+          },
+          "u": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "U",
+            "type": "number"
+          }
+        },
+        "required": [
+          "kind",
+          "trajectory_id",
+          "u"
+        ],
+        "title": "TrajectoryReference",
+        "type": "object"
+      },
       "TransportStatus": {
         "additionalProperties": false,
         "properties": {
@@ -12382,6 +12940,72 @@
           "attempt_id"
         ],
         "title": "WorkerPassFailure",
+        "type": "object"
+      },
+      "WorldLookAt": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "const": "look_at",
+            "title": "Kind",
+            "type": "string"
+          },
+          "target": {
+            "maxItems": 3,
+            "minItems": 3,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Target",
+            "type": "array"
+          }
+        },
+        "required": [
+          "kind",
+          "target"
+        ],
+        "title": "WorldLookAt",
+        "type": "object"
+      },
+      "WorldPosition": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "const": "world",
+            "title": "Kind",
+            "type": "string"
+          },
+          "position": {
+            "maxItems": 3,
+            "minItems": 3,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Position",
+            "type": "array"
+          }
+        },
+        "required": [
+          "kind",
+          "position"
+        ],
+        "title": "WorldPosition",
         "type": "object"
       }
     },
@@ -25577,6 +26201,108 @@
           }
         },
         "summary": "Get the editable trajectory",
+        "tags": [
+          "Trajectory"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/trajectory-objects": {
+      "put": {
+        "description": "Save independent directed curves by stable ID. Omitted curves are deleted; referenced curves cannot be removed. Does not change the timeline.",
+        "operationId": "replaceTrajectoryObjects",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": true,
+            "schema": {
+              "examples": [
+                "\"4\""
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TrajectoryObjectsReplace"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompiledTrajectory"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Valid editor session or agent API key required."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The requested resource was not found."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Revision or reference conflict."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid request or trajectory geometry."
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The If-Match header is required."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Replace project trajectory objects",
         "tags": [
           "Trajectory"
         ]

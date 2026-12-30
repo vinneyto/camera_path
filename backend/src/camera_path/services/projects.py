@@ -142,6 +142,8 @@ class ProjectService(ServiceBase):
             )
             await LidarTimelineRepository(session).replace(project_id, LidarTimeline())
             await TrajectoryRepository(session).replace(project_id, [])
+            record = await session.get(ProjectRecord, project_id)
+            record.trajectory_objects = None
             await session.execute(
                 delete(ProjectTimelineRecord).where(ProjectTimelineRecord.project_id == project_id)
             )
