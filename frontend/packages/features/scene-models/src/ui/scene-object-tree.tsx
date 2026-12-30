@@ -1,6 +1,7 @@
 "use client";
 import type { SceneObject } from "@camera-path/types/api";
 import { Folder } from "lucide-react";
+import type { ContextMenuPosition } from "@camera-path/ui-kit";
 
 type SceneObjectTreeProps = {
   byParent: ReadonlyMap<string | null, readonly SceneObject[]>;
@@ -8,7 +9,8 @@ type SceneObjectTreeProps = {
   selectedIds: ReadonlySet<string>;
   inScope: (id: string) => boolean;
   onSelect: (object: SceneObject, additive: boolean) => void;
-  onEnter: (object: SceneObject) => void;
+  onEnter?: (object: SceneObject) => void;
+  onOpenMenu?: (object: SceneObject, position: ContextMenuPosition) => void;
 };
 
 export function SceneObjectTree({
@@ -18,6 +20,7 @@ export function SceneObjectTree({
   inScope,
   onSelect,
   onEnter,
+  onOpenMenu,
 }: SceneObjectTreeProps) {
   const children = byParent.get(parentId);
   if (!children?.length) return null;
@@ -45,8 +48,15 @@ export function SceneObjectTree({
                 !event.shiftKey &&
                 object.group
               )
-                onEnter(object);
+                onEnter?.(object);
             }}
+            onContextMenu={
+              onOpenMenu &&
+              ((event) => {
+                event.preventDefault();
+                onOpenMenu(object, { x: event.clientX, y: event.clientY });
+              })
+            }
           >
             {object.group && (
               <Folder aria-hidden className="mr-1 inline size-3.5" />
@@ -63,6 +73,7 @@ export function SceneObjectTree({
             inScope={inScope}
             onSelect={onSelect}
             onEnter={onEnter}
+            onOpenMenu={onOpenMenu}
           />
         </li>
       ))}

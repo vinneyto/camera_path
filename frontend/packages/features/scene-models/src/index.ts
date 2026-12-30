@@ -7,7 +7,7 @@ import { AddCloudCommand } from "./commands/add-cloud-command";
 import { AddGlbCommand } from "./commands/add-glb-command";
 import { RemoveCloudCommand } from "./commands/remove-cloud-command";
 import { TransformToolbar } from "./ui/transform-toolbar";
-import { SceneObjectsPanel } from "./ui/scene-objects-panel";
+import { SceneObjectsToolbar } from "./ui/scene-objects-toolbar";
 import { SceneObjectLifecycleEffect } from "./model/scene-object-lifecycle-effect";
 
 export const slots = {
@@ -16,7 +16,7 @@ export const slots = {
     scene: [SceneSkybox, SceneModels],
     viewerScene: [ViewerScene],
     hints: [CloudPlacementHint],
-    toolbar: [SceneObjectsPanel, TransformToolbar],
+    toolbar: [SceneObjectsToolbar, TransformToolbar],
     commands: [AddCloudCommand, AddGlbCommand, RemoveCloudCommand],
   },
 } as const satisfies FeatureSlots;
