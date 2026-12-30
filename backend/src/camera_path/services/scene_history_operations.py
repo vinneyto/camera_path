@@ -15,6 +15,7 @@ Row = dict[str, JsonValue]
 SceneRows = dict[str, dict[Key, Row]]
 
 _MISSING = object()
+PLACEMENTS = records.SceneObjectRecord.__tablename__
 
 
 @dataclass(frozen=True)
@@ -93,6 +94,8 @@ class SceneRowOperation(BaseModel):
     after: Row | None
     order_sizes: tuple[int, int] | None = None
     placement_basis: str | None = None
+    before_parent_incarnation: str | None = None
+    after_parent_incarnation: str | None = None
 
     def values(self, undo: bool) -> tuple[Row | None, Row | None]:
         return (self.after, self.before) if undo else (self.before, self.after)
@@ -103,7 +106,7 @@ def read_scene_rows(session: Session, project_id: str) -> SceneRows:
 
 
 def placement_basis(scene: SceneRows) -> str:
-    rows = scene[records.SceneObjectRecord.__tablename__]
+    rows = scene[PLACEMENTS]
     content = json.dumps([rows[key] for key in sorted(rows)], sort_keys=True, separators=(",", ":"))
     return sha256(content.encode()).hexdigest()
 
@@ -121,7 +124,7 @@ def scene_operations(before: SceneRows, after: SceneRows) -> list[SceneRowOperat
                 left is None or right is None or left[resource.order] != right[resource.order]
             ):
                 order_sizes = (len(old), len(new))
-            same_lifetime = name != records.SceneObjectRecord.__tablename__ or (
+            same_lifetime = name != PLACEMENTS or (
                 left is not None
                 and right is not None
                 and left["incarnation"] == right["incarnation"]
@@ -132,7 +135,7 @@ def scene_operations(before: SceneRows, after: SceneRows) -> list[SceneRowOperat
                     for field in left
                     if left[field] != right[field]
                     or (name == SceneProposalRecord.__tablename__ and field == "revision")
-                    or (name == records.SceneObjectRecord.__tablename__ and field == "incarnation")
+                    or (name == PLACEMENTS and field == "incarnation")
                 ]
                 left = {field: left[field] for field in fields}
                 right = {field: right[field] for field in fields}
@@ -150,9 +153,48 @@ def scene_operations(before: SceneRows, after: SceneRows) -> list[SceneRowOperat
                     after=right,
                     order_sizes=order_sizes,
                     placement_basis=basis,
+                    before_parent_incarnation=parent_incarnation(old, left)
+                    if name == PLACEMENTS
+                    else None,
+                    after_parent_incarnation=parent_incarnation(new, right)
+                    if name == PLACEMENTS
+                    else None,
                 )
             )
     return operations
+
+
+def parent_incarnation(objects: dict[Key, Row], row: Row | None) -> str | None:
+    parent_id = row.get("parent_id") if row is not None else None
+    if not isinstance(parent_id, str):
+        return None
+    lifetime = objects.get((parent_id,), {}).get("incarnation")
+    return lifetime if isinstance(lifetime, str) else None
+
+
+def validate_replay_parents(
+    operations: list[SceneRowOperation], source: SceneRows, target: SceneRows, *, undo: bool
+) -> None:
+    placements = [operation for operation in operations if operation.table == PLACEMENTS]
+    for scene, before in ((source, not undo), (target, undo)):
+        steps = {
+            operation.key: (
+                (operation.before, operation.before_parent_incarnation)
+                if before
+                else (operation.after, operation.after_parent_incarnation)
+            )
+            for operation in placements
+        }
+        for row, lifetime in steps.values():
+            if row is None or (parent_id := row.get("parent_id")) is None:
+                continue  # An edit that leaves the edge alone needs no parent evidence.
+            if lifetime is None:
+                # Legacy JSON can still prove a parent by a placement step on
+                # this side of the same entry, never by the live public ID alone.
+                parent_step, _ = steps.get((parent_id,), (None, None))
+                lifetime = parent_step.get("incarnation") if parent_step is not None else None
+            if not lifetime or lifetime != parent_incarnation(scene[PLACEMENTS], row):
+                raise RevisionConflictError("The original parent placement is no longer proven")
 
 
 def update_value(current, expected, target):
