@@ -43,7 +43,7 @@ export function MobilePointOverlay() {
       if (draft.kind !== "surface") return;
       if (preserveDraft)
         composer.toSavedPin(
-          () => completeMobileComment(draft, pin.id),
+          () => completeMobileComment(draft, pin.id, { preserveDraft }),
           editorGeneration,
         );
       else if (annotated) completeMobileComment(draft, pin.id);

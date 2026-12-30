@@ -705,11 +705,17 @@ export function createEditorActions(store: EditorStoreApi) {
     completeMobileComment: (
       draft: Extract<MobilePointSelection, { kind: "surface" }>,
       id: string,
+      { preserveDraft = false } = {},
     ) => {
       const saved = { kind: "comment", id } as const;
       store.setState((state) =>
         state.mobilePointSelection === draft
-          ? { mobilePointSelection: saved }
+          ? state.camera.cameraMode === "orbit" || preserveDraft
+            ? { mobilePointSelection: saved }
+            : {
+                mobilePointSelection: null,
+                mobilePointPresentedInCameraView: false,
+              }
           : state,
       );
       if (store.getState().mobilePointSelection === saved) return saved;

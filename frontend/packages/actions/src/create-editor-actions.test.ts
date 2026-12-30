@@ -279,8 +279,8 @@ it("holds mobile Camera View and look-around while a surface comment is open", (
   });
   expect(store.getState().touchCameraLook).toEqual({ yaw: 0.5, pitch: 0.25 });
   const saved = actions.completeMobileComment(draft, "saved");
-  expect(saved).toEqual({ kind: "comment", id: "saved" });
-  actions.closeMobilePoint(saved!);
+  expect(saved).toBeUndefined();
+  expect(store.getState().mobilePointSelection).toBeNull();
   actions.toggleTouchCameraLook();
   actions.setPlaybackFrame({ elapsed: 6, pathPosition: 0.8 });
   expect(store.getState().camera.cameraMode).toBe("trajectory");
