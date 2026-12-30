@@ -1,7 +1,9 @@
 "use client";
 
+import { TimelineVisibilityGroup } from "@camera-path/scene-runtime/viewport/timeline-visibility-group";
+import { timelineTargetKey } from "@camera-path/types/timeline-target-key";
+
 import { useAreaMeasurements } from "@camera-path/api/resources";
-import { Fragment } from "react";
 import { AreaSurface } from "./area-surface";
 import { MeasurementLabel } from "./measurement-label";
 
@@ -14,8 +16,16 @@ export function AreaMeasurementsScene() {
   return data.data.map(({ id, vertices, triangles, anchor, area_m2, tint }) => {
     const color = tint ?? DEFAULT_AREA_TINT;
     return (
-      <Fragment key={id}>
-        <AreaSurface vertices={vertices} triangles={triangles} tint={color} />
+      <TimelineVisibilityGroup
+        key={id}
+        id={timelineTargetKey("area_measurement", id)}
+      >
+        <AreaSurface
+          timelineTargetId={timelineTargetKey("area_measurement", id)}
+          vertices={vertices}
+          triangles={triangles}
+          tint={color}
+        />
         <MeasurementLabel
           anchor={anchor}
           value={area_m2}
@@ -23,7 +33,7 @@ export function AreaMeasurementsScene() {
           tint={color}
           placement="center"
         />
-      </Fragment>
+      </TimelineVisibilityGroup>
     );
   });
 }

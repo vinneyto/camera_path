@@ -224,10 +224,10 @@ class ProjectRepository:
             raise ProjectNotFoundError(project_id)
 
         overlay = await session.get(ProjectTimelineRecord, project_id)
-        timeline = StoredProjectTimeline.model_validate(overlay.data) if overlay else None
+        timeline = StoredProjectTimeline.from_storage(overlay.data) if overlay else None
         visibility_target_kinds = (
             await SceneObjectRepository.visibility_target_kinds(
-                session, project_id, {track.target.id for track in timeline.visibility_tracks}
+                session, project_id, {track.target.key for track in timeline.visibility_tracks}
             )
             if timeline and timeline.visibility_tracks
             else {}

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from math import isfinite, ulp
 from sys import float_info
-from typing import Annotated, Literal, Self
+from typing import Annotated, Any, ClassVar, Literal, Self
 from uuid import UUID, uuid4
 
 from pydantic import (
@@ -261,14 +261,39 @@ class SecondsDepthOfFieldTrack(BaseModel):
     keys: list[SecondsDepthOfFieldKeyframe] = Field(max_length=4096)
 
 
-VisibilityTargetKind = Literal["placement", "group"]
+NativeAnnotationTargetKind = Literal["text_label", "distance_measurement", "area_measurement"]
+VisibilityTargetKind = Literal[
+    "placement",
+    "group",
+    "light",
+    "skybox",
+    "text_label",
+    "distance_measurement",
+    "area_measurement",
+]
+
+
+def timeline_target_key(kind: str, id_: str) -> str:
+    if kind in ("text_label", "distance_measurement", "area_measurement"):
+        return f"{kind}:{id_}"
+    return id_
 
 
 class VisibilityTarget(BaseModel):
-    """An exact saved placement or group ID in the timeline's project."""
+    """A typed, exact saved scene resource in the timeline's project."""
 
     model_config = ConfigDict(extra="forbid")
     kind: VisibilityTargetKind
+    id: str = Field(min_length=1, max_length=128)
+
+    @property
+    def key(self) -> str:
+        return timeline_target_key(self.kind, self.id)
+
+
+class ObjectEffectTarget(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    kind: Literal["placement", "group"]
     id: str = Field(min_length=1, max_length=128)
 
 
@@ -292,7 +317,7 @@ VisibilityTracks = Annotated[list[VisibilityTrack], Field(max_length=512)]
 
 class ObjectEffectTrack(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    target: VisibilityTarget
+    target: ObjectEffectTarget
     enabled: StrictBool = True
 
 
@@ -336,7 +361,7 @@ class ProjectTimeline(BaseModel):
 
     @model_validator(mode="after")
     def validate_key_ranges(self) -> Self:
-        targets = {track.target.id for track in self.visibility_tracks}
+        targets = {track.target.key for track in self.visibility_tracks}
         if len(targets) != len(self.visibility_tracks):
             raise ValueError("Visibility requires unique targets")
         for track in (
@@ -382,6 +407,37 @@ class StoredProjectTimeline(ProjectTimeline):
         default_factory=dict, exclude_if=lambda ids: not ids
     )
 
+    # Older readers validate target kinds inside the original arrays. Keep
+    # their compatible subset there and retain the full ordered list in an
+    # extension field that older builds already fence against overwriting.
+    _extended_storage_tracks: ClassVar[dict[str, str]] = {
+        "visibility_tracks": "native_visibility_tracks",
+    }
+
+    @classmethod
+    def from_storage(cls, data: dict[str, Any]) -> Self:
+        decoded = data.copy()
+        for field, extension in cls._extended_storage_tracks.items():
+            if extension in decoded:
+                decoded[field] = decoded.pop(extension)
+        return cls.model_validate(decoded)
+
+    def to_storage(self) -> dict[str, Any]:
+        encoded = self.model_dump(mode="json")
+        for field, extension in self._extended_storage_tracks.items():
+            tracks = encoded.get(field, [])
+            legacy = [
+                track for track in tracks if track["target"]["kind"] in {"placement", "group"}
+            ]
+            if len(legacy) == len(tracks):
+                continue
+            encoded[extension] = tracks
+            if legacy:
+                encoded[field] = legacy
+            else:
+                encoded.pop(field)
+        return encoded
+
     def stale_effect_targets(self, field: str, target_kinds: dict[str, str]) -> set[str]:
         stale = set(self.retired_effect_target_ids.get(field, []))
         for track in getattr(self, field):
@@ -396,9 +452,9 @@ class StoredProjectTimeline(ProjectTimeline):
 
     def stale_visibility_targets(self, target_kinds: dict[str, VisibilityTargetKind]) -> set[str]:
         return set(self.retired_visibility_target_ids) | {
-            track.target.id
+            track.target.key
             for track in self.visibility_tracks
-            if target_kinds.get(track.target.id) != track.target.kind
+            if target_kinds.get(track.target.key) != track.target.kind
         }
 
 
@@ -549,6 +605,7 @@ class Project(BaseModel):
 class ProjectTimelineCapability(BaseModel):
     version: Literal[1]
     visibility_tracks: Literal[True] = Field(description="Visibility authoring is supported.")
+    native_visibility_tracks: Literal[True]
     fade_in_tracks: Literal[True]
 
 
