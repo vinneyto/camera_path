@@ -388,7 +388,6 @@ async def test_every_write_route_authenticates_before_validation(auth_app):
         routers = [
             ("/api/v1", module.router, require_client)
             for module in (
-                resources,
                 library,
                 profile,
                 scene_objects,
@@ -397,6 +396,9 @@ async def test_every_write_route_authenticates_before_validation(auth_app):
                 chat_attachments,
             )
         ]
+        # FastAPI can retain nested router entries instead of flattening them.
+        # Use the same leaf-router list that composes the public resource API.
+        routers += [("/api/v1", router, require_client) for router in resources.RESOURCE_ROUTERS]
         routers += [("/api/v1", auth.router, require_editor)] + [
             ("", module.router, require_editor)
             for module in (projects, anchors, scene_points, trajectory, timelines)

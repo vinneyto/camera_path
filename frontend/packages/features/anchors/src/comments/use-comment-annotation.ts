@@ -1,6 +1,7 @@
 "use client";
 
 import { encodeSceneAnnotation } from "@camera-path/scene-runtime/viewport/encode-scene-annotation";
+import type { CommentPlacementFrame } from "@camera-path/types/editor-state";
 import type { CapturedSceneFrame } from "@camera-path/scene-runtime/viewport/viewport-frame-capture";
 import { useViewportServices } from "@camera-path/scene-runtime/viewport/viewport-provider";
 import type {
@@ -142,11 +143,17 @@ export function useCommentAnnotation(selection: object, onEdit: () => void) {
     setError(undefined);
     closeMenu();
     try {
-      const capture = await frameCapture.request(
-        controller.signal,
-        selection,
-        beforeComparison,
-      );
+      const placementFrame =
+        "placementFrame" in selection
+          ? (selection.placementFrame as CommentPlacementFrame | undefined)
+          : undefined;
+      const capture = placementFrame
+        ? frameCapture.readCommentPlacementPhoto(placementFrame, selection)
+        : await frameCapture.request(
+            controller.signal,
+            selection,
+            beforeComparison,
+          );
       if (!controller.signal.aborted && allowed()) setFrame(capture);
     } catch (error) {
       if (!controller.signal.aborted) {

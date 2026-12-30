@@ -18,6 +18,7 @@ export interface CommentThreadCreate {
      */
   attachments?: CommentAnnotationCreate[];
   client_message_id: string;
+  elapsed_seconds?: number | null;
   /**
      * Private original raster/PDF files, independent of the optional screenshot. Maximum 12 MiB combined decoded size. Published only with the message.
      * @maxItems 4

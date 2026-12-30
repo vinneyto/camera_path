@@ -131,6 +131,7 @@ export * from './directionalSceneLight';
 export * from './distanceMeasurement';
 export * from './distanceMeasurementCreate';
 export * from './distanceMeasurementUpdate';
+export * from './dropInTrack';
 export * from './editImageInput';
 export * from './editImagePass';
 export * from './editorSettings';
