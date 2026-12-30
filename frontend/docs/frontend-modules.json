@@ -16902,6 +16902,7 @@
         "apps/host/src/ui/scene-editor/ui/scene-viewport.tsx",
         "apps/host/src/ui/scene-editor/ui/scene-webgpu-viewport.tsx",
         "apps/host/src/ui/scene-editor/ui/select-canonical-viewport-frame.ts",
+        "apps/host/src/ui/scene-editor/ui/subscribe-scene-review-query-state.ts",
         "apps/host/src/ui/scene-editor/ui/use-canonical-viewport-frame.ts",
         "apps/host/src/ui/scene-editor/ui/use-project-model-sources.ts",
         "apps/host/src/ui/scene-editor/ui/use-scene-render-backend.ts",
@@ -16943,7 +16944,7 @@
           "usages": [
             {
               "file": "apps/host/src/ui/scene-editor/ui/use-scene-review-lifetime.ts",
-              "line": 232,
+              "line": 233,
               "column": 27,
               "expression": "connectPendingScenePreview"
             }
@@ -17381,7 +17382,7 @@
           "usages": [
             {
               "file": "apps/host/src/ui/scene-editor/ui/use-scene-review-lifetime.ts",
-              "line": 224,
+              "line": 225,
               "column": 19,
               "expression": "actions.connectSceneReview"
             }
@@ -17399,13 +17400,13 @@
           "usages": [
             {
               "file": "apps/host/src/ui/scene-editor/ui/use-scene-review-lifetime.ts",
-              "line": 49,
+              "line": 50,
               "column": 11,
               "expression": "connectSceneReviewAuthority"
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/use-scene-review-lifetime.ts",
-              "line": 50,
+              "line": 51,
               "column": 25,
               "expression": "connectSceneReviewAuthority"
             }
@@ -17723,7 +17724,7 @@
           "usages": [
             {
               "file": "apps/host/src/ui/scene-editor/ui/use-scene-review-lifetime.ts",
-              "line": 207,
+              "line": 208,
               "column": 29,
               "expression": "actions.getSceneReviewEditor"
             }
@@ -17741,7 +17742,7 @@
           "usages": [
             {
               "file": "apps/host/src/ui/scene-editor/ui/use-scene-review-lifetime.ts",
-              "line": 136,
+              "line": 137,
               "column": 11,
               "expression": "samePendingSceneBase"
             }
@@ -17759,7 +17760,7 @@
           "usages": [
             {
               "file": "apps/host/src/ui/scene-editor/ui/use-scene-review-lifetime.ts",
-              "line": 167,
+              "line": 168,
               "column": 10,
               "expression": "sameSceneApplyHandoffBase"
             }
@@ -17867,7 +17868,7 @@
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/use-scene-review-lifetime.ts",
-              "line": 43,
+              "line": 44,
               "column": 19,
               "expression": "useEditorActions"
             }
@@ -18482,7 +18483,7 @@
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/use-scene-review-lifetime.ts",
-              "line": 41,
+              "line": 42,
               "column": 21,
               "expression": "useProjectId()"
             }

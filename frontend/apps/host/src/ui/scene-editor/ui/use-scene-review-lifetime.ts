@@ -31,6 +31,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useLayoutEffect } from "react";
 import { readViewportProject } from "./read-viewport-project";
 import { readCanonicalViewportFrame } from "./read-canonical-viewport-frame";
+import { subscribeSceneReviewQueryState } from "./subscribe-scene-review-query-state";
 
 export function useSceneReviewLifetime(
   canEdit: boolean,
@@ -245,7 +246,7 @@ export function useSceneReviewLifetime(
       usable = true;
       sync();
     };
-    const unsub = client.getQueryCache().subscribe(sync);
+    const unsub = subscribeSceneReviewQueryState(client, sync);
     sync();
     canvas.addEventListener("webglcontextlost", disconnect);
     canvas.addEventListener("webglcontextrestored", restore);
