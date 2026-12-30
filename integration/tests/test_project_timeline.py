@@ -353,6 +353,9 @@ def test_timeline_save_crosses_real_http_and_sqlite(
 
 
 def test_seconds_camera_aim_is_opt_in_and_preserves_route_and_legacy_track(editor):
+    capabilities = editor.request("GET", "/api/v1/capabilities/project-timeline", auth=False).json()
+    assert capabilities["seconds_camera_aim"] is True
+    assert capabilities["native_visibility_tracks"] is True
     project = editor.project("Opt-in seconds Camera Aim")
     a, b = project.anchor("A", (0, 0, 0)), project.anchor("B", (4, 0, 0))
     project.mutate("POST", "/segments/spline", 201, json={"anchor_ids": [a["id"], b["id"]]})
@@ -390,12 +393,24 @@ def test_seconds_camera_aim_is_opt_in_and_preserves_route_and_legacy_track(edito
         ],
     }
     project.mutate("PATCH", "/timeline", 422, json={"aim": foreign})
-    saved = project.mutate("PATCH", "/timeline", json={"aim": aim}).json()
+    label = project.mutate(
+        "POST", "/scene-text-labels", 201, json={"text": "Label", "position": [1, 2, 3]}
+    ).json()
+    visibility = {
+        "property": "visible",
+        "enabled": True,
+        "target": {"kind": "text_label", "id": label["id"]},
+        "keys": [{"id": "hide", "time_seconds": 2, "value": False}],
+    }
+    saved = project.mutate(
+        "PATCH", "/timeline", json={"aim": aim, "visibility_tracks": [visibility]}
+    ).json()
     assert saved["timeline"]["aim"]["keys"][0]["target_position"] == [3, 2, 4]
     assert saved["position_segments"] == route["position_segments"]
     project.mutate("PATCH", "/motion", json={"default_speed": 2})
     assert project.get("/camera").json() == legacy
     assert project.get("/trajectory/compiled").json()["timeline"]["aim"] == saved["timeline"]["aim"]
-    assert (
-        "aim" not in project.mutate("PATCH", "/timeline", json={"aim": "legacy"}).json()["timeline"]
-    )
+    restored = project.mutate("PATCH", "/timeline", json={"aim": "legacy"}).json()["timeline"]
+    assert "aim" not in restored
+    assert restored["visibility_tracks"] == [visibility]
+    assert project.get("/trajectory/compiled").json()["timeline"] == restored

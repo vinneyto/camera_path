@@ -1,6 +1,7 @@
 "use client";
 import type { SceneObject } from "@camera-path/types/api";
 import { Vector3 } from "three";
+import { TimelineVisibilityGroup } from "@camera-path/scene-runtime/viewport/timeline-visibility-group";
 import { useSceneServices } from "@camera-path/scene-runtime/viewport/scene-services-provider";
 import { mergeSurfaceBounds } from "../lib/merge-surface-bounds";
 import { resolveSceneObjectTransforms } from "./resolve-scene-object-transforms";
@@ -16,9 +17,13 @@ export function SceneLightsContent({
     surfaceBounds,
     renderedSurfaceBounds = surfaceBounds,
     timelineVisibility,
+    timelineLightIds,
   } = useSceneServices();
   // Own authored visibility is a hard gate, separate from inherited visibility.
-  const lights = objects.filter((object) => object.visible && object.light);
+  const lights = objects.filter(
+    (object) =>
+      object.light && (object.visible || timelineLightIds?.has(object.id)),
+  );
   const hasShadowLight = lights.some(
     ({ light }) => light && light.type !== "ambient" && light.cast_shadow,
   );
@@ -41,24 +46,33 @@ export function SceneLightsContent({
           }),
         )
       : null;
-  return lights.map(({ id, name, light, parent_id }) => {
+  return lights.map(({ id, name, light, visible, parent_id }) => {
+    const authoredVisible = transforms?.get(id)?.visible ?? visible;
     if (!light) return null;
     switch (light.type) {
       case "ambient":
         return (
-          <ambientLight
+          <TimelineVisibilityGroup
             key={id}
-            name={name}
-            color={light.color}
-            intensity={light.intensity}
-          />
+            id={id}
+            authoredVisible={authoredVisible}
+          >
+            <ambientLight
+              name={name}
+              color={light.color}
+              intensity={light.intensity}
+            />
+          </TimelineVisibilityGroup>
         );
       case "point": {
         const transform = transforms?.get(id);
         // The viewport resolves the displayed branch; draft groups can still
         // inherit an unchanged ancestor's keys.
         const timelineLightId =
-          timelineVisibility && parent_id !== null ? id : null;
+          timelineVisibility &&
+          (parent_id !== null || timelineLightIds?.has(id))
+            ? id
+            : null;
         if (!transform || (!transform.visible && timelineLightId === null))
           return null;
         // Recreate only this renderer light on a shadow toggle; R3F disposes its old map.
@@ -78,12 +92,13 @@ export function SceneLightsContent({
       }
       case "directional":
         return (
-          <SceneDirectionalLight
+          <TimelineVisibilityGroup
             key={`${id}:${light.cast_shadow}`}
-            name={name}
-            light={light}
-            bounds={bounds}
-          />
+            id={id}
+            authoredVisible={authoredVisible}
+          >
+            <SceneDirectionalLight name={name} light={light} bounds={bounds} />
+          </TimelineVisibilityGroup>
         );
     }
   });

@@ -1,9 +1,11 @@
 "use client";
 
+import { TimelineVisibilityGroup } from "@camera-path/scene-runtime/viewport/timeline-visibility-group";
+import { timelineTargetKey } from "@camera-path/types/timeline-target-key";
+
 import { useDistanceMeasurements } from "@camera-path/api/resources";
 import { DistanceSegment } from "./distance-segment";
 import { MeasurementLabel } from "./measurement-label";
-import { Fragment } from "react";
 
 const DEFAULT_MEASUREMENT_TINT = "#38bdf8";
 
@@ -14,15 +16,23 @@ export function DistanceMeasurementsScene() {
   return data.data.map(({ id, start, end, midpoint, distance_m, tint }) => {
     const color = tint ?? DEFAULT_MEASUREMENT_TINT;
     return (
-      <Fragment key={id}>
-        <DistanceSegment start={start} end={end} tint={color} />
+      <TimelineVisibilityGroup
+        key={id}
+        id={timelineTargetKey("distance_measurement", id)}
+      >
+        <DistanceSegment
+          timelineTargetId={timelineTargetKey("distance_measurement", id)}
+          start={start}
+          end={end}
+          tint={color}
+        />
         <MeasurementLabel
           anchor={midpoint}
           value={distance_m}
           unit="m"
           tint={color}
         />
-      </Fragment>
+      </TimelineVisibilityGroup>
     );
   });
 }

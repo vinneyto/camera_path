@@ -4731,7 +4731,7 @@
             "type": "number"
           },
           "target": {
-            "$ref": "#/components/schemas/VisibilityTarget"
+            "$ref": "#/components/schemas/ObjectEffectTarget"
           }
         },
         "required": [
@@ -6312,6 +6312,31 @@
         "title": "MotionProfileUpdate",
         "type": "object"
       },
+      "ObjectEffectTarget": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "placement",
+              "group"
+            ],
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "id"
+        ],
+        "title": "ObjectEffectTarget",
+        "type": "object"
+      },
       "OrientationTimeline": {
         "properties": {
           "default_orientation": {
@@ -6947,6 +6972,11 @@
             "title": "Fade In Tracks",
             "type": "boolean"
           },
+          "native_visibility_tracks": {
+            "const": true,
+            "title": "Native Visibility Tracks",
+            "type": "boolean"
+          },
           "seconds_camera_aim": {
             "const": true,
             "title": "Seconds Camera Aim",
@@ -6967,6 +6997,7 @@
         "required": [
           "version",
           "visibility_tracks",
+          "native_visibility_tracks",
           "fade_in_tracks",
           "seconds_camera_aim"
         ],
@@ -11735,7 +11766,7 @@
       },
       "VisibilityTarget": {
         "additionalProperties": false,
-        "description": "An exact saved placement or group ID in the timeline's project.",
+        "description": "A typed, exact saved scene resource in the timeline's project.",
         "properties": {
           "id": {
             "maxLength": 128,
@@ -11746,7 +11777,12 @@
           "kind": {
             "enum": [
               "placement",
-              "group"
+              "group",
+              "light",
+              "skybox",
+              "text_label",
+              "distance_measurement",
+              "area_measurement"
             ],
             "title": "Kind",
             "type": "string"

@@ -8,7 +8,7 @@
 import type { VisibilityTargetKind } from './visibilityTargetKind';
 
 /**
- * An exact saved placement or group ID in the timeline's project.
+ * A typed, exact saved scene resource in the timeline's project.
  */
 export interface VisibilityTarget {
   /**

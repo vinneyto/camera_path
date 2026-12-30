@@ -61,9 +61,9 @@ def compile_timeline(project: Project) -> CompiledProjectTimeline | None:
         orientation=timeline.orientation,
         depth_of_field=compiled_focus,
         visibility_tracks=[
-            track for track in timeline.visibility_tracks if track.target.id not in stale_targets
+            track for track in timeline.visibility_tracks if track.target.key not in stale_targets
         ],
         stale_visibility_tracks=[
-            track for track in timeline.visibility_tracks if track.target.id in stale_targets
+            track for track in timeline.visibility_tracks if track.target.key in stale_targets
         ],
     )

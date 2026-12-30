@@ -4,9 +4,10 @@ from typing import Annotated
 from pydantic import BaseModel, ConfigDict, Field, with_config
 from typing_extensions import TypedDict
 
-from camera_path.models import new_id
+from camera_path.models import new_id, timeline_target_key
 from camera_path.persistence.records import DistanceMeasurementRecord, Vector3
 from camera_path.repositories.distance_measurement import DistanceMeasurementRepository
+from camera_path.repositories.scene_object import SceneObjectRepository
 from camera_path.services.measurement_types import Coordinate, Tint, WorldPoint
 from camera_path.services.measurement_units import world_to_metric
 from camera_path.services.revisions import advance_project_revision
@@ -122,5 +123,8 @@ class DistanceMeasurementService:
         async with self.repository.sessions.begin() as session:
             revision = await advance_project_revision(session, project_id, expected)
             record = await self.repository.get_in_write(session, project_id, measurement_id)
+            await SceneObjectRepository.retire_timeline_targets(
+                session, project_id, {timeline_target_key("distance_measurement", measurement_id)}
+            )
             await session.delete(record)
         return revision

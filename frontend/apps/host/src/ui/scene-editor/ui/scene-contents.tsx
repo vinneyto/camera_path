@@ -59,6 +59,7 @@ import { readOrdinaryCommentScope } from "./read-ordinary-comment-scope";
 import { hasOrdinaryCommentSurface } from "./has-ordinary-comment-surface";
 import { useMobileScene } from "@camera-path/scene-runtime/viewport/use-mobile-scene";
 import { useProjectModelSources } from "./use-project-model-sources";
+import { TimelineDefaultLights } from "@camera-path/scene-runtime/viewport/timeline-default-lights";
 import { hasVisibleSceneLights } from "@camera-path/types/has-visible-scene-lights";
 const PICK_LAYERS = [DEPTH_OF_FIELD_AUTOFOCUS_LAYER] as const;
 const EMPTY_BOUNDS = {};
@@ -188,9 +189,6 @@ export function SceneContents({
   const [panoramas, setPanoramas] = useState(
     new Map<ScenePresentation, { owner: string }>(),
   );
-  const successorPanorama = successor
-    ? readScenePanorama(replacementObjects, successor, canonicalObjects)
-    : undefined;
   const {
     source: successorVisibilitySource,
     malformed: malformedSuccessorVisibility,
@@ -242,19 +240,33 @@ export function SceneContents({
       ),
     );
   }
+  function readSuccessorPanorama(visibility?: ReadonlyMap<string, boolean>) {
+    return successor
+      ? readScenePanorama(
+          replacementObjects,
+          successor,
+          canonicalObjects,
+          undefined,
+          visibility,
+        )
+      : undefined;
+  }
+  const stagedVisibility = sampleStagedVisibility(stagedElapsed);
+  const successorPanorama = readSuccessorPanorama(stagedVisibility);
   function successorAssetsReady(visibility?: ReadonlyMap<string, boolean>) {
+    const required = readSuccessorPanorama(visibility);
     return (
       !!successor &&
       areSceneAssetsReady(
         successor,
         assetBounds.get(successor) ?? EMPTY_BOUNDS,
-        !!successorPanorama &&
-          panoramas.get(successor)?.owner === successorPanorama.owner,
+        !!required &&
+          required.owner === successorPanorama?.owner &&
+          panoramas.get(successor)?.owner === required.owner,
         visibility,
       )
     );
   }
-  const stagedVisibility = sampleStagedVisibility(stagedElapsed);
   const successorReady =
     successorCurrent && successorAssetsReady(stagedVisibility);
   useLayoutEffect(() => {
@@ -403,12 +415,18 @@ export function SceneContents({
     handoff ||
     pixelRequest
   );
-  const panorama = readScenePanorama(
-    renderObjects,
-    presented,
-    (review?.snapshot?.base ?? (showingSuccessor ? undefined : handoff?.base))
-      ?.objects ?? canonicalObjects,
-  );
+  const panorama = showingSuccessor
+    ? successorPanorama
+    : readScenePanorama(
+        renderObjects,
+        presented,
+        (
+          review?.snapshot?.base ??
+          (showingSuccessor ? undefined : handoff?.base)
+        )?.objects ?? canonicalObjects,
+        visibilitySource?.tracks.find(({ target }) => target.kind === "skybox")
+          ?.target.id,
+      );
   const hasCustomLighting = hasVisibleSceneLights(renderObjects);
   const { gaussianDpr } = useUserSettings();
   useSceneReviewLifetime(canEdit, userId, loading, depthSupported);
@@ -590,6 +608,11 @@ export function SceneContents({
           surfaceBounds: bounds,
           renderObjects,
           timelineVisibility: timelineEnabled ? timelineOwner : undefined,
+          timelineLightIds: new Set(
+            visibilitySource?.tracks
+              .filter(({ target }) => target.kind === "light")
+              .map(({ target }) => target.id),
+          ),
           panorama,
           reviewAfter: after,
           capturePresentation: capture,
@@ -729,7 +752,7 @@ export function SceneContents({
                     owner: timelineOwner,
                     source: visibilitySource,
                     retainPresentedVisibility: !!heldDisplay,
-                    canSubmit: () => {
+                    canSubmit: (visibility) => {
                       const live = store.getState();
                       if (holding)
                         return live.sceneApplyHandoff?.held === presented;
@@ -742,6 +765,13 @@ export function SceneContents({
                           !live.sceneReview &&
                           !frameCapture.readPixelRequest()
                         );
+                      if (
+                        presented &&
+                        panorama &&
+                        visibility?.get(panorama.object.id) === true &&
+                        panoramas.get(presented)?.owner !== panorama.owner
+                      )
+                        return false;
                       return (
                         evidenceCurrent() &&
                         (!presented || ownsPresentation(presented))
@@ -916,15 +946,29 @@ export function SceneContents({
           >
             <Slot name="project.scene" />
           </FrameTrajectoryContext.Provider>
-          {!hasCustomLighting && (
-            <>
-              <ambientLight intensity={lighting.ambient} />
-              {/* Legacy project meshes did not cast or receive shadows. */}
-              <directionalLight
-                intensity={lighting.directional}
-                position={SCENE_DIRECTIONAL_LIGHT_POSITION}
-              />
-            </>
+          {visibilitySource?.tracks.some(
+            ({ target }) => target.kind === "light",
+          ) ? (
+            <TimelineDefaultLights
+              authoredVisible={!hasCustomLighting}
+              lightIds={(renderObjects ?? [])
+                .filter(({ light }) => light)
+                .map(({ id }) => id)}
+              ambient={lighting.ambient}
+              directional={lighting.directional}
+              direction={SCENE_DIRECTIONAL_LIGHT_POSITION}
+            />
+          ) : (
+            !hasCustomLighting && (
+              <>
+                <ambientLight intensity={lighting.ambient} />
+                {/* Legacy project meshes did not cast or receive shadows. */}
+                <directionalLight
+                  intensity={lighting.directional}
+                  position={SCENE_DIRECTIONAL_LIGHT_POSITION}
+                />
+              </>
+            )
           )}
         </TrajectoryPoseProvider>
       </SceneServicesProvider>
