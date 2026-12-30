@@ -3,11 +3,7 @@ import { Slot } from "@camera-path/slots";
 
 import { FrameTrajectoryContext } from "@camera-path/api/resources/use-displayed-trajectory";
 import { useEditorActions } from "@camera-path/actions";
-import {
-  useEditorTool,
-  useProjectId,
-  useUserSettings,
-} from "@camera-path/store";
+import { useEditorTool, useProjectId } from "@camera-path/store";
 import { useSceneReview } from "@camera-path/store/use-scene-review";
 import { usePendingScenePreview } from "@camera-path/store/use-pending-scene-preview";
 import { useSceneApplyHandoff } from "@camera-path/store/use-scene-apply-handoff";
@@ -15,20 +11,11 @@ import { useEditorStoreApi } from "@camera-path/store/store-provider";
 import type { ScenePresentation } from "@camera-path/store/editor-store";
 import {
   SceneSurfaceProvider,
-  useGaussianRenderingBackend,
   type SceneSurfaceBackground,
   type SceneSurfaceReady,
 } from "@camera-path/scene-runtime/surface";
-import { DEPTH_OF_FIELD_AUTOFOCUS_LAYER } from "@camera-path/render-pipeline";
 import { SceneServicesProvider } from "@camera-path/scene-runtime/viewport/scene-services-provider";
-import { SceneFrameCapture } from "@camera-path/scene-runtime/viewport/scene-frame-capture";
-import {
-  ViewportTimelineFrame,
-  type ViewportTimelineSource,
-} from "@camera-path/scene-runtime/viewport/viewport-timeline-frame";
-import { resolveViewportTimelineVisibility } from "@camera-path/scene-runtime/viewport/resolve-viewport-timeline-visibility";
-import { composeTimelinePresentation } from "@camera-path/trajectory-math";
-import { evaluateTimelineVisibility } from "@camera-path/trajectory-math/lib/evaluate-timeline-visibility";
+import { type ViewportTimelineSource } from "@camera-path/scene-runtime/viewport/viewport-timeline-frame";
 import { readViewportTimelineVisibility } from "./read-viewport-timeline-visibility";
 import { readScenePanorama } from "@camera-path/scene-runtime/viewport/read-scene-panorama";
 import { useViewportServices } from "@camera-path/scene-runtime/viewport/viewport-provider";
@@ -40,7 +27,6 @@ import type { CompiledTrajectory } from "@camera-path/types/trajectory";
 import type { ProjectedCompiledTrajectory } from "@camera-path/types/api";
 import { useThree } from "@react-three/fiber";
 import {
-  useCallback,
   useLayoutEffect,
   useMemo,
   useState,
@@ -49,19 +35,17 @@ import {
 import { frameSurface } from "./frame-surface";
 import { SceneHoverEffect } from "./scene-hover-effect";
 import { SceneSelectEffect } from "./scene-select-effect";
-import { SCENE_DIRECTIONAL_LIGHT_POSITION } from "../constants";
-import { selectSceneLighting } from "../selectors/select-scene-lighting";
 import { useSceneReviewLifetime } from "./use-scene-review-lifetime";
 import { areSceneAssetsReady } from "./are-scene-assets-ready";
 import { useCanonicalViewportFrame } from "./use-canonical-viewport-frame";
-import { readCommentFrameScope } from "./read-comment-frame-scope";
-import { readOrdinaryCommentScope } from "./read-ordinary-comment-scope";
-import { hasOrdinaryCommentSurface } from "./has-ordinary-comment-surface";
 import { useMobileScene } from "@camera-path/scene-runtime/viewport/use-mobile-scene";
 import { useProjectModelSources } from "./use-project-model-sources";
-import { TimelineDefaultLights } from "@camera-path/scene-runtime/viewport/timeline-default-lights";
-import { hasVisibleSceneLights } from "@camera-path/types/has-visible-scene-lights";
-const PICK_LAYERS = [DEPTH_OF_FIELD_AUTOFOCUS_LAYER] as const;
+import { useSceneSuccessorReadiness } from "./use-scene-successor-readiness";
+import { useSceneRenderBackend } from "./use-scene-render-backend";
+import { useSceneTimelineOwner } from "./use-scene-timeline-owner";
+import { SceneViewportCapture } from "./scene-viewport-capture";
+import { SceneDefaultLighting } from "./scene-default-lighting";
+import { createScenePresentationAuthority } from "./create-scene-presentation-authority";
 const EMPTY_BOUNDS = {};
 export function SceneContents({
   background,
@@ -75,12 +59,9 @@ export function SceneContents({
   depthSupported?: boolean;
 }) {
   const camera = useThree((s) => s.camera);
-  const scene = useThree((s) => s.scene);
-  const invalidate = useThree((s) => s.invalidate);
-  const { orbitCamera, frameCapture, setMessage } = useViewportServices();
+  const { orbitCamera, frameCapture } = useViewportServices();
   const store = useEditorStoreApi();
   const projectId = useProjectId();
-  const lighting = selectSceneLighting(dark);
   const modelSources = useProjectModelSources(projectId);
   const ownedReview = useSceneReview();
   const pending = usePendingScenePreview();
@@ -133,7 +114,6 @@ export function SceneContents({
     orbit: interactive,
   });
   const {
-    recordSceneReviewFrame,
     invalidateSceneReviewFrame,
     suspendPendingSceneFrameForCapture,
     setSceneReviewNotice,
@@ -142,7 +122,6 @@ export function SceneContents({
     failPendingSceneAsset,
     failSceneApplyAsset,
     readPendingSceneRenderObjects,
-    completeSceneApplyHandoff,
   } = useEditorActions();
   const canShowPending =
     !review &&
@@ -190,97 +169,26 @@ export function SceneContents({
     new Map<ScenePresentation, { owner: string }>(),
   );
   const {
-    source: successorVisibilitySource,
-    malformed: malformedSuccessorVisibility,
-  } = useMemo(() => {
-    let malformed = false;
-    const source =
-      successor && canonicalBase?.etag === canonicalEtag
-        ? readViewportTimelineVisibility({
-            projectId,
-            etag: canonicalEtag,
-            saved: canonicalBase?.objects,
-            displayed: replacementObjects,
-            presentation: successor,
-            trajectory: authoritativeTrajectory,
-            onMalformed: () => {
-              malformed = true;
-            },
-          })
-        : undefined;
-    return { source, malformed };
-  }, [
-    authoritativeTrajectory,
+    successorVisibilitySource,
+    malformedSuccessorVisibility,
+    stagedVisibility,
+    successorPanorama,
+    successorAssetsReady,
+    sampleStagedVisibility,
+    showingSuccessor,
+    setTakeover,
+  } = useSceneSuccessorReadiness({
+    projectId,
+    successor,
     canonicalBase,
     canonicalEtag,
-    projectId,
+    canonicalObjects,
     replacementObjects,
-    successor,
-  ]);
-  const tracksStagedVisibility = !!successorVisibilitySource;
-  // Only a staged timeline candidate needs React to follow seeks. The drawn
-  // side still reads the clock directly at native submission.
-  const subscribeStagedElapsed = useCallback(
-    (notify: () => void) =>
-      tracksStagedVisibility ? store.subscribe(notify) : () => {},
-    [store, tracksStagedVisibility],
-  );
-  const stagedElapsed = useSyncExternalStore(
-    subscribeStagedElapsed,
-    () => (tracksStagedVisibility ? store.getState().playback.elapsed : 0),
-    () => 0,
-  );
-  function sampleStagedVisibility(elapsedSeconds: number) {
-    if (!successorVisibilitySource) return;
-    return resolveViewportTimelineVisibility(
-      successorVisibilitySource.objects,
-      composeTimelinePresentation(
-        evaluateTimelineVisibility(successorVisibilitySource, elapsedSeconds) ??
-          [],
-      ),
-    );
-  }
-  function readSuccessorPanorama(visibility?: ReadonlyMap<string, boolean>) {
-    return successor
-      ? readScenePanorama(
-          replacementObjects,
-          successor,
-          canonicalObjects,
-          undefined,
-          visibility,
-        )
-      : undefined;
-  }
-  const stagedVisibility = sampleStagedVisibility(stagedElapsed);
-  const successorPanorama = readSuccessorPanorama(stagedVisibility);
-  function successorAssetsReady(visibility?: ReadonlyMap<string, boolean>) {
-    const required = readSuccessorPanorama(visibility);
-    return (
-      !!successor &&
-      areSceneAssetsReady(
-        successor,
-        assetBounds.get(successor) ?? EMPTY_BOUNDS,
-        !!required &&
-          required.owner === successorPanorama?.owner &&
-          panoramas.get(successor)?.owner === required.owner,
-        visibility,
-      )
-    );
-  }
-  const successorReady =
-    successorCurrent && successorAssetsReady(stagedVisibility);
-  useLayoutEffect(() => {
-    if (successorReady) invalidate();
-  }, [invalidate, successor, successorReady]);
-  const [takeover, setTakeover] = useState<{
-    successor: ScenePresentation;
-    panoramaOwner?: string;
-  }>();
-  if (takeover && takeover.successor !== successor) setTakeover(undefined);
-  const showingSuccessor =
-    successorReady &&
-    takeover?.successor === successor &&
-    takeover?.panoramaOwner === successorPanorama?.owner;
+    authoritativeTrajectory,
+    assetBounds,
+    panoramas,
+    successorCurrent,
+  });
   const virtual = showingSuccessor
     ? successor
     : (handoff?.held ?? normalPreview ?? heldDisplay ?? undefined);
@@ -427,8 +335,6 @@ export function SceneContents({
         visibilitySource?.tracks.find(({ target }) => target.kind === "skybox")
           ?.target.id,
       );
-  const hasCustomLighting = hasVisibleSceneLights(renderObjects);
-  const { gaussianDpr } = useUserSettings();
   useSceneReviewLifetime(canEdit, userId, loading, depthSupported);
   useLayoutEffect(() => {
     function suspendForCapture() {
@@ -442,9 +348,6 @@ export function SceneContents({
     return unsubscribe;
   }, [frameCapture, store, suspendPendingSceneFrameForCapture]);
   const [orbitTarget, setOrbitTarget] = useState<Vec3>([0, 0, 0]);
-  const [bounds, setBounds] = useState<
-    Record<string, SceneSurfaceReady["bounds"]>
-  >({});
   if (
     [...assetBounds.keys()].some(
       (stamp) => stamp !== presented && stamp !== successor,
@@ -484,116 +387,38 @@ export function SceneContents({
       (!!authoritativeTrajectory &&
         frameTrajectory === authoritativeTrajectory));
 
-  function ownsPresentation(stamp: ScenePresentation) {
-    const state = store.getState();
-    if (state.sceneApplyHandoff)
-      return (
-        state.sceneApplyHandoff.held === stamp ||
-        state.sceneApplyHandoff.successor === stamp
-      );
-    return stamp === capture
-      ? pixelRequest === frameCapture.readPixelRequest() &&
-          !state.sceneReview &&
-          evidenceCurrent()
-      : (state.sceneReview?.after ??
-          state.pendingScenePreview?.presentation ??
-          (!state.heldCommentAfterCameraOnly && state.heldCommentAfter)) ===
-          stamp;
-  }
-  function ownsSuccessorCandidate(stamp: ScenePresentation) {
-    const state = store.getState();
-    const current = state.sceneApplyHandoff;
-    return (
-      stamp === successor &&
-      current?.successor === stamp &&
-      current.held === handoff?.held &&
-      current.assetRetry === handoff?.assetRetry &&
-      state.pendingScenePreview?.presentation === stamp
-    );
-  }
-  function ownsSuccessor(stamp: ScenePresentation) {
-    return ownsSuccessorCandidate(stamp) && evidenceCurrent();
-  }
-  function readPublishedSuccessor() {
-    const state = store.getState();
-    const receipt = state.pendingScenePreview?.publishedApply;
-    return !state.sceneApplyHandoff &&
-      !!receipt &&
-      receipt.successor === successor &&
-      receipt.retry === handoff?.assetRetry
-      ? receipt
-      : undefined;
-  }
-  function observePublishedModelRetirement(retire: () => void) {
-    return frameCapture.observeRendererSession(() => {
-      // The former provisional graph can still be mounted after native ack.
-      if (readPublishedSuccessor()?.rendererCurrent() === false) retire();
-    });
-  }
-  function canRecoverSuccessorModel(id: string) {
-    if (
-      !successor ||
-      !successorCurrent ||
-      malformedSuccessorVisibility ||
-      !ownsSuccessor(successor)
-    )
-      return false;
-    if (!successorVisibilitySource)
-      return (
-        resolveViewportTimelineVisibility(
-          replacementObjects ?? successor.objects,
-        ).get(id) === true
-      );
-    const elapsed = store.getState().playback.elapsed;
-    return (
-      Number.isFinite(elapsed) &&
-      elapsed >= 0 &&
-      sampleStagedVisibility(elapsed)?.get(id) === true
-    );
-  }
-  const [depthRequests, setDepthRequests] = useState<Record<string, boolean>>(
-    {},
+  const {
+    ownsPresentation,
+    ownsSuccessorCandidate,
+    ownsSuccessor,
+    readPublishedSuccessor,
+    observePublishedModelRetirement,
+    canRecoverSuccessorModel,
+  } = createScenePresentationAuthority({
+    store,
+    frameCapture,
+    pixelRequest,
+    capture,
+    evidenceCurrent,
+    successor,
+    handoff,
+    successorCurrent,
+    malformedSuccessorVisibility,
+    successorVisibilitySource,
+    replacementObjects,
+    sampleStagedVisibility,
+  });
+  const { backend, bounds, reportBounds, requestDepth, radius } =
+    useSceneRenderBackend(frameBackground, depthSupported);
+  const {
+    timelineOwner,
+    timelineEnabled,
+    canonicalVisibilityMayAffectCapture,
+  } = useSceneTimelineOwner(
+    backend,
+    visibilitySource,
+    savedTrajectory.data?.data,
   );
-  // Services are imperative registrations: stable identity prevents teardown on frame updates.
-  const [reportBounds] = useState(
-    () => (id: string, value: SceneSurfaceReady["bounds"] | null) =>
-      setBounds((previous) => {
-        const next = { ...previous };
-        if (value) next[id] = value;
-        else delete next[id];
-        return next;
-      }),
-  );
-  const [requestDepth] = useState(
-    () => (id: string, enabled: boolean) =>
-      setDepthRequests((previous) =>
-        previous[id] === enabled ? previous : { ...previous, [id]: enabled },
-      ),
-  );
-  const backend = useGaussianRenderingBackend(
-    frameBackground,
-    gaussianDpr,
-    depthSupported && Object.values(depthRequests).some(Boolean),
-    PICK_LAYERS,
-  );
-  const timelineOwner = useMemo(
-    () => new ViewportTimelineFrame(scene, backend),
-    [scene, backend],
-  );
-  const [timelineEnabled, setTimelineEnabled] = useState(!!visibilitySource);
-  // Retain the submitter after disable/removal until it can restore authored
-  // pixels and ordinary picking together, even across a pending Spark sort.
-  if (visibilitySource && !timelineEnabled) setTimelineEnabled(true);
-  const canonicalVisibilityMayAffectCapture =
-    savedTrajectory.data?.data.timeline?.visibility_tracks?.some(
-      (track) => track.enabled !== false && track.keys.length > 0,
-    ) === true ||
-    savedTrajectory.data?.data.timeline?.fade_in_tracks?.some(
-      (track) => track.enabled !== false,
-    ) === true;
-  const radius = Object.values(bounds).length
-    ? Math.max(...Object.values(bounds).map((b) => b.radius))
-    : null;
   return (
     <SceneSurfaceProvider backend={backend} modelSources={modelSources}>
       <SceneServicesProvider
@@ -742,198 +567,53 @@ export function SceneContents({
         }}
       >
         <TrajectoryPoseProvider trajectory={frameTrajectory ?? null}>
-          <SceneFrameCapture
-            webGlFxaa
-            canonicalVisibilityMayAffectCapture={
-              canonicalVisibilityMayAffectCapture
-            }
-            timeline={
-              timelineEnabled
-                ? {
-                    owner: timelineOwner,
-                    source: visibilitySource,
-                    retainPresentedVisibility: !!heldDisplay,
-                    canSubmit: (visibility) => {
-                      const live = store.getState();
-                      if (holding)
-                        return live.sceneApplyHandoff?.held === presented;
-                      if (heldDisplay)
-                        return (
-                          live.heldCommentAfter === heldDisplay &&
-                          !live.heldCommentAfterCameraOnly &&
-                          !live.pendingScenePreview &&
-                          !live.sceneApplyHandoff &&
-                          !live.sceneReview &&
-                          !frameCapture.readPixelRequest()
-                        );
-                      if (
-                        presented &&
-                        panorama &&
-                        visibility?.get(panorama.object.id) === true &&
-                        panoramas.get(presented)?.owner !== panorama.owner
-                      )
-                        return false;
-                      return (
-                        evidenceCurrent() &&
-                        (!presented || ownsPresentation(presented))
-                      );
-                    },
-                    capturePickAuthority: () => {
-                      const { commentSurfaceEpoch } = store.getState();
-                      return () => {
-                        const live = store.getState();
-                        return (
-                          !heldBridge &&
-                          !live.heldCommentAfter &&
-                          live.commentSurfaceEpoch === commentSurfaceEpoch
-                        );
-                      };
-                    },
-                    readElapsedSeconds: () => store.getState().playback.elapsed,
-                    report: (text) =>
-                      setMessage(
-                        "timeline.visibility",
-                        text ? { text, error: true } : null,
-                      ),
-                  }
-                : undefined
-            }
-            after={after}
-            backgroundOverride={colorOverride ?? undefined}
-            fallbackBackground={`rgb(${background
-              .slice(0, 3)
-              .map((value) => Math.round(value * 255))
-              .join(" ")})`}
-            vignette={appearance?.vignette}
-            trajectory={frameTrajectory ?? null}
-            // Stamp the sampled graph as read-only, even if the bridge ends
-            // between frame admission and the completed native draw.
-            readOnlyReview={!!review || !!heldBridge}
-            captureOnly={!!capture}
-            readCommentScope={(selection) =>
-              canEdit
-                ? readCommentFrameScope(store, projectId, selection)
-                : undefined
-            }
-            readOrdinaryCommentScope={(selection) =>
-              canEdit ? readOrdinaryCommentScope(store, selection) : undefined
-            }
-            canRetainOrdinaryPhoto={() =>
-              canEdit && hasOrdinaryCommentSurface(store.getState(), mobile)
-            }
-            observeOrdinaryPhotoSurface={store.subscribe}
-            canCopyAdmittedComparison={(side, visibility) =>
-              !!side &&
-              canEdit &&
-              !review &&
-              !handoff &&
-              !heldBridge &&
-              !store.getState().heldCommentAfter &&
-              after === side &&
-              presentedAssetsReady(visibility) &&
-              !!canonicalBase &&
-              ownsPresentation(side) &&
-              evidenceCurrent()
-            }
-            pixelsReadyFor={
-              pixelRequest &&
-              presented &&
-              (capture || comparisonCaptureReady) &&
-              assetsReady
-                ? { request: pixelRequest, presentation: presented }
-                : undefined
-            }
-            canCopyPixels={({ request, presentation }, drawnTrajectory) =>
-              request === pixelRequest &&
-              assetsReady &&
-              (!request.comment || canEdit) &&
-              presentation === presented &&
-              drawnTrajectory === (frameTrajectory ?? null) &&
-              (capture
-                ? ownsPresentation(capture)
-                : comparisonCaptureReady &&
-                  ownsPresentation(presentation) &&
-                  evidenceCurrent())
-            }
-            canSubmitSuccessor={
-              showingSuccessor && successor
-                ? (visibility) =>
-                    ownsSuccessor(successor) && successorAssetsReady(visibility)
-                : undefined
-            }
-            readyHandoff={successorCurrent ? successor : undefined}
-            onHandoffFrame={(stamp, displayed) => {
-              if (!ownsSuccessor(stamp)) return;
-              // Readiness on a held frame permits the swap. Only a completed
-              // frame of the exact successor can restore write eligibility.
-              if (displayed && showingSuccessor) {
-                const rendererCurrent = frameCapture.capturePresentedRenderer();
-                if (rendererCurrent)
-                  completeSceneApplyHandoff(stamp, rendererCurrent);
-              } else if (
-                !showingSuccessor &&
-                successorAssetsReady(
-                  sampleStagedVisibility(store.getState().playback.elapsed),
-                )
-              )
-                setTakeover({
-                  successor: stamp,
-                  panoramaOwner: successorPanorama?.owner,
-                });
+          <SceneViewportCapture
+            frame={{
+              background,
+              colorOverride,
+              appearance,
+              frameTrajectory,
+              after,
+              presented,
+              capture,
+              heldBridge,
+              heldDisplay,
+              review,
+              pending,
+              handoff,
+              holding,
+              exactNormalAfter,
+              panorama,
+              panoramas,
             }}
-            onReducedFrame={(stamp) => {
-              if (
-                !handoff &&
-                !heldBridge &&
-                !store.getState().heldCommentAfter &&
-                stamp === after &&
-                ownsPresentation(stamp)
-              )
-                invalidateSceneReviewFrame(stamp);
+            admission={{
+              canEdit,
+              mobile,
+              canonicalBase,
+              pixelRequest,
+              comparisonCaptureReady,
+              assetsReady,
+              ownsPresentation,
+              evidenceCurrent,
+              presentedAssetsReady,
             }}
-            onReviewFrame={(
-              stamp,
-              trajectory,
-              rendererCurrent,
-              visibility,
-              drawnSource,
-            ) => {
-              if (
-                !pixelRequest &&
-                !frameCapture.readPixelRequest() &&
-                !handoff &&
-                !heldBridge &&
-                !store.getState().heldCommentAfter &&
-                stamp === after &&
-                ownsPresentation(stamp)
-              ) {
-                const ready = presentedAssetsReady(visibility);
-                if (
-                  exactNormalAfter &&
-                  ready &&
-                  drawnSource === visibilitySource &&
-                  evidenceCurrent()
-                ) {
-                  if (drawnSource) {
-                    if (
-                      drawnVisibility?.presentation !== stamp ||
-                      drawnVisibility.source !== drawnSource
-                    )
-                      setDrawnVisibility({
-                        presentation: stamp,
-                        source: drawnSource,
-                      });
-                  } else if (drawnVisibility) setDrawnVisibility(undefined);
-                }
-                if (visibility && !ready && pending?.rendered)
-                  invalidateSceneReviewFrame(stamp);
-                recordSceneReviewFrame(
-                  stamp,
-                  ready,
-                  trajectory,
-                  rendererCurrent,
-                );
-              }
+            timelineState={{
+              timelineEnabled,
+              timelineOwner,
+              visibilitySource,
+              canonicalVisibilityMayAffectCapture,
+              drawnVisibility,
+              setDrawnVisibility,
+            }}
+            successorFrame={{
+              showingSuccessor,
+              successor,
+              successorCurrent,
+              ownsSuccessor,
+              successorAssetsReady,
+              sampleStagedVisibility,
+              successorPanorama,
+              setTakeover,
             }}
           />
           <SceneHoverEffect />
@@ -947,30 +627,11 @@ export function SceneContents({
           >
             <Slot name="project.scene" />
           </FrameTrajectoryContext.Provider>
-          {visibilitySource?.tracks.some(
-            ({ target }) => target.kind === "light",
-          ) ? (
-            <TimelineDefaultLights
-              authoredVisible={!hasCustomLighting}
-              lightIds={(renderObjects ?? [])
-                .filter(({ light }) => light)
-                .map(({ id }) => id)}
-              ambient={lighting.ambient}
-              directional={lighting.directional}
-              direction={SCENE_DIRECTIONAL_LIGHT_POSITION}
-            />
-          ) : (
-            !hasCustomLighting && (
-              <>
-                <ambientLight intensity={lighting.ambient} />
-                {/* Legacy project meshes did not cast or receive shadows. */}
-                <directionalLight
-                  intensity={lighting.directional}
-                  position={SCENE_DIRECTIONAL_LIGHT_POSITION}
-                />
-              </>
-            )
-          )}
+          <SceneDefaultLighting
+            dark={dark}
+            renderObjects={renderObjects}
+            visibilitySource={visibilitySource}
+          />
         </TrajectoryPoseProvider>
       </SceneServicesProvider>
     </SceneSurfaceProvider>

@@ -40,6 +40,12 @@ CommentSceneObjectId = Annotated[
 
 
 CommentPosition = tuple[FiniteFloat, FiniteFloat, FiniteFloat]
+# Keep elapsed seconds within the range that can round to exact integer
+# milliseconds in the browser (Number.MAX_SAFE_INTEGER / 1000).
+MAX_COMMENT_ELAPSED_SECONDS = 9_007_199_254_740.99
+CommentElapsedSeconds = Annotated[
+    FiniteFloat, Field(ge=0, le=MAX_COMMENT_ELAPSED_SECONDS, strict=True)
+]
 
 
 @with_config(ConfigDict(extra="forbid", json_schema_extra={"minProperties": 1}))
@@ -55,6 +61,11 @@ class CommentPinCreate(BaseModel):
     text: CommentText
     position: CommentPosition
     scene_object_id: CommentSceneObjectId = None
+    elapsed_seconds: CommentElapsedSeconds | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+        description="Elapsed project seconds at placement, when a timeline frame was picked.",
+    )
 
 
 class CommentPin(CommentPinCreate):
@@ -106,6 +117,7 @@ def to_pin(row: CommentPinRecord, text: str) -> CommentPin:
         text=text,
         status=row.status,
         scene_object_id=row.scene_object_id,
+        elapsed_seconds=row.elapsed_seconds,
         preview_proposal_id=row.proposal_id if row.preview_origin else None,
     )
 
@@ -174,6 +186,7 @@ async def insert_pin(
         id=pin_id,
         project_id=project_id,
         position=Vector3(*data.position),
+        elapsed_seconds=data.elapsed_seconds,
         scene_object_id=scene_object_id,
         proposal_id=preview_hit.proposal_id if preview_hit is not None else None,
         preview_origin=preview_hit is not None,

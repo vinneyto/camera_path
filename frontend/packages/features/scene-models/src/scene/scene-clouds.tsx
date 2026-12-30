@@ -396,6 +396,10 @@ export function SceneClouds({
             return;
           }
           if (!groupCurrent && !timelineCurrent) return handler(hit, event);
+          const assembledPosition = timelineCurrent
+            ? timelineCurrent.toAssembled?.(hit.position)
+            : mapGroupPresentationPoint(hit.position, offset, "assembled");
+          if (!assembledPosition) return blockCommentPlacement(event);
           // Resolve ownership from the placement, not the intersected mesh,
           // asset, or group selection ID. Only then change coordinate spaces.
           handler(
@@ -405,11 +409,12 @@ export function SceneClouds({
               groupCommentPlacement: {
                 isCurrent: () =>
                   (groupCurrent?.() ?? true) && (timelineCurrent?.() ?? true),
-                assembledPosition: mapGroupPresentationPoint(
-                  hit.position,
-                  offset,
-                  "assembled",
-                ),
+                assembledPosition,
+                ...(timelineCurrent && {
+                  isWritable: () =>
+                    (groupCurrent?.() ?? true) &&
+                    timelineCurrent.retainsContact(),
+                }),
               },
             },
             event,

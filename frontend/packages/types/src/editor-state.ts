@@ -1,4 +1,4 @@
-import type { LibraryAsset } from "./api";
+import type { CommentSceneView, LibraryAsset } from "./api";
 import type { PathPosition } from "./path-position";
 import type { Vec3 } from "./project";
 export type EditorTool =
@@ -8,7 +8,12 @@ export type SceneSelectionTarget =
 export type DesktopCommentPanelSide = "left" | "right";
 export const MAX_COMMENT_TEXT_LENGTH = 2000;
 type BrowserCommentDraft = { readonly id: string; readonly text: string };
+export type CommentPlacementFrame = Readonly<{
+  elapsedSeconds: number;
+  sceneView?: CommentSceneView;
+}>;
 type GroupSurfaceDraft = {
+  placementFrame?: CommentPlacementFrame;
   /** Client-only validity of the exact assembled point picked on a group part. */
   placementCurrent?: () => boolean;
 };

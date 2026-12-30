@@ -40,6 +40,48 @@ def test_fade_track_uses_saved_mesh_and_project_revision(editor):
     assert compiled["stale_fade_in_tracks"] == [fade]
 
 
+def test_drop_track_defaults_and_preserves_fade_and_native_visibility(editor):
+    advertised = editor.request("GET", "/api/v1/capabilities/project-timeline", auth=False).json()
+    assert advertised["native_visibility_tracks"] is True
+    assert advertised["drop_in_tracks"] is True
+    project = editor.project("Drop-in")
+    mesh = project.mutate(
+        "POST", "/scene-objects", 201, json={"primitive": '{"type":"cube"}'}
+    ).json()
+    target = {"kind": "placement", "id": mesh["id"]}
+    interval = {"target": target, "start_seconds": 2, "duration_seconds": 3}
+    fade = {"kind": "fade_in", **interval}
+    drop = {"kind": "drop_in", "distance_metres": 3, **interval}
+    label = project.mutate(
+        "POST", "/scene-text-labels", 201, json={"text": "Label", "position": [1, 2, 3]}
+    ).json()
+    written = project.mutate(
+        "PATCH",
+        "/timeline",
+        json={
+            "fade_in_tracks": [fade],
+            "visibility_tracks": [
+                {
+                    "property": "visible",
+                    "target": {"kind": "text_label", "id": label["id"]},
+                    "keys": [{"id": "hide", "time_seconds": 2, "value": False}],
+                }
+            ],
+        },
+    ).json()
+    project.mutate(
+        "PATCH", "/timeline", 422, json={"drop_in_tracks": [{**drop, "direction": [0, 0, 0]}]}
+    )
+    result = project.mutate("PATCH", "/timeline", json={"drop_in_tracks": [drop]}).json()
+    assert result["timeline"]["drop_in_tracks"] == [
+        {**drop, "enabled": True, "direction": [0, 1, 0]}
+    ]
+    assert result["timeline"]["fade_in_tracks"] == [{**fade, "enabled": True}]
+    assert result["timeline"]["visibility_tracks"] == written["timeline"]["visibility_tracks"]
+    assert project.get("/trajectory/compiled").json()["timeline"] == result["timeline"]
+    assert project.get("/scene-objects").json() == [mesh]
+
+
 def test_fade_interval_can_end_at_the_exact_decimal_clock_endpoint(editor):
     project = editor.project("Decimal fade")
     mesh = project.mutate(
