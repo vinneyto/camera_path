@@ -47,3 +47,5 @@ export {
   GROUP_FOCUS_FOG_COLOR,
   GROUP_FOCUS_FOG_STRENGTH,
 } from "./group-focus-layer";
+
+export { createWebGlFxaa } from "./create-webgl-fxaa";

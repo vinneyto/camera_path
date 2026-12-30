@@ -116,7 +116,16 @@ export async function verifyTimelineReview({ browser, origin, token, config }) {
     assert.equal(await canvasColor(), "", "Before viewport background");
     allowApply = true;
     await apply.click();
-    await page.getByText("Scene proposal applied.", { exact: true }).waitFor();
+    const appliedNotice = page.getByText("Scene proposal applied.", {
+      exact: true,
+    });
+    await appliedNotice.waitFor();
+    // The notification covers the canvas and can expire between the two screenshots.
+    await appliedNotice
+      .locator("..")
+      .getByRole("button", { name: "Dismiss" })
+      .click();
+    await appliedNotice.waitFor({ state: "hidden" });
     const applied = await fetch(`${backend}${lidarPath}`, { headers: auth });
     assert.equal(applied.headers.get("ETag"), '"14"');
     assert.deepEqual(await applied.json(), { lidar_keyframe: null });
