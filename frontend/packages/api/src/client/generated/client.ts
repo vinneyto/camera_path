@@ -17971,6 +17971,7 @@ export const getGetSceneHistoryUrl = (projectId: string,) => {
 }
 
 /**
+ * Read your Undo and Redo stacks at the returned project revision.
  * @summary Get your scene edit history
  */
 export const getSceneHistory = async (projectId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<getSceneHistoryResponse> => {
@@ -18116,6 +18117,7 @@ export const getReplaySceneEditUrl = (projectId: string,) => {
 }
 
 /**
+ * Replay the exact head of the requested stack against the supplied project revision. Conflicting edits are rejected without changing the scene or either stack. An agent key must have destructive permission if this direction removes data; only an editor session can replay applied comment proposals.
  * @summary Undo or redo your latest scene edit
  */
 export const replaySceneEdit = async (projectId: string,

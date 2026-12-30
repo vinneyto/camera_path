@@ -7,47 +7,75 @@ import {
   replaySceneEdit,
 } from "@camera-path/api/client/generated/client";
 import {
+  ApiError,
   getLatestObservedProjectRevision,
   observeProjectRevision,
+  rememberProjectRevision,
 } from "@camera-path/api/client/orval-fetch";
 import { useAuth } from "@camera-path/api/identity/auth-provider";
+import { SCENE_HISTORY_SESSION_HEADER } from "@camera-path/api/identity/scene-history-session";
 import { useMobileScene } from "@camera-path/scene-runtime/viewport/use-mobile-scene";
-import {
-  useEditorTool,
-  useDesktopCommentSelection,
-  useSceneReviewActive,
-} from "@camera-path/store";
+import { readDesktopCommentSelection } from "@camera-path/store/read-desktop-comment-selection";
+import { useEditorStoreApi } from "@camera-path/store/store-provider";
+import type { SceneHistory } from "@camera-path/types/api";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useSyncExternalStore } from "react";
+import { useLayoutEffect, useRef, useSyncExternalStore } from "react";
 
 export function useSceneHistoryShortcuts(projectId: string, active: boolean) {
-  const { canEdit, userId } = useAuth();
+  const { canEdit, editorSettingsAuth } = useAuth();
+  const authority = useSyncExternalStore(
+    editorSettingsAuth.subscribe,
+    editorSettingsAuth.read,
+    editorSettingsAuth.read,
+  );
+  const sessionId = authority.kind === "editor" ? authority.sessionId : null;
   const client = useQueryClient();
+  const store = useEditorStoreApi();
   const mobile = useMobileScene();
   const allowed = useSceneWriteGuard();
-  const { activeTool } = useEditorTool();
-  const reviewing = useSceneReviewActive();
-  const composing = useDesktopCommentSelection();
   const busy = useRef(false);
   const revision = useSyncExternalStore(
     (listener) => observeProjectRevision(projectId, listener),
     () => getLatestObservedProjectRevision(projectId),
     () => -1,
   );
-  const enabled = active && canEdit && !!userId && !mobile;
-  const history = useQuery({
-    queryKey: [...getGetSceneHistoryQueryKey(projectId), userId, revision],
+  const enabled = active && canEdit && !!sessionId && !mobile;
+  type ReviewedHistory = { authority: typeof authority; history: SceneHistory };
+  useQuery<ReviewedHistory | null>({
+    queryKey: [...getGetSceneHistoryQueryKey(projectId), sessionId, revision],
     queryFn: async ({ signal }) => {
-      const result = await getSceneHistory(projectId, { signal });
-      if (result.status !== 200)
-        throw new Error("Scene history is unavailable");
-      return result.data;
+      if (!sessionId || editorSettingsAuth.read() !== authority) return null;
+      try {
+        const result = await getSceneHistory(projectId, {
+          signal,
+          headers: { [SCENE_HISTORY_SESSION_HEADER]: sessionId },
+        });
+        if (
+          result.status !== 200 ||
+          signal.aborted ||
+          editorSettingsAuth.read() !== authority
+        )
+          return null;
+        return { authority, history: result.data };
+      } catch (error) {
+        // Replace rather than keep successful private data after scoped denial.
+        if (error instanceof ApiError && error.status === 401) return null;
+        throw error;
+      }
     },
+    retry: false,
+    // The accepted authority object is a lease, not deeply equal query data.
+    structuralSharing: false,
     enabled,
-  }).data;
+  });
 
-  useEffect(() => {
-    if (!enabled || reviewing || activeTool || composing || !history) return;
+  useLayoutEffect(() => {
+    if (!enabled || !sessionId) return;
+    const initiatingSession = sessionId;
+    let mounted = true;
+    function current() {
+      return mounted && editorSettingsAuth.read() === authority;
+    }
     function onKey(event: KeyboardEvent) {
       if (
         event.defaultPrevented ||
@@ -67,39 +95,81 @@ export function useSceneHistoryShortcuts(projectId: string, active: boolean) {
           )
       )
         return;
+      const state = store.getState();
+      if (
+        !current() ||
+        !allowed() ||
+        busy.current ||
+        client.isMutating() ||
+        state.tool.activeTool ||
+        readDesktopCommentSelection(state) ||
+        state.heldCommentAfter ||
+        state.sceneApplyHandoff ||
+        state.sceneReviewNotice?.kind === "pending" ||
+        state.sceneReviewNotice?.kind === "uncertain"
+      )
+        return;
+      const observed = getLatestObservedProjectRevision(projectId);
+      const key = [
+        ...getGetSceneHistoryQueryKey(projectId),
+        initiatingSession,
+        observed,
+      ];
+      const reviewed = client.getQueryData<ReviewedHistory | null>(key);
+      if (
+        reviewed?.authority !== authority ||
+        reviewed.history.revision !== observed
+      )
+        return;
       const direction = event.shiftKey ? "redo" : "undo";
-      const entry = history?.[direction][0];
-      if (!entry || !allowed() || busy.current) return;
+      const entry = reviewed.history[direction][0];
+      if (!entry) return;
       event.preventDefault();
       busy.current = true;
-      const refresh = () =>
-        client.invalidateQueries({
-          predicate: ({ queryKey }) =>
-            typeof queryKey[0] === "string" &&
-            (queryKey[0] === `/api/v1/projects/${projectId}` ||
-              queryKey[0].startsWith(`/api/v1/projects/${projectId}/`)),
-        });
       void replaySceneEdit(
         projectId,
         { entry_id: entry.id, direction },
-        { headers: { "If-Match": `"${history!.revision}"` } },
+        {
+          headers: {
+            "If-Match": `"${reviewed.history.revision}"`,
+            [SCENE_HISTORY_SESSION_HEADER]: initiatingSession,
+          },
+        },
       )
-        .catch(() => undefined)
-        .then(refresh)
+        .then((result) => {
+          if (current() && result.status === 200)
+            rememberProjectRevision(projectId, result.data.revision);
+        })
+        .catch((error: unknown) => {
+          if (current() && error instanceof ApiError && error.status === 401)
+            client.setQueryData(key, null);
+        })
+        .then(() => {
+          if (!current()) return;
+          return client.invalidateQueries({
+            predicate: ({ queryKey }) =>
+              typeof queryKey[0] === "string" &&
+              (queryKey[0] === `/api/v1/projects/${projectId}` ||
+                queryKey[0].startsWith(`/api/v1/projects/${projectId}/`)),
+          });
+        })
         .finally(() => {
           busy.current = false;
         });
     }
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    return () => {
+      mounted = false;
+      window.removeEventListener("keydown", onKey);
+    };
   }, [
-    activeTool,
     allowed,
+    authority,
     client,
-    composing,
+    editorSettingsAuth,
     enabled,
-    history,
     projectId,
-    reviewing,
+    sessionId,
+    store,
   ]);
 }

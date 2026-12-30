@@ -9,6 +9,10 @@ import {
   REVIEWED_COMMENT_SUFFIX,
 } from "@camera-path/api/identity/reviewed-comment-session";
 import { PROJECT_TIMELINE_SESSION_HEADER } from "@camera-path/api/identity/project-timeline-session";
+import {
+  SCENE_HISTORY_PATH,
+  SCENE_HISTORY_SESSION_HEADER,
+} from "@camera-path/api/identity/scene-history-session";
 
 import { proxyAuthentikRequest } from "./proxy-authentik-request";
 import { SESSION_COOKIE, sessionCookieOptions } from "./session-cookie";
@@ -24,7 +28,9 @@ export async function proxyApiRequest(
     /^\/api\/v1\/projects\/[^/]+\/comment-pins\/thread-receipts\/[^/]+$/.test(
       path,
     );
-  const cacheControl = commentReceipt ? "private, no-store" : "no-store";
+  const sessionBoundHistory = SCENE_HISTORY_PATH.test(path);
+  const cacheControl =
+    commentReceipt || sessionBoundHistory ? "private, no-store" : "no-store";
   const editorSettings = path === EDITOR_SETTINGS_PATH;
   const writing = !["GET", "HEAD", "OPTIONS"].includes(request.method);
   const origin = request.headers.get("origin");
@@ -87,6 +93,11 @@ export async function proxyApiRequest(
   const sessionBoundTimeline =
     request.method === "PATCH" &&
     /^\/api\/v1\/projects\/[^/]+\/timeline$/.test(path);
+  const historyUnauthorized = () =>
+    NextResponse.json(
+      { detail: "Could not verify the editor session for scene history." },
+      { status: 401, headers: { "Cache-Control": "private, no-store" } },
+    );
   const sessionUnverified = () =>
     NextResponse.json(
       sessionBoundTimeline
@@ -125,6 +136,16 @@ export async function proxyApiRequest(
     ))
   )
     return sessionUnverified();
+  if (
+    sessionBoundHistory &&
+    !(await verifyEditorSession(
+      backend,
+      token,
+      request.headers.get(SCENE_HISTORY_SESSION_HEADER),
+      request.signal,
+    ))
+  )
+    return historyUnauthorized();
   const target = new URL(
     (reviewedComment ? canonicalPath : path) + request.nextUrl.search,
     backend,
@@ -172,6 +193,8 @@ export async function proxyApiRequest(
   }
   // Upstream rechecks authentication itself. Revocation between the checks
   // must not clear a replacement cookie or expire the replacement editor UI.
+  if (sessionBoundHistory && upstream.status === 401)
+    return historyUnauthorized();
   if ((sessionBoundComment || sessionBoundTimeline) && upstream.status === 401)
     return sessionUnverified();
   const responseHeaders = new Headers({ "Cache-Control": cacheControl });

@@ -3,6 +3,7 @@ import {
   EDITOR_SETTINGS_PATH,
   EDITOR_SETTINGS_SESSION_HEADER,
 } from "@camera-path/api/identity/editor-settings-session";
+import { SCENE_HISTORY_SESSION_HEADER } from "@camera-path/api/identity/scene-history-session";
 import { proxyApiRequest } from "@host/server/proxy-api-request";
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -640,3 +641,51 @@ it("only sets the HttpOnly session cookie after code verification", async () => 
   expect(response.headers.get("set-cookie")).toContain("verified-jwt");
   expect(response.headers.get("set-cookie")).toContain("HttpOnly");
 });
+
+it.each(["GET", "POST"])(
+  "isolates %s scene history requests to the initiating cookie",
+  async (method) => {
+    const path = `/api/v1/projects/p/scene-history${method === "POST" ? "/replay" : ""}`;
+    const request = () =>
+      new NextRequest(`${origin}${path}`, {
+        method,
+        headers: {
+          origin,
+          cookie: "camera-path-session=captured-cookie",
+          [SCENE_HISTORY_SESSION_HEADER]: sessionId,
+          "If-Match": '"6"',
+        },
+        ...(method === "POST"
+          ? { body: '{"entry_id":5,"direction":"undo"}' }
+          : {}),
+      });
+
+    // Same editor with a replacement session cannot forward the retired request.
+    fetchMock.mockResolvedValueOnce(
+      Response.json({ session_id: replacementId }),
+    );
+    const mismatch = await proxyApiRequest(request());
+    expect(mismatch.status).toBe(401);
+    expect(mismatch.headers.get("Set-Cookie")).toBeNull();
+    expect(fetchMock).toHaveBeenCalledOnce();
+
+    fetchMock.mockClear();
+    fetchMock
+      .mockResolvedValueOnce(Response.json({ session_id: sessionId }))
+      .mockResolvedValueOnce(Response.json({}, { status: 401 }));
+    const retired = await proxyApiRequest(request());
+    expect(retired.status).toBe(401);
+    expect(retired.headers.get("Set-Cookie")).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const [[check, checked], [forward, forwarded]] = fetchMock.mock.calls;
+    expect(String(check)).toBe(`${backend}/api/v1/auth/session`);
+    expect(String(forward)).toBe(`${backend}${path}`);
+    expect(new Headers(checked?.headers).get("Authorization")).toBe(
+      "Bearer captured-cookie",
+    );
+    const headers = new Headers(forwarded?.headers);
+    expect(headers.get("Authorization")).toBe("Bearer captured-cookie");
+    expect(headers.get("If-Match")).toBe('"6"');
+    expect(headers.has(SCENE_HISTORY_SESSION_HEADER)).toBe(false);
+  },
+);
