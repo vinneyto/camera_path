@@ -47,6 +47,7 @@ export function SceneFrameCapture({
   canCopyPixels,
   canCopyAdmittedComparison,
   readCommentScope,
+  readCommentElapsed,
   readOrdinaryCommentScope,
   canRetainOrdinaryPhoto,
   observeOrdinaryPhotoSurface,
@@ -76,6 +77,7 @@ export function SceneFrameCapture({
     visibility?: EffectiveVisibility,
   ) => boolean;
   readCommentScope?: (selection?: object) => CommentFrameScope | undefined;
+  readCommentElapsed?: () => number | undefined;
   readOrdinaryCommentScope?: ReadOrdinaryCommentScope;
   canRetainOrdinaryPhoto?: () => boolean;
   observeOrdinaryPhotoSurface?: (listener: () => void) => () => void;
@@ -141,6 +143,7 @@ export function SceneFrameCapture({
     reduced?: boolean;
     visibility?: EffectiveVisibility;
     timelineSource?: ViewportTimelineSource;
+    commentElapsed?: number;
     pixelsReadyFor?: ReadyPixels;
     readyHandoff?: ScenePresentation;
   }>(undefined);
@@ -280,6 +283,7 @@ export function SceneFrameCapture({
         readOnlyReview,
         captureOnly,
         timelineSource: timeline?.source,
+        commentElapsed: readCommentElapsed?.(),
         pixelsReadyFor,
         readyHandoff,
       };
@@ -319,6 +323,7 @@ export function SceneFrameCapture({
     let retained: HTMLCanvasElement | undefined;
     let displayedView: CommentSceneView | undefined;
     let admittedView: CommentSceneView | undefined;
+    let admittedPixels: HTMLCanvasElement | undefined;
     function releasePhoto() {
       if (frameCapture.ownsRenderer(disconnect)) frameCapture.recordDisplayed();
       displayedView = undefined;
@@ -420,11 +425,10 @@ export function SceneFrameCapture({
       // The default preview uses the live camera. Pose/frame observers do
       // not need canonical pixels, while a historical review is isolated.
       if (!presented.readOnlyReview && !presented.reduced)
-        frameCapture.recordView(view);
+        frameCapture.recordView(view, presented.commentElapsed);
       if (presented.reduced) releaseAdmitted();
       if (
         !presented.reduced &&
-        !webGpuRenderer &&
         presented.timelineSource &&
         matchesLiveComparison(presented.after, presented.visibility)
       ) {
@@ -436,35 +440,60 @@ export function SceneFrameCapture({
           stamp &&
           pick &&
           pick.isCurrent() &&
-          gl.getContext().getContextAttributes()?.preserveDrawingBuffer &&
+          (webGpuRenderer ||
+            gl.getContext().getContextAttributes()?.preserveDrawingBuffer) &&
           !presented.readOnlyReview &&
           !presented.captureOnly
         ) {
           const shown = view;
-          admittedView = shown;
-          frameCapture.recordAdmittedCopy(
-            stamp,
-            () => {
-              if (
-                !rendererCurrent() ||
-                !matchesSize(shown) ||
-                readViewportPickPresentation(current.scene) !== pick ||
-                !pick.isCurrent()
-              )
-                throw new Error(
-                  "The admitted scene frame is no longer readable.",
+          if (webGpuRenderer) {
+            admittedPixels ??= canvas.ownerDocument.createElement("canvas");
+            // The compositor's current swap texture is only readable here.
+            try {
+              copySceneFrame(
+                canvas,
+                shown,
+                {},
+                { destination: admittedPixels, markerSource: false },
+              );
+            } catch {
+              admittedPixels.width = admittedPixels.height = 0;
+              admittedPixels = undefined;
+            }
+          }
+          const comparisonPixels = webGpuRenderer ? admittedPixels : canvas;
+          if (comparisonPixels) {
+            admittedView = shown;
+            frameCapture.recordAdmittedCopy(
+              stamp,
+              () => {
+                if (
+                  !rendererCurrent() ||
+                  !matchesSize(shown) ||
+                  readViewportPickPresentation(current.scene) !== pick ||
+                  !pick.isCurrent()
+                )
+                  throw new Error(
+                    "The admitted scene frame is no longer readable.",
+                  );
+                return copySceneFrame(
+                  comparisonPixels,
+                  shown,
+                  {
+                    backdrop:
+                      backgroundOverride ??
+                      (mask ? fallbackBackground : undefined),
+                    mask,
+                  },
+                  { markerSource: canvas },
                 );
-              return copySceneFrame(canvas, shown, {
-                backdrop:
-                  backgroundOverride ?? (mask ? fallbackBackground : undefined),
-                mask,
-              });
-            },
-            (side) =>
-              side === presented.after &&
-              readTimeline()?.source === presented.timelineSource &&
-              matchesLiveComparison(side, presented.visibility),
-          );
+              },
+              (side) =>
+                side === presented.after &&
+                readTimeline()?.source === presented.timelineSource &&
+                matchesLiveComparison(side, presented.visibility),
+            );
+          }
         }
       }
       if (captureOrdinary) {
@@ -569,6 +598,7 @@ export function SceneFrameCapture({
       finishWebGl.current = undefined;
       releaseOrdinaryPhoto.current = undefined;
       resize?.disconnect();
+      if (admittedPixels) admittedPixels.width = admittedPixels.height = 0;
       stopWatchingSurface?.();
       stopWatchingSession();
       releasePhoto();

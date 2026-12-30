@@ -1,7 +1,10 @@
 import type { GaussianCloudLoadProgress } from "@camera-path/scene-runtime/surface/model/gaussian-cloud-load-progress";
 import type { ThreeElement, ThreeEvent } from "@react-three/fiber";
 import type { Object3D } from "three";
-import type { CommentPreviewHit } from "@camera-path/types/editor-state";
+import type {
+  CommentPlacementFrame,
+  CommentPreviewHit,
+} from "@camera-path/types/editor-state";
 
 export type SceneSurfacePoint = [number, number, number];
 /** Display sRGB components in [0, 1], followed by alpha. */
@@ -15,6 +18,7 @@ export interface SceneSurfaceBounds {
 }
 
 export interface SceneSurfaceHit {
+  placementFrame?: CommentPlacementFrame;
   normal: SceneSurfacePoint;
   position: SceneSurfacePoint;
   /** Project instance that owns the intersected surface, if attributable. */
@@ -23,6 +27,7 @@ export interface SceneSurfaceHit {
   groupCommentPlacement?: {
     assembledPosition: SceneSurfacePoint;
     isCurrent: () => boolean;
+    isWritable?: () => boolean;
   };
   commentPreview?: CommentPreviewHit;
   /** Some splat raycasters return depth only. Resolve a local normal only for tools that need it. */

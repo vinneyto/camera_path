@@ -8,6 +8,10 @@ import { useCommentPinMutation } from "@camera-path/actions/mutations/comment-pi
 import { useAuth } from "@camera-path/api/identity/auth-provider";
 import { useCommentPins } from "@camera-path/api/resources/use-comment-pins";
 import { mapGroupPresentationPoint } from "@camera-path/scene-runtime/interaction/map-group-presentation-point";
+import {
+  mapTimelineCommentPoint,
+  useTimelineCommentOffsets,
+} from "@camera-path/scene-runtime/viewport/timeline-comment-offsets";
 import { useMobileScene } from "@camera-path/scene-runtime/viewport/use-mobile-scene";
 import { useGroupPresentationOffsets } from "@camera-path/scene-runtime/viewport/viewport-provider";
 import {
@@ -33,6 +37,7 @@ export function DesktopCommentOverlay() {
   const owner = canEdit ? userId : null;
   const selection = useDesktopCommentSelection();
   const offsets = useGroupPresentationOffsets();
+  const dropOffsets = useTimelineCommentOffsets();
   const review = useSceneReviewActive();
   const side = useDesktopCommentPanelSide();
   const pendingPosition = usePendingCommentConversionPosition(
@@ -168,7 +173,13 @@ export function DesktopCommentOverlay() {
           setDesktopCommentPanelSide(side === "left" ? "right" : "left"),
         position:
           position &&
-          mapGroupPresentationPoint(position, offsets?.get(placementId ?? "")),
+          mapTimelineCommentPoint(
+            mapGroupPresentationPoint(
+              position,
+              offsets?.get(placementId ?? ""),
+            ),
+            dropOffsets?.get(placementId ?? ""),
+          ),
         markerHalfExtent:
           MOBILE_POINT_MARKER_SELECTED_HALF_EXTENT[selection.kind],
         returnFocusId:

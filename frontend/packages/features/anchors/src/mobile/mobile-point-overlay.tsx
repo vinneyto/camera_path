@@ -55,10 +55,9 @@ export function MobilePointOverlay() {
   });
   const available =
     mobile &&
-    orbit &&
     idle &&
-    !playing &&
-    (selection?.kind !== "surface" || canEdit);
+    (selection?.kind === "comment" ||
+      (orbit && !playing && (selection?.kind !== "surface" || canEdit)));
   // Camera View and playback hide the sheet, not the exact pin owning the
   // comparison. Other ways of leaving the sheet still retire its selection.
   const presentingTrajectory =
@@ -72,7 +71,7 @@ export function MobilePointOverlay() {
       closeMobilePoint(selection);
   }, [available, closeMobilePoint, presentingTrajectory, selection]);
 
-  if (!available) return null;
+  if (!available || presentingTrajectory) return null;
   if (!selection) {
     return canEdit &&
       (submission.attempt ||

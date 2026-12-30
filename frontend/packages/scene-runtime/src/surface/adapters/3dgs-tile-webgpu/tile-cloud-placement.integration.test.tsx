@@ -39,8 +39,11 @@ import { vec3 } from "three/tsl";
 vi.mock("@camera-path/scene-runtime/viewport/viewport-provider", async () => {
   const { SceneEvents } =
     await import("@camera-path/scene-runtime/viewport/scene-events");
+  const { ViewportFrameCapture } =
+    await import("@camera-path/scene-runtime/viewport/viewport-frame-capture");
   const events = new SceneEvents();
-  return { useViewportServices: () => ({ events }) };
+  const frameCapture = new ViewportFrameCapture();
+  return { useViewportServices: () => ({ events, frameCapture }) };
 });
 
 // SceneGrid must use its WebGPU pre-splat layer, without creating a GPU renderer.

@@ -69,6 +69,7 @@ export interface NativeVisibilityGate {
     camera: Camera,
     requireCurrent: boolean,
     prepare: boolean,
+    requireTransforms?: boolean,
   ): boolean;
   draw(draw: () => void): void;
   /** After a failed exit, release auto-update and draw without stale native geometry. */

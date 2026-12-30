@@ -1,4 +1,11 @@
-import { Matrix4, Object3D, type BufferGeometry, type Material } from "three";
+import type { Vec3 } from "@camera-path/types/project";
+import {
+  Matrix4,
+  Vector3,
+  Object3D,
+  type BufferGeometry,
+  type Material,
+} from "three";
 import {
   viewportTimelineContactBases,
   viewportTimelinePlacements,
@@ -64,6 +71,36 @@ export function captureViewportPickGeometry(scene: Object3D) {
   }
   return {
     matches: (object: Object3D) => matchesPath(object),
+    retainsContact(object: Object3D, placement: Object3D) {
+      // Opening the composer can disable pointer eligibility and a seek can
+      // change world matrices. Keep checking the exact canonical surface.
+      for (
+        let cursor: Object3D | null = object;
+        cursor;
+        cursor = cursor.parent
+      ) {
+        const binding = nodes.get(cursor);
+        if (
+          !binding ||
+          cursor.parent !== binding.parent ||
+          viewportTimelinePlacements.get(cursor) !== binding.placement ||
+          !matchesGeometry(cursor, binding, false)
+        )
+          return false;
+        if (cursor === placement) return sameBasis(cursor, binding);
+        if (!cursor.matrix.equals(binding.localMatrix)) return false;
+      }
+      return false;
+    },
+    assembledTransform(placement: Object3D) {
+      const binding = nodes.get(placement);
+      if (!binding?.contactBasis || !binding.matrix.determinant()) return;
+      const transform = binding.contactBasis
+        .clone()
+        .multiply(binding.matrix.clone().invert());
+      return (point: Vec3): Vec3 =>
+        new Vector3(...point).applyMatrix4(transform).toArray();
+    },
     // Do not ray through missing/moved old foreground to another live part.
     // Without the old geometry it is unsafe to infer which pixels it occluded.
     paintedModelsCurrent() {
@@ -96,6 +133,7 @@ function readBinding(object: GeometricObject) {
     selectionId: object.userData.sceneSelectionId as unknown,
     surface: !!object.userData.sceneSurfacePickable,
     matrix: new Matrix4().copy(object.matrixWorld),
+    localMatrix: object.matrix.clone(),
     contactBasis: viewportTimelineContactBases.get(object)?.clone(),
     geometry: object.geometry,
     position: object.geometry?.attributes.position,
@@ -119,7 +157,11 @@ function sameBasis(object: Object3D, binding: Binding) {
     : !binding.contactBasis;
 }
 
-function matchesGeometry(object: GeometricObject, binding: Binding) {
+function matchesGeometry(
+  object: GeometricObject,
+  binding: Binding,
+  checkPointerEligibility = true,
+) {
   return (
     object.geometry === binding.geometry &&
     object.geometry?.index === binding.index &&
@@ -130,7 +172,7 @@ function matchesGeometry(object: GeometricObject, binding: Binding) {
     object.material === binding.material &&
     object.instanceMatrix?.version === binding.instanceVersion &&
     object.count === binding.count &&
-    object.raycastable === binding.raycastable &&
+    (!checkPointerEligibility || object.raycastable === binding.raycastable) &&
     object.morphTargetInfluences?.length === binding.morph?.length &&
     (binding.morph?.every(
       (weight, index) => object.morphTargetInfluences?.[index] === weight,

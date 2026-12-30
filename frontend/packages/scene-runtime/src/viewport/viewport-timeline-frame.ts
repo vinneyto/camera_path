@@ -6,7 +6,12 @@ import {
 import { createTimelineFrameRuntime } from "@camera-path/trajectory-math";
 import { evaluateTimelineVisibility } from "@camera-path/trajectory-math/lib/evaluate-timeline-visibility";
 import { sampleMeshGroupFadeIn } from "@camera-path/trajectory-math/lib/sample-mesh-group-fade-in";
-import type { FadeInTrack, SceneObject } from "@camera-path/types/api";
+import { sampleDirectionalDrop } from "@camera-path/trajectory-math/lib/sample-directional-drop";
+import type {
+  DropInTrack,
+  FadeInTrack,
+  SceneObject,
+} from "@camera-path/types/api";
 import type { TimelinePresentationSource } from "@camera-path/types/timeline-presentation";
 import type {
   Object3D,
@@ -25,10 +30,24 @@ import { withViewportTimelineVisibilityDependents } from "./with-viewport-timeli
 import { resolveViewportTimelineVisibility } from "./resolve-viewport-timeline-visibility";
 
 import { resolveViewportOpacity } from "./resolve-viewport-opacity";
+import {
+  resolveViewportOffsets,
+  type ViewportOffsets,
+} from "./resolve-viewport-offsets";
+import { ViewportObjectOffsets } from "./viewport-object-offsets";
 import { ViewportMeshFade } from "./viewport-mesh-fade";
 
 const evaluators = {
   visible: evaluateTimelineVisibility,
+  worldOffset: (source: ViewportTimelineSource, seconds: number) =>
+    source.dropTracks?.flatMap((track) => {
+      const sample = sampleDirectionalDrop(
+        track,
+        seconds,
+        source.durationSeconds,
+      );
+      return sample ? [sample] : [];
+    }),
   opacityFactor: (source: ViewportTimelineSource, seconds: number) =>
     source.fadeTracks?.flatMap((track) => {
       const sample = sampleMeshGroupFadeIn(
@@ -43,6 +62,7 @@ const evaluators = {
 export type ViewportTimelineSource = TimelinePresentationSource &
   Readonly<{
     fadeTracks?: readonly FadeInTrack[];
+    dropTracks?: readonly DropInTrack[];
     durationSeconds?: number;
     objects: readonly Readonly<
       Pick<SceneObject, "id" | "parent_id" | "visible" | "group"> & {
@@ -60,11 +80,13 @@ const NATIVE_PREPARE_TIMEOUT_MS = 4000;
 export class ViewportTimelineFrame {
   private runtime = createTimelineFrameRuntime(evaluators);
   private readonly meshFade: ViewportMeshFade;
+  private readonly objectOffsets: ViewportObjectOffsets;
   private native?: NativeVisibilityGate;
   private engaged = false;
   private hitSource?: ViewportTimelineSource;
   private hitLeases = new WeakMap<Object3D, object>();
   private pickGeometry?: ReturnType<typeof captureViewportPickGeometry>;
+  private presentedOffsets?: ViewportOffsets;
   private pickValues?: ReadonlyMap<Object3D, boolean>;
   private canPick?: () => boolean;
   private pickRetired = false;
@@ -72,6 +94,7 @@ export class ViewportTimelineFrame {
   private pending?: {
     source: ViewportTimelineSource | undefined;
     values: ReadonlyMap<Object3D, boolean>;
+    offsets?: ViewportOffsets;
     deadline: number;
   };
   private message?: string;
@@ -81,7 +104,9 @@ export class ViewportTimelineFrame {
   constructor(
     private readonly scene: Scene,
     private readonly backend: GaussianRenderingBackend,
+    private readonly onPresentedOffsets?: (offsets?: ViewportOffsets) => void,
   ) {
+    this.objectOffsets = new ViewportObjectOffsets(scene);
     this.meshFade = new ViewportMeshFade(backend);
   }
 
@@ -103,12 +128,25 @@ export class ViewportTimelineFrame {
     while (root && !viewportTimelinePlacements.has(root)) root = root.parent;
     if (!root) return;
     const placement = root;
+    const geometry = this.pickGeometry;
+    const authorized = this.canPick;
+    const source = this.hitSource;
     const lease = this.hitLeases.get(placement);
     if (!lease) return;
-    return () =>
-      this.pickCurrent() &&
-      this.hitLeases.get(placement) === lease &&
-      isViewportPickVisible(this.scene, object);
+    return Object.assign(
+      () =>
+        this.pickCurrent() &&
+        this.hitLeases.get(placement) === lease &&
+        isViewportPickVisible(this.scene, object),
+      {
+        toAssembled: geometry.assembledTransform(placement),
+        retainsContact: () =>
+          !!source &&
+          this.hitSource?.revision === source.revision &&
+          authorized?.() !== false &&
+          geometry.retainsContact(object, placement),
+      },
+    );
   };
 
   submit({
@@ -173,6 +211,12 @@ export class ViewportTimelineFrame {
     const retiring = !source && !capture;
     const applied = new Map<Object3D, boolean>();
     const original = new Map<Object3D, boolean>();
+    const offsets =
+      source && frame
+        ? resolveViewportOffsets(source.objects, frame)
+        : undefined;
+    const motion = this.objectOffsets.prepare(offsets);
+    let retainMotion = false;
     try {
       this.scene.traverse((object) => {
         const id = viewportTimelinePlacements.get(object);
@@ -185,11 +229,12 @@ export class ViewportTimelineFrame {
       });
       // Before a key actually changes native visibility, preserve ordinary
       // renderer warmup and async asset attachment behavior.
-      if (original.size && !this.native)
+      if ((original.size || offsets?.size) && !this.native)
         this.native = this.backend.beginViewportVisibility?.();
       if (
         this.pending?.source !== source ||
-        !sameVisibility(this.pending?.values, applied)
+        !sameVisibility(this.pending?.values, applied) ||
+        !sameOffsets(this.pending?.offsets, offsets)
       )
         this.pending = undefined;
       const expired =
@@ -202,6 +247,7 @@ export class ViewportTimelineFrame {
             camera,
             retiring || !sameGeometry,
             !expired || retiring,
+            Boolean(offsets?.size),
           ) ?? true;
       } catch {
         this.status(
@@ -213,6 +259,7 @@ export class ViewportTimelineFrame {
         this.pending ??= {
           source,
           values: applied,
+          offsets,
           deadline: performance.now() + NATIVE_PREPARE_TIMEOUT_MS,
         };
         if (source !== this.hitSource) this.retirePick();
@@ -231,6 +278,7 @@ export class ViewportTimelineFrame {
           // authored native membership can actually be drawn.
           this.native.drawWithoutGaussians(draw);
           if (!current()) return false;
+          retainMotion = true;
           this.runtime = createTimelineFrameRuntime(evaluators);
           this.retirePick();
           setViewportPickPresentation(this.scene, {
@@ -250,7 +298,7 @@ export class ViewportTimelineFrame {
             report,
             retiring
               ? "Spark is still recovering. The last frame remains displayed until the authored view is ready."
-              : "Spark could not finish this visibility change. The last frame is still displayed; change visibility or exit to retry.",
+              : "Spark could not finish this visibility change. The last frame is still displayed; seek, change visibility, or exit to retry.",
           );
         return false;
       }
@@ -258,7 +306,10 @@ export class ViewportTimelineFrame {
       if (!current()) return false;
       // WebGPU's retained tile output must redraw on a visibility change, not
       // merely when the camera or graph happens to change.
-      if (!this.native && !sameVisibility(this.nativeValues, applied))
+      if (
+        motion.changed ||
+        (!this.native && !sameVisibility(this.nativeValues, applied))
+      )
         this.backend.invalidate();
       const drawWithDependents = () =>
         withViewportTimelineVisibilityDependents(this.scene, visibility, () =>
@@ -271,6 +322,7 @@ export class ViewportTimelineFrame {
       // Screenshot fulfillment uses the existing real canvas capture path but
       // cannot retire, replace or publish the viewport's pick presentation.
       if (capture) return true;
+      retainMotion = true;
       if (!frame) {
         this.reset();
         this.status(report);
@@ -283,10 +335,15 @@ export class ViewportTimelineFrame {
         return true;
       }
       if (!this.runtime.publishPresented(frame)) return false;
+      if (!sameOffsets(this.presentedOffsets, offsets)) {
+        this.presentedOffsets = offsets?.size ? offsets : undefined;
+        this.onPresentedOffsets?.(this.presentedOffsets);
+      }
       publishTimelineBadges(this.scene, visibility);
       const preserveGestures =
         source === this.hitSource &&
         sameGeometry &&
+        !motion.changed &&
         !this.pickRetired &&
         sameVisibility(this.pickValues, applied);
       if (!preserveGestures) this.pickEpoch = {};
@@ -295,7 +352,10 @@ export class ViewportTimelineFrame {
         if (visible)
           leases.set(
             object,
-            (source === this.hitSource && this.hitLeases.get(object)) || {},
+            (!motion.changed &&
+              source === this.hitSource &&
+              this.hitLeases.get(object)) ||
+              {},
           );
       }
       this.hitLeases = leases;
@@ -323,6 +383,10 @@ export class ViewportTimelineFrame {
       this.status(report);
       return true;
     } finally {
+      if (!retainMotion && generation === this.generation) {
+        motion.rollback();
+        if (motion.changed) this.backend.invalidate();
+      }
       for (const [object, visible] of original) object.visible = visible;
     }
   }
@@ -330,6 +394,11 @@ export class ViewportTimelineFrame {
   reset() {
     publishTimelineBadges(this.scene);
     this.generation++;
+    this.objectOffsets.reset();
+    if (this.presentedOffsets) {
+      this.presentedOffsets = undefined;
+      this.onPresentedOffsets?.();
+    }
     this.meshFade.dispose();
     this.native?.dispose();
     this.native = undefined;
@@ -378,5 +447,16 @@ function sameVisibility(
   if (!previous || previous.size !== next.size) return false;
   for (const [object, visible] of next)
     if (previous.get(object) !== visible) return false;
+  return true;
+}
+
+function sameOffsets(previous?: ViewportOffsets, next?: ViewportOffsets) {
+  if (previous === next) return true;
+  if ((previous?.size ?? 0) !== (next?.size ?? 0)) return false;
+  for (const [id, offset] of next ?? []) {
+    const prior = previous?.get(id);
+    if (!prior || offset.some((value, index) => value !== prior[index]))
+      return false;
+  }
   return true;
 }

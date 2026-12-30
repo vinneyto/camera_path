@@ -7,6 +7,7 @@ import type {
 } from "@camera-path/types/api";
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { formatCommentTime } from "./format-comment-time";
 import { CommentImageLightbox } from "./comment-image-lightbox";
 import { CommentFileOriginal } from "./comment-file-original";
 
@@ -73,6 +74,16 @@ export function CommentHistory({
                   Solution
                 </p>
               )}
+              {id === thread.pin.id &&
+                "elapsed_seconds" in thread.pin &&
+                typeof thread.pin.elapsed_seconds === "number" && (
+                  <time
+                    dateTime={`PT${thread.pin.elapsed_seconds}S`}
+                    className="text-xs tabular-nums text-muted-foreground"
+                  >
+                    {formatCommentTime(thread.pin.elapsed_seconds)}
+                  </time>
+                )}
               {id === thread.pin.id && editFirstNote ? (
                 editFirstNote(text)
               ) : (
