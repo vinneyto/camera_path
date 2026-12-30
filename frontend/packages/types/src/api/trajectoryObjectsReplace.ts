@@ -8,6 +8,9 @@
 import type { TrajectoryObjectCreate } from './trajectoryObjectCreate';
 
 export interface TrajectoryObjectsReplace {
-  /** @maxItems 128 */
+  /**
+     * At most 256 cubic segments and 32768 compiled arc samples across the project.
+     * @maxItems 128
+     */
   trajectory_objects: TrajectoryObjectCreate[];
 }

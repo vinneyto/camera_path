@@ -68,9 +68,7 @@ def test_timeline_authoring_through_scoped_agent_cli(editor, tmp_path):
     curve = {
         "id": "cli-curve",
         "name": "Independent route",
-        "segments": [
-            {"p0": [0, 0, 0], "p1": [0, 3, 0], "p2": [3, 3, 0], "p3": [3, 0, 0]}
-        ],
+        "segments": [{"p0": [0, 0, 0], "p1": [0, 3, 0], "p2": [3, 3, 0], "p3": [3, 0, 0]}],
     }
     geometry = cli(
         "replaceTrajectoryObjects",

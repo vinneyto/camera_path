@@ -20,7 +20,7 @@ export interface TrajectoryObjectCreate {
   name: string;
   /**
      * @minItems 1
-     * @maxItems 4096
+     * @maxItems 256
      */
   segments: BezierControls[];
 }

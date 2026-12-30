@@ -4215,7 +4215,7 @@
             "items": {
               "$ref": "#/components/schemas/BezierControls"
             },
-            "maxItems": 4096,
+            "maxItems": 256,
             "minItems": 1,
             "title": "Segments",
             "type": "array"
@@ -12302,7 +12302,7 @@
             "items": {
               "$ref": "#/components/schemas/BezierControls"
             },
-            "maxItems": 4096,
+            "maxItems": 256,
             "minItems": 1,
             "title": "Segments",
             "type": "array"
@@ -12320,6 +12320,7 @@
         "additionalProperties": false,
         "properties": {
           "trajectory_objects": {
+            "description": "At most 256 cubic segments and 32768 compiled arc samples across the project.",
             "items": {
               "$ref": "#/components/schemas/TrajectoryObjectCreate"
             },

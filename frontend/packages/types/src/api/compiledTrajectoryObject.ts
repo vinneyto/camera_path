@@ -26,7 +26,7 @@ export interface CompiledTrajectoryObject {
   position_segments: CubicBezier3D[];
   /**
      * @minItems 1
-     * @maxItems 4096
+     * @maxItems 256
      */
   segments: BezierControls[];
   total_length: number;

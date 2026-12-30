@@ -22,6 +22,17 @@ subdivide even straight non-uniformly parameterized cubics. They approximate
 distance numerically rather than using a waypoint index or raw parameter.
 Adding unreferenced geometry does not start playback or set duration.
 
+A project may contain at most 128 trajectory objects, 256 cubic segments
+across the collection, and 32,768 compiled native arc samples (including curve
+start/end samples). The adaptive compiler rejects a write before saving if
+this project-wide budget would be exceeded; simplify the geometry or split
+it into separate projects. Derived tables are cached in-process for four
+geometry collections, keyed by the actual curve IDs, control points and
+compiler tolerance, so reading the project or editing other tracks does not
+recalculate unchanged native geometry. The geometry limits apply to offline
+conversion too; an oversized legacy route remains unmodified and is reported
+as a failed conversion.
+
 Patch the seconds timeline with the next revision ETag, e.g.:
 
 ```json
@@ -93,4 +104,7 @@ history continue to refer to the original route, not a new ID.
 Review the report before restarting writers. On a failed conversion, fix the
 legacy project on a rehearsal copy and retry. To roll back a deployment with
 native data, restore the consistent pre-upgrade backup and prior backend; do not
-attempt a lossy schema downgrade.
+attempt a lossy schema downgrade. The schema downgrade refuses projects with
+saved native camera tracks even when there are no curves. It also refuses
+history containing native curve or camera changes, since the older replay
+engine cannot safely restore them.

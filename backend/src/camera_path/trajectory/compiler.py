@@ -1,7 +1,9 @@
 from __future__ import annotations
 
-from collections.abc import Callable
-from math import ceil, cos, pi, sin
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+from functools import lru_cache
+from math import ceil, cos, isfinite, pi, sin
 
 import numpy as np
 from numpy.typing import NDArray
@@ -31,7 +33,11 @@ from camera_path.models import (
     Vec3,
 )
 from camera_path.models.trajectory import CompiledTrajectoryObject
-from camera_path.models.trajectory_object import TrajectoryObject
+from camera_path.models.trajectory_object import (
+    MAX_TRAJECTORY_ARC_SAMPLES,
+    TrajectoryObjectCreate,
+    validate_trajectory_object_budget,
+)
 from camera_path.trajectory.bezier import approximate_quintic
 from camera_path.trajectory.planner import QuinticPiece, plan_minimum_jerk
 from camera_path.trajectory.project_timeline import compile_timeline
@@ -79,9 +85,15 @@ def _split_bezier_at(
 
 
 def _bezier_arc_samples(
-    points: tuple[Vector, Vector, Vector, Vector], tolerance: float, *, min_depth: int = 0
+    points: tuple[Vector, Vector, Vector, Vector],
+    tolerance: float,
+    *,
+    min_depth: int = 0,
+    max_samples: int | None = None,
 ) -> list[tuple[float, float]]:
     """Return adaptive ``(t, cumulative_length)`` samples for one cubic Bézier."""
+    if max_samples is not None and max_samples < (1 << min_depth) + 1:
+        raise GeometryError("Project trajectory arc sample budget exceeded")
     samples: list[tuple[float, float]] = [(0.0, 0.0)]
     distance = 0.0
 
@@ -97,7 +109,11 @@ def _bezier_arc_samples(
             float(np.linalg.norm(control_points[index + 1] - control_points[index]))
             for index in range(3)
         )
+        if max_samples is not None and not (isfinite(chord) and isfinite(polygon)):
+            raise GeometryError("Trajectory segment must have finite positive length")
         if (depth >= min_depth and polygon - chord <= 2.0 * tolerance) or depth >= 20:
+            if max_samples is not None and len(samples) >= max_samples:
+                raise GeometryError("Project trajectory arc sample budget exceeded")
             distance += (polygon + chord) * 0.5
             samples.append((t1, distance))
             return
@@ -427,37 +443,94 @@ def _resolve_depth_of_field_focus(
     )
 
 
-def compile_trajectory_object(
-    curve: TrajectoryObject, tolerance: float = 1e-3
-) -> CompiledTrajectoryObject:
-    segments = []
-    table = []
-    distance = 0.0
-    for index, controls in enumerate(curve.segments):
-        points = (_v(controls.p0), _v(controls.p1), _v(controls.p2), _v(controls.p3))
-        # Even a straight cubic can move nonuniformly in its raw parameter.
-        samples = _bezier_arc_samples(points, tolerance, min_depth=6)
-        length = samples[-1][1]
-        if not np.isfinite(length) or length <= 0:
-            raise GeometryError("Trajectory segment must have finite positive length")
-        for t, local in samples:
-            if table and t == 0:
-                continue
-            table.append(ArcLengthSample(segment_index=index, t=t, distance=distance + local))
-        segments.append(
-            CubicBezier3D(
-                source_segment_id=f"{curve.id}:{index}", **controls.model_dump(), length=length
+# Content-address the authored controls, not the project's edit revision:
+# timeline-only changes, name changes, and ordinary reads reuse the tables.
+# The cached payload contains no mutable authored metadata or archive.
+Controls = tuple[Vec3, Vec3, Vec3, Vec3]
+CurveGeometry = tuple[str, tuple[Controls, ...]]
+
+
+class _CachedCubic(CubicBezier3D):
+    model_config = {**CubicBezier3D.model_config, "frozen": True}
+
+
+class _CachedArcSample(ArcLengthSample):
+    model_config = {**ArcLengthSample.model_config, "frozen": True}
+
+
+@dataclass(frozen=True)
+class _DerivedGeometry:
+    segments: tuple[CubicBezier3D, ...]
+    samples: tuple[ArcLengthSample, ...]
+    length: float
+
+
+@lru_cache(maxsize=4)
+def _compile_native_geometry(
+    geometry: tuple[CurveGeometry, ...], tolerance: float
+) -> tuple[_DerivedGeometry, ...]:
+    remaining = MAX_TRAJECTORY_ARC_SAMPLES
+    result = []
+    for curve_id, controls_list in geometry:
+        segments = []
+        table = []
+        distance = 0.0
+        for index, controls in enumerate(controls_list):
+            points = (_v(controls[0]), _v(controls[1]), _v(controls[2]), _v(controls[3]))
+            # Parameter speed need not be uniform even on a straight cubic.
+            # The first sample in each later cubic duplicates the prior endpoint.
+            samples = _bezier_arc_samples(
+                points, tolerance, min_depth=6, max_samples=remaining + bool(table)
             )
+            length = samples[-1][1]
+            if not isfinite(length) or length <= 0:
+                raise GeometryError("Trajectory segment must have finite positive length")
+            for t, local in samples[1:] if table else samples:
+                table.append(_CachedArcSample(segment_index=index, t=t, distance=distance + local))
+                remaining -= 1
+            segments.append(
+                _CachedCubic(
+                    source_segment_id=f"{curve_id}:{index}",
+                    p0=controls[0],
+                    p1=controls[1],
+                    p2=controls[2],
+                    p3=controls[3],
+                    length=length,
+                )
+            )
+            distance += length
+            if not isfinite(distance):
+                raise GeometryError("Trajectory length must be finite")
+        result.append(_DerivedGeometry(tuple(segments), tuple(table), distance))
+    return tuple(result)
+
+
+def compile_trajectory_objects(
+    curves: Sequence[TrajectoryObjectCreate], tolerance: float = 1e-3
+) -> list[CompiledTrajectoryObject]:
+    try:
+        validate_trajectory_object_budget(curves)
+    except ValueError as error:
+        raise GeometryError(str(error)) from error
+    if not curves:
+        return []
+    geometry = tuple(
+        (
+            curve.id,
+            tuple((item.p0, item.p1, item.p2, item.p3) for item in curve.segments),
         )
-        distance += length
-        if not np.isfinite(distance):
-            raise GeometryError("Trajectory length must be finite")
-    return CompiledTrajectoryObject(
-        **curve.model_dump(),
-        position_segments=segments,
-        arc_length_table=table,
-        total_length=distance,
+        for curve in curves
     )
+    derived = _compile_native_geometry(geometry, tolerance)
+    return [
+        CompiledTrajectoryObject(
+            **curve.model_dump(),
+            position_segments=list(item.segments),
+            arc_length_table=list(item.samples),
+            total_length=item.length,
+        )
+        for curve, item in zip(curves, derived, strict=True)
+    ]
 
 
 def compile_project(project: Project, tolerance: float = 1e-3) -> CompiledTrajectory:
@@ -497,9 +570,7 @@ def compile_project(project: Project, tolerance: float = 1e-3) -> CompiledTrajec
         )
     ]
     return CompiledTrajectory(
-        trajectory_objects=[
-            compile_trajectory_object(curve, tolerance) for curve in project.trajectory_objects
-        ],
+        trajectory_objects=compile_trajectory_objects(project.trajectory_objects, tolerance),
         timeline=compile_timeline(project),
         project_id=project.id,
         revision=project.revision,

@@ -171,3 +171,134 @@ async def test_migration_dry_run_atomic_idempotent_and_legacy_preserved(tmp_path
             assert len(loaded.trajectory_objects) == (0 if id_ == "empty" else 1)
     finally:
         await repo.close()
+
+
+@pytest.mark.asyncio
+async def test_native_geometry_budget_is_atomic_and_reads_reuse_tables(tmp_path, monkeypatch):
+    from camera_path.models.trajectory_object import MAX_TRAJECTORY_SEGMENTS
+    from camera_path.trajectory import compiler
+
+    # A small budget exercises the same adaptive rejection path without
+    # spending thousands of subdivisions just to exhaust the production cap.
+    monkeypatch.setattr(compiler, "MAX_TRAJECTORY_ARC_SAMPLES", 130)
+    compiler._compile_native_geometry.cache_clear()
+    calls = []
+    original = compiler._bezier_arc_samples
+
+    def count_samples(points, tolerance, **kwargs):
+        calls.append(kwargs)
+        return original(points, tolerance, **kwargs)
+
+    monkeypatch.setattr(compiler, "_bezier_arc_samples", count_samples)
+    repo = ProjectRepository(f"sqlite+aiosqlite:///{tmp_path / 'budget.db'}")
+    try:
+        async with AsyncClient(
+            transport=ASGITransport(app=create_editor_app(Settings(_env_file=None), repo)),
+            base_url="http://test",
+        ) as client:
+            created = await client.post("/api/v1/projects", json={"name": "Bounded curves"})
+            url = f"/api/v1/projects/{created.json()['id']}"
+            curves = [curve("a", [4, 0, 0]), curve("b", [5, 0, 0])]
+            saved = await client.put(
+                url + "/trajectory-objects",
+                json={"trajectory_objects": curves},
+                headers={"If-Match": created.headers["etag"]},
+            )
+            assert saved.status_code == 200, saved.text
+            initial = saved.json()
+            assert (
+                sum(len(item["arc_length_table"]) for item in initial["trajectory_objects"]) == 130
+            )
+            assert len(calls) == 2
+            assert (await client.get(url + "/trajectory/compiled")).json() == initial
+            assert len(calls) == 2  # cache hit after the write response and a fresh database read
+
+            updated = await client.patch(
+                url + "/timeline",
+                json={"duration_seconds": 12},
+                headers={"If-Match": saved.headers["etag"]},
+            )
+            assert updated.status_code == 200, updated.text
+            assert len(calls) == 2  # timeline revision is not the geometry cache key
+
+            # Renaming preserves the numeric cache but not stale metadata.
+            curves[0]["name"] = "Renamed"
+            renamed = await client.put(
+                url + "/trajectory-objects",
+                json={"trajectory_objects": curves},
+                headers={"If-Match": updated.headers["etag"]},
+            )
+            assert renamed.status_code == 200, renamed.text
+            assert renamed.json()["trajectory_objects"][0]["name"] == "Renamed"
+            assert len(calls) == 2
+
+            # Both individual curves are valid, but the total exceeds the
+            # project-wide budget. No authored curves, keys or revision change.
+            oversized = [*curves, curve("c", [6, 0, 0])]
+            tag = {"If-Match": renamed.headers["etag"]}
+            rejected = await client.put(
+                url + "/trajectory-objects", json={"trajectory_objects": oversized}, headers=tag
+            )
+            assert rejected.status_code == 422, rejected.text
+            assert "arc sample budget" in rejected.text
+            assert (await client.get(url + "/trajectory/compiled")).json() == renamed.json()
+            # The failed compilation was not cached or substituted for the saved snapshot.
+            assert len(calls) == 5
+
+            # Exceed the actual aggregate segment cap with individually valid
+            # connected cubics spread over multiple curves. Reject before sampling.
+            def line(id_, count):
+                return {
+                    "id": id_,
+                    "name": id_,
+                    "segments": [
+                        {"p0": [i, 0, 0], "p1": [i, 0, 0], "p2": [i + 1, 0, 0], "p3": [i + 1, 0, 0]}
+                        for i in range(count)
+                    ],
+                }
+
+            half = MAX_TRAJECTORY_SEGMENTS // 2
+            rejected = await client.put(
+                url + "/trajectory-objects",
+                json={"trajectory_objects": [line("x", half), line("y", half + 1)]},
+                headers=tag,
+            )
+            assert rejected.status_code == 422, rejected.text
+            assert "Project trajectory segments exceed" in rejected.text
+            assert len(calls) == 5
+            assert (await client.get(url + "/trajectory/compiled")).json() == renamed.json()
+
+            # Replacing controls under the same ID must miss the cache.
+            changed = [curve("a", [8, 0, 0]), curves[1]]
+            edited = await client.put(
+                url + "/trajectory-objects", json={"trajectory_objects": changed}, headers=tag
+            )
+            assert edited.status_code == 200, edited.text
+            assert len(calls) == 7
+            assert (
+                edited.json()["trajectory_objects"][0]["total_length"]
+                != initial["trajectory_objects"][0]["total_length"]
+            )
+            assert (await client.get(url + "/trajectory/compiled")).json() == edited.json()
+            assert len(calls) == 7
+    finally:
+        await repo.close()
+        compiler._compile_native_geometry.cache_clear()
+
+
+def test_adaptive_sampling_cannot_exceed_the_remaining_budget(monkeypatch):
+    from camera_path.models.trajectory_object import TrajectoryObject
+    from camera_path.trajectory import compiler
+
+    # The minimum depth fits exactly, but the scaled curve requires further
+    # subdivision. Guard inside the adaptive loop, not just after allocation.
+    monkeypatch.setattr(compiler, "MAX_TRAJECTORY_ARC_SAMPLES", 65)
+    compiler._compile_native_geometry.cache_clear()
+    controls = curve("curved", [4_000_000, 0, 0])
+    controls["segments"][0].update(p1=[0, 4_000_000, 0], p2=[4_000_000, 4_000_000, 0])
+    try:
+        with pytest.raises(compiler.GeometryError, match="arc sample budget"):
+            compiler.compile_trajectory_objects([TrajectoryObject.model_validate(controls)])
+        assert compiler._compile_native_geometry.cache_info().currsize == 0
+    finally:
+        compiler._compile_native_geometry.cache_clear()

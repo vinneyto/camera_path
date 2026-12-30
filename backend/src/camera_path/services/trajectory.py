@@ -1,3 +1,4 @@
+import asyncio
 from collections.abc import Container
 from math import isfinite
 
@@ -51,6 +52,7 @@ from camera_path.services.timeline_removals import (
     removes_visibility_content,
 )
 from camera_path.trajectory import GeometryError, compile_project
+from camera_path.trajectory.compiler import compile_trajectory_objects
 
 
 def validate_seconds_point_references(
@@ -174,6 +176,9 @@ class TrajectoryService(ServiceBase):
         ids = {curve.id for curve in curves}
         if len(ids) != len(curves):
             raise GeometryError("Trajectory IDs must be unique within a project")
+        # Bound and warm the derived table before taking the database write
+        # transaction. Nothing on disk changes if compilation fails.
+        await asyncio.to_thread(compile_trajectory_objects, curves, self.compile_tolerance)
         await self.repository.initialize()
         async with self.repository.session_factory.begin() as session:
             await advance_project_revision(session, project_id, expected)
