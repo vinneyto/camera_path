@@ -16,6 +16,7 @@ import { useUserSettings } from "@camera-path/store";
 import { ProjectHeader } from "@host/ui/project-workspace/ui/project-header";
 import { ProjectScene } from "@host/ui/project-workspace/ui/project-scene";
 import { ProjectCommentRoute } from "./project-comment-route";
+import { useSceneHistoryShortcuts } from "./use-scene-history-shortcuts";
 import { useClearSceneSelectionOnEscape } from "./use-clear-scene-selection-on-escape";
 import { useProjectRecording } from "./use-project-recording";
 import { useElementHeight } from "./use-element-height";
@@ -49,6 +50,7 @@ export function ProjectWorkspace({
     projectQuery.isPending || trajectoryQuery.isPending || !settingsReady;
   const { elementRef, height } = useElementHeight(!pending && !!project);
   const { recording, viewport } = useProjectRecording(!pending && !!project);
+  useSceneHistoryShortcuts(projectId, !pending && !!project && !recording);
   const bottomOverlayHeight = !recording && height ? height + 12 : 0;
 
   if (pending) {

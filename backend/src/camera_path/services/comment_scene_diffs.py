@@ -83,6 +83,7 @@ from camera_path.services.scene_diff_projection import (
     snapshot,
 )
 from camera_path.services.scene_objects import SceneObjectService
+from camera_path.services.undo_manager import current_undo_manager
 from camera_path.viewport_appearance import ViewportAppearance
 
 MAX_DIFF_OPERATIONS = 64
@@ -1023,6 +1024,13 @@ class CommentSceneDiffs:
                     raise ReferenceConflictError(
                         "The structural proposal no longer matches the scene"
                     )
+            if history := current_undo_manager.get():
+                # Private job definitions have their own lifecycle. A mixed
+                # proposal cannot be replayed as a partial scene-only action.
+                if camera is not None and camera.pipeline is not None:
+                    history.user_id = None
+                else:
+                    await history.begin(session, project_id, expected + 1)
             if camera is not None:
                 await self.camera.apply(session, project_id, operations, camera)
             bounds_dirty = await self._execute(

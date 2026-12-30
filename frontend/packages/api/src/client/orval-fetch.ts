@@ -75,11 +75,10 @@ function notifyProjectRevision(projectId: string, previous: number) {
 }
 
 export function orvalFetch<T>(url: string, options: RequestInit): Promise<T> {
-  // These two operations act on the rendered hierarchy (including descendants
-  // not in the POST body), so only its caller-supplied list ETag can authorize them.
+  // Group operations and history replay must use the exact ETag the caller reviewed.
   if (
     options.method?.toUpperCase() === "POST" &&
-    /^\/api\/v1\/projects\/[^/]+\/scene-objects\/(?:group|[^/]+\/ungroup)$/.test(
+    /^\/api\/v1\/projects\/[^/]+\/(?:scene-objects\/(?:group|[^/]+\/ungroup)|scene-history\/replay)$/.test(
       url,
     )
   )

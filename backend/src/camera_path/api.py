@@ -60,6 +60,7 @@ from camera_path.routers.library import router as library_router
 from camera_path.routers.pass_inference import router as pass_inference_router
 from camera_path.routers.profile import router as profile_router
 from camera_path.routers.resources import router as resource_router
+from camera_path.routers.scene_edit_history import router as scene_edit_history_router
 from camera_path.routers.scene_objects import router as scene_object_router
 from camera_path.routers.scene_text_labels import router as scene_text_label_router
 from camera_path.routers.telegram_auth import router as telegram_auth_router
@@ -523,6 +524,7 @@ def create_app(configured: Settings, dependencies: AppDependencies) -> FastAPI:
     application.include_router(chat_attachment_router, prefix=API_PREFIX)
     application.include_router(jobs_router, prefix=API_PREFIX)
     application.include_router(scene_object_router, prefix=API_PREFIX)
+    application.include_router(scene_edit_history_router, prefix=API_PREFIX)
     application.include_router(distance_measurement_router, prefix=API_PREFIX)
     application.include_router(area_measurement_router, prefix=API_PREFIX)
     application.include_router(scene_text_label_router, prefix=API_PREFIX)

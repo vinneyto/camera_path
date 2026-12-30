@@ -8,6 +8,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import UUID4, BaseModel, ConfigDict, Field, SecretStr
 from starlette.requests import HTTPConnection
 
+from camera_path.routers.scene_edit_history_scope import SCENE_EDIT_LABELS
 from camera_path.services.api_keys import (
     API_KEY_PREFIX,
     AgentKeyPrincipal,
@@ -22,6 +23,7 @@ from camera_path.services.auth import (
 )
 from camera_path.services.authentik_editor import BINDING_COOKIE
 from camera_path.services.second_factor import SecondFactorChannel
+from camera_path.services.undo_manager import UndoManager, current_undo_manager
 
 bearer = HTTPBearer(auto_error=False)
 Credentials = Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)]
@@ -37,7 +39,10 @@ AuthServiceDep = Annotated[AuthService, Depends(get_auth_service)]
 async def require_editor_actor(
     service: AuthServiceDep, credentials: Credentials
 ) -> EditorPrincipal:
-    return await service.editor_principal(credentials.credentials if credentials else None)
+    actor = await service.editor_principal(credentials.credentials if credentials else None)
+    if manager := current_undo_manager.get():
+        manager.user_id = actor.user_id
+    return actor
 
 
 EditorActor = Annotated[EditorPrincipal, Depends(require_editor_actor)]
@@ -55,6 +60,8 @@ async def require_client_actor(
         endpoint = request.scope.get("endpoint")
         if request.method == "DELETE" or getattr(endpoint, "__destructive__", False):
             require_destructive_permission(actor.allow_destructive)
+        if manager := current_undo_manager.get():
+            manager.user_id = actor.user_id
         return actor
     return await require_editor_actor(service, credentials)
 
@@ -206,6 +213,22 @@ class AuthenticatedRoute(APIRoute):
                     "description": "Destructive permission required for agent keys."
                 }
         super().__init__(path, endpoint, **kwargs)
+
+    def get_route_handler(self):
+        handler = super().get_route_handler()
+        label = SCENE_EDIT_LABELS.get(self.operation_id)
+        if label is None:
+            return handler
+
+        async def record_scene_edit(request: Request):
+            manager = UndoManager(request.path_params["project_id"], label)
+            token = current_undo_manager.set(manager)
+            try:
+                return await handler(request)
+            finally:
+                current_undo_manager.reset(token)
+
+        return record_scene_edit
 
 
 class LoginRequest(BaseModel):

@@ -3,6 +3,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from camera_path.persistence.records import ProjectRecord
 from camera_path.repositories.exceptions import ProjectNotFoundError, RevisionConflictError
+from camera_path.services.undo_manager import current_undo_manager
 
 
 async def lock_project_revision(session: AsyncSession, project_id: str) -> int | None:
@@ -46,4 +47,7 @@ async def advance_project_revision(session: AsyncSession, project_id: str, expec
         if current is None:
             raise ProjectNotFoundError(project_id)
         raise RevisionConflictError(f"expected revision {expected}, current revision is {current}")
-    return expected + 1
+    revision = expected + 1
+    if manager := current_undo_manager.get():
+        await manager.begin(session, project_id, revision)
+    return revision
