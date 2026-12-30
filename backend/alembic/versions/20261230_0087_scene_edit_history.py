@@ -4,7 +4,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "20261230_0087_scene_history"
-down_revision = "20261228_0084_project_timeline"
+down_revision = "20261230_0085_comment_timeline_time"
 branch_labels = None
 depends_on = None
 

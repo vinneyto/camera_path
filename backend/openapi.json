@@ -2048,6 +2048,20 @@
       "CommentPin": {
         "additionalProperties": false,
         "properties": {
+          "elapsed_seconds": {
+            "anyOf": [
+              {
+                "maximum": 9007199254740.99,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Elapsed project seconds at placement, when a timeline frame was picked.",
+            "title": "Elapsed Seconds"
+          },
           "id": {
             "title": "Id",
             "type": "string"
@@ -2116,6 +2130,20 @@
       "CommentPinCreate": {
         "additionalProperties": false,
         "properties": {
+          "elapsed_seconds": {
+            "anyOf": [
+              {
+                "maximum": 9007199254740.99,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Elapsed project seconds at placement, when a timeline frame was picked.",
+            "title": "Elapsed Seconds"
+          },
           "position": {
             "maxItems": 3,
             "minItems": 3,
@@ -2770,6 +2798,19 @@
             "title": "Client Message Id",
             "type": "string"
           },
+          "elapsed_seconds": {
+            "anyOf": [
+              {
+                "maximum": 9007199254740.99,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Elapsed Seconds"
+          },
           "file_attachments": {
             "description": "Private original raster/PDF files, independent of the optional screenshot. Maximum 12 MiB combined decoded size. Published only with the message.",
             "items": {
@@ -3365,6 +3406,14 @@
             "default": "legacy",
             "title": "Depth Of Field"
           },
+          "drop_in_tracks": {
+            "items": {
+              "$ref": "#/components/schemas/DropInTrack"
+            },
+            "maxItems": 512,
+            "title": "Drop In Tracks",
+            "type": "array"
+          },
           "duration_seconds": {
             "exclusiveMinimum": 0.0,
             "title": "Duration Seconds",
@@ -3390,6 +3439,15 @@
             ],
             "default": "legacy",
             "title": "Orientation"
+          },
+          "stale_drop_in_tracks": {
+            "items": {
+              "$ref": "#/components/schemas/DropInTrack"
+            },
+            "maxItems": 512,
+            "readOnly": true,
+            "title": "Stale Drop In Tracks",
+            "type": "array"
           },
           "stale_fade_in_tracks": {
             "items": {
@@ -4510,6 +4568,71 @@
           }
         },
         "title": "DistanceMeasurementUpdate",
+        "type": "object"
+      },
+      "DropInTrack": {
+        "additionalProperties": false,
+        "description": "World-space displacement that eases to the saved position.",
+        "properties": {
+          "direction": {
+            "default": [
+              0,
+              1,
+              0
+            ],
+            "maxItems": 3,
+            "minItems": 3,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Direction",
+            "type": "array"
+          },
+          "distance_metres": {
+            "minimum": 0.0,
+            "title": "Distance Metres",
+            "type": "number"
+          },
+          "duration_seconds": {
+            "exclusiveMinimum": 0.0,
+            "title": "Duration Seconds",
+            "type": "number"
+          },
+          "enabled": {
+            "default": true,
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "kind": {
+            "const": "drop_in",
+            "title": "Kind",
+            "type": "string"
+          },
+          "start_seconds": {
+            "minimum": 0.0,
+            "title": "Start Seconds",
+            "type": "number"
+          },
+          "target": {
+            "$ref": "#/components/schemas/ObjectEffectTarget"
+          }
+        },
+        "required": [
+          "target",
+          "start_seconds",
+          "duration_seconds",
+          "kind",
+          "distance_metres"
+        ],
+        "title": "DropInTrack",
         "type": "object"
       },
       "EditImageInput": {
@@ -6967,6 +7090,11 @@
       },
       "ProjectTimelineCapability": {
         "properties": {
+          "drop_in_tracks": {
+            "const": true,
+            "title": "Drop In Tracks",
+            "type": "boolean"
+          },
           "fade_in_tracks": {
             "const": true,
             "title": "Fade In Tracks",
@@ -6999,6 +7127,7 @@
           "visibility_tracks",
           "native_visibility_tracks",
           "fade_in_tracks",
+          "drop_in_tracks",
           "seconds_camera_aim"
         ],
         "title": "ProjectTimelineCapability",
@@ -7046,6 +7175,15 @@
               }
             ],
             "title": "Depth Of Field"
+          },
+          "drop_in_tracks": {
+            "description": "Replace all drop-in tracks; omit to keep them or send [] to clear.",
+            "items": {
+              "$ref": "#/components/schemas/DropInTrack"
+            },
+            "maxItems": 512,
+            "title": "Drop In Tracks",
+            "type": "array"
           },
           "duration_seconds": {
             "exclusiveMinimum": 0.0,

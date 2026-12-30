@@ -115,3 +115,39 @@ it("keeps ordinary copies independent of timeline readiness and restores the ori
   capture.accept(copy);
   await expect(explicit).resolves.toEqual({ pixels });
 });
+
+it("keeps the placement raster across both a reframe and a same-time redraw", () => {
+  const capture = new ViewportFrameCapture();
+  const selection = {};
+  const original = copy();
+  const later = { ...original, pixels: {} as HTMLCanvasElement };
+  const invalidate = vi.fn();
+  capture.connect(invalidate, undefined, undefined, (active) =>
+    active === selection ? () => true : undefined,
+  );
+  capture.recordView(view, 12.3);
+  capture.recordDisplayed(() => original);
+  const placement = capture.createCommentPlacementFrame()!;
+  const missed = capture.createCommentPlacementFrame()!;
+  capture.retainCommentPlacement(placement);
+
+  capture.recordView(view, 12.3);
+  capture.recordDisplayed(() => later);
+  capture.retainCommentPlacement(missed);
+  expect(capture.readCommentPlacementPhoto(placement, selection)).toBe(
+    original,
+  );
+  expect(() => capture.readCommentPlacementPhoto(missed, selection)).toThrow();
+
+  capture.recordView({ ...view, view_matrix: [0, 1] }, 12.3);
+  capture.recordDisplayed(() => later);
+  expect(capture.readCommentPlacementPhoto(placement, selection)).toBe(
+    original,
+  );
+  expect(() => capture.readCommentPlacementPhoto(placement, {})).toThrow();
+  expect(invalidate).not.toHaveBeenCalled();
+  capture.retireSession();
+  expect(() =>
+    capture.readCommentPlacementPhoto(placement, selection),
+  ).toThrow();
+});
