@@ -37,11 +37,13 @@ from camera_path.models.trajectory import (
     MotionProfile,
     TrajectorySegment,
 )
+from camera_path.models.trajectory_object import TrajectoryObject
 from camera_path.viewport_appearance import ViewportAppearance, ViewportAppearancePatch
 
 
 class Project(BaseModel):
     # Persisted, but not part of the legacy aggregate wire contract.
+    trajectory_objects: list[TrajectoryObject] = Field(default_factory=list, exclude=True)
     timeline: StoredProjectTimeline | None = Field(default=None, exclude=True)
     visibility_target_kinds: dict[str, VisibilityTargetKind] = Field(
         default_factory=dict, exclude=True

@@ -53,12 +53,44 @@ export function TrajectoryScene() {
   }, [viewport, cursor]);
   if (mode !== "orbit" || !trajectory) return null;
   return (
-    <TrajectoryLine
-      trajectory={trajectory}
-      dark={services.dark}
-      interactive={tool === null}
-      previewSelected={readOnly ? selected : undefined}
-      onOpenMenu={canEdit && !readOnly ? menu.openAt : undefined}
-    />
+    <>
+      <TrajectoryLine
+        trajectory={trajectory}
+        dark={services.dark}
+        interactive={tool === null}
+        previewSelected={readOnly ? selected : undefined}
+        onOpenMenu={canEdit && !readOnly ? menu.openAt : undefined}
+      />
+      {trajectory.trajectory_objects
+        ?.filter(
+          (curve) =>
+            !curve.legacy_source ||
+            JSON.stringify(
+              curve.position_segments.map(({ p0, p1, p2, p3 }) => [
+                p0,
+                p1,
+                p2,
+                p3,
+              ]),
+            ) !==
+              JSON.stringify(
+                trajectory.position_segments.map(({ p0, p1, p2, p3 }) => [
+                  p0,
+                  p1,
+                  p2,
+                  p3,
+                ]),
+              ),
+        )
+        .map((curve) => (
+          <TrajectoryLine
+            key={curve.id}
+            objectId={`trajectory:${curve.id}`}
+            trajectory={curve}
+            dark={services.dark}
+            interactive={tool === null}
+          />
+        ))}
+    </>
   );
 }

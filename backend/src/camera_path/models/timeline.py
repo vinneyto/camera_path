@@ -11,6 +11,11 @@ from pydantic import (
 )
 from typing_extensions import TypedDict
 
+from camera_path.models.camera_animation import (
+    CameraFovTrack,
+    CameraPositionTrack,
+    CameraRotationTrack,
+)
 from camera_path.models.common import (
     Vec3,
 )
@@ -39,6 +44,13 @@ class ProjectTimeline(BaseModel):
 
     duration_seconds: ProjectDuration
     camera_progress: CameraProgressTrack | Literal["legacy"] | None = "legacy"
+    camera_position: CameraPositionTrack | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    camera_orientation: CameraRotationTrack | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    camera_fov: CameraFovTrack | None = Field(default=None, exclude_if=lambda value: value is None)
     aim: SecondsAimTrack | Literal["legacy"] = Field(
         default="legacy", exclude_if=lambda track: track == "legacy"
     )
@@ -67,6 +79,9 @@ class ProjectTimeline(BaseModel):
             raise ValueError("Visibility requires unique targets")
         for track in (
             self.camera_progress,
+            self.camera_position,
+            self.camera_orientation,
+            self.camera_fov,
             self.aim,
             self.orientation,
             self.depth_of_field,
@@ -185,6 +200,9 @@ class ProjectTimelinePatch(TypedDict, total=False):
         Field(description="Replace all annotation fade-out tracks; omit to retain them."),
     ]
     camera_progress: CameraProgressTrack | Literal["legacy"] | None
+    camera_position: CameraPositionTrack | None
+    camera_orientation: CameraRotationTrack | None
+    camera_fov: CameraFovTrack | None
     aim: SecondsAimTrack | Literal["legacy"]
     orientation: SecondsOrientationTrack | Literal["legacy"]
     depth_of_field: SecondsDepthOfFieldTrack | Literal["legacy"]

@@ -10,7 +10,10 @@ export interface PathSample {
 }
 
 export function locateOnPath(
-  trajectory: CompiledTrajectory,
+  trajectory: Pick<
+    CompiledTrajectory,
+    "position_segments" | "arc_length_table" | "total_length"
+  >,
   pathPosition: number,
 ): PathSample {
   const segments = trajectory.position_segments;

@@ -42,6 +42,9 @@ export function getTimelineTrackPresence(trajectory?: CompiledTrajectory) {
     focus,
     hasLegacyLanes,
     hasTracks:
+      !!clock?.camera_position ||
+      !!clock?.camera_orientation ||
+      !!clock?.camera_fov ||
       legacyCameraProgress ||
       authoredProgress ||
       authoredAim ||

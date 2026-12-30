@@ -23,6 +23,7 @@ from camera_path.models.common import (
 from camera_path.models.timeline import (
     CompiledProjectTimeline,
 )
+from camera_path.models.trajectory_object import TrajectoryObject
 
 
 class SplineSegmentCreate(BaseModel):
@@ -143,7 +144,16 @@ class CompiledMotionProfile(BaseModel):
     keyframes: list[SpeedKeyframe]
 
 
+class CompiledTrajectoryObject(TrajectoryObject):
+    position_segments: list[CubicBezier3D]
+    arc_length_table: list[ArcLengthSample]
+    total_length: float
+
+
 class CompiledTrajectory(BaseModel):
+    trajectory_objects: list[CompiledTrajectoryObject] = Field(
+        default_factory=list, exclude_if=lambda value: not value
+    )
     timeline: CompiledProjectTimeline | None = Field(
         default=None, exclude_if=lambda value: value is None
     )

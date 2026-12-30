@@ -43,7 +43,10 @@ from camera_path.services.scene_history_operations import (
     validate_replay_parents,
 )
 from camera_path.services.timeline_removals import removes_timeline_content
-from camera_path.services.trajectory import validate_seconds_point_references
+from camera_path.services.trajectory import (
+    validate_seconds_point_references,
+    validate_trajectory_references,
+)
 from camera_path.trajectory import validate_project
 
 Direction = Literal["undo", "redo"]
@@ -299,6 +302,20 @@ class SceneHistoryService:
                 previous,
                 updated,
                 {row["id"] for row in projected[ScenePointRecord.__tablename__].values()},
+            )
+
+        # Replays may restore a timeline key or remove one of its curves.
+        before_curves = scene[ProjectRecord.__tablename__][timeline_key]["trajectory_objects"] or []
+        after_curves = (
+            projected[ProjectRecord.__tablename__][timeline_key]["trajectory_objects"] or []
+        )
+        before_ids = {curve["id"] for curve in before_curves}
+        after_ids = {curve["id"] for curve in after_curves}
+        if before_ids - after_ids:
+            require_destructive_permission(destructive)
+        if after_timeline:
+            validate_trajectory_references(
+                StoredProjectTimeline.from_storage(after_timeline["data"]), after_ids
             )
 
         # Park modified sort positions until every final slot is free. Parent rows

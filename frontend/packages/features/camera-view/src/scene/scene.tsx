@@ -36,6 +36,7 @@ export function CameraViewScene() {
   const available = hasProjectCameraView(trajectory);
   const canKeepCameraView = available || !!trajectory?.timeline;
   const moving =
+    !!trajectory?.timeline?.camera_position ||
     getProjectClock(trajectory ?? null).frameAt(0).cameraProgress !== null;
   useEffect(() => {
     if (cameraMode !== "orbit") viewport.closeMenu();

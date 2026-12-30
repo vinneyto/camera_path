@@ -15,6 +15,7 @@ import { TRAJECTORY_LINE_MIN_POINTS } from "../constants";
 import { POINTER_BUTTON } from "@camera-path/ui-kit/constants";
 
 interface TrajectoryLineProps {
+  objectId?: string;
   dark: boolean;
   interactive: boolean;
   previewSelected?: boolean;
@@ -23,6 +24,7 @@ interface TrajectoryLineProps {
 }
 
 export function TrajectoryLine({
+  objectId = trajectoryObjectId,
   dark,
   interactive,
   previewSelected,
@@ -55,7 +57,7 @@ export function TrajectoryLine({
 
   return (
     <SceneObject
-      sceneObjectID={trajectoryObjectId}
+      sceneObjectID={objectId}
       hoverable={interactive}
       selectable={interactive}
     >

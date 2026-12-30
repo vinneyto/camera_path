@@ -24,9 +24,10 @@ export type CompiledCameraKeyframe = Omit<Api.CompiledCameraKeyframe, "aim"> & {
 };
 export type CompiledTrajectory = Omit<
   Required<Api.CompiledTrajectory>,
-  "camera_track" | "motion_profile" | "timeline"
+  "camera_track" | "motion_profile" | "timeline" | "trajectory_objects"
 > & {
   timeline?: Api.CompiledProjectTimeline | null;
+  trajectory_objects?: Api.CompiledTrajectoryObject[];
   motion_profile: Omit<Api.CompiledMotionProfile, "keyframes"> & {
     keyframes: SpeedKeyframe[];
   };
