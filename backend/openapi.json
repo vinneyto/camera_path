@@ -2741,6 +2741,25 @@
             "maximum": 64.0,
             "title": "Width Css Px",
             "type": "number"
+          },
+          "width_factors": {
+            "anyOf": [
+              {
+                "items": {
+                  "maximum": 1.0,
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                "maxItems": 2048,
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Optional brush width multipliers, one per point in draw order.",
+            "title": "Width Factors"
           }
         },
         "required": [

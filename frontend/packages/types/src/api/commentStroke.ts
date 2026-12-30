@@ -21,4 +21,6 @@ export interface CommentStroke {
      * @exclusiveMinimum 0
      */
   width_css_px: number;
+  /** Optional brush width multipliers, one per point in draw order. */
+  width_factors?: number[] | null;
 }
