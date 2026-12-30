@@ -1,3 +1,4 @@
+from collections.abc import Container
 from math import isfinite
 
 from pydantic import ValidationError
@@ -50,6 +51,41 @@ from camera_path.services.timeline_removals import (
 from camera_path.trajectory import GeometryError, compile_project
 
 
+def validate_seconds_point_references(
+    previous: StoredProjectTimeline | None,
+    updated: StoredProjectTimeline,
+    scene_point_ids: Container[str],
+) -> None:
+    # A retained key can keep its own stale target, but cannot create or
+    # transfer a missing reference even if another key still has that target.
+    if updated.aim != "legacy":
+        previous_aims = (
+            {key.id: key.aim for key in previous.aim.keys}
+            if previous is not None and previous.aim != "legacy"
+            else {}
+        )
+        for key in updated.aim.keys:
+            if (
+                isinstance(key.aim, LookAtPointAim)
+                and key.aim.scene_point_id not in scene_point_ids
+                and previous_aims.get(key.id) != key.aim
+            ):
+                raise GeometryError("Camera Aim must reference a saved scene point")
+    if updated.depth_of_field != "legacy":
+        previous_focus = (
+            {key.id: key.focus for key in previous.depth_of_field.keys}
+            if previous is not None and previous.depth_of_field != "legacy"
+            else {}
+        )
+        for key in updated.depth_of_field.keys:
+            if (
+                isinstance(key.focus, ScenePointDepthOfFieldFocus)
+                and key.focus.scene_point_id not in scene_point_ids
+                and previous_focus.get(key.id) != key.focus
+            ):
+                raise GeometryError("Depth of field must reference a saved scene point")
+
+
 class TrajectoryService(ServiceBase):
     def __init__(self, repository: ProjectRepository, compile_tolerance: float = 1e-3) -> None:
         super().__init__(repository)
@@ -87,35 +123,7 @@ class TrajectoryService(ServiceBase):
                     name, getattr(previous, name), getattr(updated, name)
                 ):
                     require_destructive_permission(destructive)
-            if "aim" in patch and updated.aim != "legacy":
-                previous_aims = (
-                    {key.id: key.aim for key in previous.aim.keys}
-                    if previous.aim != "legacy"
-                    else {}
-                )
-                for key in updated.aim.keys:
-                    if (
-                        isinstance(key.aim, LookAtPointAim)
-                        and key.aim.scene_point_id not in project.scene_points
-                        and previous_aims.get(key.id) != key.aim
-                    ):
-                        raise GeometryError("Camera Aim must reference a saved scene point")
-            if "depth_of_field" in patch and updated.depth_of_field != "legacy":
-                previous_focus = (
-                    {key.id: key.focus for key in previous.depth_of_field.keys}
-                    if previous.depth_of_field != "legacy"
-                    else {}
-                )
-                for key in updated.depth_of_field.keys:
-                    if (
-                        isinstance(key.focus, ScenePointDepthOfFieldFocus)
-                        and key.focus.scene_point_id not in project.scene_points
-                        # Old point deletion can leave dangling references. A
-                        # retained key may keep its own, but cannot create or
-                        # transfer one, even if another key still has that target.
-                        and previous_focus.get(key.id) != key.focus
-                    ):
-                        raise GeometryError("Depth of field must reference a saved scene point")
+            validate_seconds_point_references(previous, updated, project.scene_points)
             if "visibility_tracks" in patch:
                 await self._validate_visibility_tracks(
                     session, project, previous, updated, destructive=destructive

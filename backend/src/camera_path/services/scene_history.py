@@ -18,6 +18,7 @@ from camera_path.persistence.records import (
     ProjectRecord,
     ProjectTimelineRecord,
     SceneObjectRecord,
+    ScenePointRecord,
 )
 from camera_path.persistence.scene_edit_history import SceneEditHistoryRecord
 from camera_path.repositories import ProjectRepository
@@ -39,8 +40,10 @@ from camera_path.services.scene_history_operations import (
     placement_basis,
     read_scene_rows,
     update_value,
+    validate_replay_parents,
 )
 from camera_path.services.timeline_removals import removes_timeline_content
+from camera_path.services.trajectory import validate_seconds_point_references
 from camera_path.trajectory import validate_project
 
 Direction = Literal["undo", "redo"]
@@ -261,6 +264,8 @@ class SceneHistoryService:
                 current.update(changes)
                 plans[name, key] = changes
 
+        validate_replay_parents(operations, scene, projected, undo=undo)
+
         for name, resource in RESOURCES.items():
             order = resource.order
             if order is None:
@@ -281,16 +286,20 @@ class SceneHistoryService:
         timeline_key = (project_id,)
         before_timeline = scene[timeline_table].get(timeline_key)
         after_timeline = projected[timeline_table].get(timeline_key)
-        if (
-            before_timeline
-            and after_timeline
-            and before_timeline != after_timeline
-            and removes_timeline_content(
-                StoredProjectTimeline.from_storage(before_timeline["data"]),
-                StoredProjectTimeline.from_storage(after_timeline["data"]),
+        if after_timeline and before_timeline != after_timeline:
+            previous = (
+                StoredProjectTimeline.from_storage(before_timeline["data"])
+                if before_timeline is not None
+                else None
             )
-        ):
-            require_destructive_permission(destructive)
+            updated = StoredProjectTimeline.from_storage(after_timeline["data"])
+            if previous is not None and removes_timeline_content(previous, updated):
+                require_destructive_permission(destructive)
+            validate_seconds_point_references(
+                previous,
+                updated,
+                {row["id"] for row in projected[ScenePointRecord.__tablename__].values()},
+            )
 
         # Park modified sort positions until every final slot is free. Parent rows
         # are inserted before dependents and deleted after their dependents.
