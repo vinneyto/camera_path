@@ -4,6 +4,7 @@ import { Slot, type SlotName } from "@camera-path/slots";
 import { Button } from "@camera-path/ui-kit";
 import { ArrowLeft, ChevronRight } from "lucide-react";
 import { useId, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 
 const sections = [
   { label: "Profile", slot: "profile.account" },
@@ -14,7 +15,11 @@ const sections = [
 
 const wideQuery = "(min-width: 40rem)"; // Tailwind's sm breakpoint.
 
-export function ProfileSettingsSections() {
+export function ProfileSettingsSections({
+  headerActions,
+}: {
+  headerActions: HTMLElement | null;
+}) {
   const id = useId();
   const [active, setActive] = useState(0);
   const [drilledIn, setDrilledIn] = useState(false);
@@ -35,7 +40,10 @@ export function ProfileSettingsSections() {
     const media = window.matchMedia(wideQuery);
     function onLayoutChange({ matches }: MediaQueryListEvent) {
       const focused = root.current?.ownerDocument.activeElement;
-      if (focused && root.current?.contains(focused)) {
+      if (
+        focused &&
+        (root.current?.contains(focused) || focused === back.current)
+      ) {
         const inList = list.current?.contains(focused);
         // Record focus before the next layout can hide its current owner.
         restoreFocus.current = matches
@@ -70,7 +78,10 @@ export function ProfileSettingsSections() {
       ref={root}
       onFocusCapture={({ currentTarget, target }) => {
         // React focus events from child portals still pass through this section shell.
-        portaledFocus.current = currentTarget.contains(target) ? null : target;
+        portaledFocus.current =
+          currentTarget.contains(target) || target === back.current
+            ? null
+            : target;
       }}
       className={`grid min-h-0 sm:grid-cols-[9rem_minmax(0,1fr)] sm:grid-rows-1 ${mobileDetail ? "grid-rows-[auto_minmax(0,1fr)]" : "grid-rows-1"}`}
     >
@@ -137,25 +148,32 @@ export function ProfileSettingsSections() {
           </Button>
         ))}
       </div>
-      <div hidden={!mobileDetail} className="flex items-center gap-2 pb-2">
-        <Button
-          ref={back}
-          type="button"
-          variant="ghost"
-          size="icon"
-          className="size-11 forced-colors:focus-visible:outline"
-          aria-label="Back to settings sections"
-          onClick={() => {
-            restoreFocus.current = true;
-            setDrilledIn(false);
-          }}
-        >
-          <ArrowLeft className="size-4" aria-hidden="true" />
-        </Button>
-        <h3 id={detailTitleId} className="text-sm font-semibold">
-          {sections[active].label}
-        </h3>
-      </div>
+      {mobileDetail &&
+        headerActions &&
+        createPortal(
+          <Button
+            ref={back}
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="size-11 forced-colors:focus-visible:outline"
+            aria-label="Back to settings sections"
+            onClick={() => {
+              restoreFocus.current = true;
+              setDrilledIn(false);
+            }}
+          >
+            <ArrowLeft className="size-4" aria-hidden="true" />
+          </Button>,
+          headerActions,
+        )}
+      <h3
+        hidden={!mobileDetail}
+        id={detailTitleId}
+        className="pb-2 text-sm font-semibold"
+      >
+        {sections[active].label}
+      </h3>
       {/* Keep feature-owned UI (e.g. the API key form) mounted until the dialog closes. */}
       {sections.map(({ label, slot }, index) => (
         <section
