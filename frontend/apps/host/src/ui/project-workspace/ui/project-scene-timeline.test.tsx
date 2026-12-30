@@ -67,6 +67,9 @@ vi.mock("@camera-path/store", async (original) => ({
   useUserSettings: () => ({ ready: true, webGpuTileRenderer: false }),
 }));
 vi.mock("./project-comment-route", () => ({ ProjectCommentRoute: () => null }));
+vi.mock("./use-scene-history-shortcuts", () => ({
+  useSceneHistoryShortcuts: () => {},
+}));
 vi.mock("./project-header", () => ({ ProjectHeader: () => null }));
 vi.mock("./scene-viewport-container", () => ({
   SceneViewportContainer: ({
