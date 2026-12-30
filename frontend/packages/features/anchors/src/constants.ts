@@ -20,7 +20,7 @@ export const MOBILE_POINT_MARKER_SIZE = { comment: 28, surface: 32 } as const;
 export const ANCHOR_ICON_SIZE = (MOBILE_POINT_MARKER_SIZE.comment * 24) / 18;
 export const ANCHOR_LABEL_BOTTOM = Math.ceil(ANCHOR_ICON_SIZE);
 export const ANCHOR_GENERATION_BOTTOM = ANCHOR_LABEL_BOTTOM + 16;
-// Persisted, selected pins have a 2px outer outline (outline-2 on the glyph).
+// Persisted, selected pins have a 2px outer outline.
 // Use painted bounds for camera/sheet overlap; the button stays 44px wide.
 export const MOBILE_POINT_MARKER_SELECTED_HALF_EXTENT = {
   comment: MOBILE_POINT_MARKER_SIZE.comment / 2 + 2,

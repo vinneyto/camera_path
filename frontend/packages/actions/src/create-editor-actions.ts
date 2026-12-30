@@ -80,10 +80,12 @@ export function createEditorActions(store: EditorStoreApi) {
     target,
     ifCurrentTarget,
     name,
+    groupPath,
   }: {
     target: SceneSelectionTarget | null;
     ifCurrentTarget?: SceneSelectionTarget;
     name?: string;
+    groupPath?: readonly string[];
   }) {
     store.setState((state) => {
       const current = state.sceneInteraction.selectedTarget;
@@ -99,9 +101,24 @@ export function createEditorActions(store: EditorStoreApi) {
         state.tool.activeTool !== "comment"
       )
         return state;
+      const currentPath = state.sceneInteraction.groupPath;
+      const changeScope =
+        groupPath !== undefined &&
+        (groupPath.length !== currentPath.length ||
+          groupPath.some((id, index) => id !== currentPath[index]));
+      if (
+        changeScope &&
+        (state.sceneReview ||
+          state.tool.activeTool ||
+          state.mobilePointSelection ||
+          state.camera.cameraMode !== "orbit" ||
+          state.playback.playing)
+      )
+        return state;
       const same = current?.kind === target?.kind && current?.id === target?.id;
       if (
         same &&
+        !changeScope &&
         (!target || !state.desktopCommentDraft) &&
         !state.sceneInteraction.additionalObjectIds.length
       )
@@ -111,6 +128,7 @@ export function createEditorActions(store: EditorStoreApi) {
           ...state.sceneInteraction,
           selectedTarget: target,
           additionalObjectIds: [],
+          ...(changeScope ? { groupPath, hoveredObjectId: null } : {}),
         },
         ...(target ? { desktopCommentDraft: null } : {}),
         ...(!same && target?.kind === "object" && name
@@ -419,7 +437,11 @@ export function createEditorActions(store: EditorStoreApi) {
       id,
       ifCurrentId,
       name,
-    }: SceneObjectUpdate & { name?: string }) => {
+      groupPath,
+    }: SceneObjectUpdate & {
+      name?: string;
+      groupPath?: readonly string[];
+    }) => {
       const state = store.getState();
       const preview = readPreviewTrajectory(state);
       if (
@@ -442,6 +464,7 @@ export function createEditorActions(store: EditorStoreApi) {
             ? { kind: "object", id: ifCurrentId }
             : undefined,
         name,
+        groupPath,
       });
     },
     setCameraMode: (cameraMode: CameraMode) =>

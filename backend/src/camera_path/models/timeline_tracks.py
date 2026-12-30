@@ -114,6 +114,18 @@ class ObjectEffectTarget(BaseModel):
     kind: Literal["placement", "group"]
     id: str = Field(min_length=1, max_length=128)
 
+    @property
+    def key(self) -> str:
+        return timeline_target_key(self.kind, self.id)
+
+
+class FadeInTarget(ObjectEffectTarget):
+    kind: Literal["placement", "group", "text_label", "distance_measurement", "area_measurement"]
+
+
+class AnnotationFadeTarget(ObjectEffectTarget):
+    kind: NativeAnnotationTargetKind
+
 
 class VisibilityKeyframe(SecondsKeyframe):
     time_seconds: FiniteFloat = Field(ge=0, strict=True)
@@ -156,6 +168,14 @@ class FadeInTrack(IntervalObjectEffectTrack):
     """Fade from transparent to each mesh material's authored opacity."""
 
     kind: Literal["fade_in"]
+    target: FadeInTarget
+
+
+class FadeOutTrack(IntervalObjectEffectTrack):
+    """Fade a native annotation from its authored opacity to transparent."""
+
+    kind: Literal["fade_out"]
+    target: AnnotationFadeTarget
 
 
 class DropInTrack(IntervalObjectEffectTrack):
@@ -172,6 +192,26 @@ class DropInTrack(IntervalObjectEffectTrack):
         return self
 
 
+class GroupEffectTarget(VisibilityTarget):
+    kind: Literal["group"]
+
+
+class ExplodeKeyframe(SecondsKeyframe):
+    time_seconds: FiniteFloat = Field(ge=0, strict=True)
+    spread_metres: FiniteFloat = Field(ge=0, strict=True)
+    interpolation_to_next: Interpolation = "linear"
+
+
+class ExplodeTrack(ObjectEffectTrack):
+    """Animate the world-space radial spread of a saved scene group."""
+
+    kind: Literal["explode"]
+    target: GroupEffectTarget
+    keys: list[ExplodeKeyframe] = Field(max_length=4096)
+
+
+ExplodeTracks = Annotated[list[ExplodeTrack], Field(max_length=512)]
 DropInTracks = Annotated[list[DropInTrack], Field(max_length=512)]
 FadeInTracks = Annotated[list[FadeInTrack], Field(max_length=512)]
-OBJECT_EFFECT_FIELDS = ("fade_in_tracks", "drop_in_tracks")
+FadeOutTracks = Annotated[list[FadeOutTrack], Field(max_length=512)]
+OBJECT_EFFECT_FIELDS = ("fade_in_tracks", "drop_in_tracks", "explode_tracks", "fade_out_tracks")

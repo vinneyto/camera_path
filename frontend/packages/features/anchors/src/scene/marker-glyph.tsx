@@ -14,10 +14,12 @@ export function MarkerGlyph({
   kind,
   hovered = false,
   highlighted = false,
+  selected = false,
 }: {
   kind: "anchor" | "comment";
   hovered?: boolean;
   highlighted?: boolean;
+  selected?: boolean;
 }) {
   const anchor = kind === "anchor";
   const path = anchor ? ANCHOR_PATH : COMMENT_PATH;
@@ -26,6 +28,7 @@ export function MarkerGlyph({
     : hovered
       ? "oklch(from var(--primary) calc(l - 0.06) c h)"
       : "var(--primary)";
+  const outlined = !anchor && selected;
   const stroke = anchor && highlighted ? "var(--foreground)" : body;
   return (
     <svg
@@ -48,7 +51,19 @@ export function MarkerGlyph({
         d={path}
         fill={body}
         stroke={stroke}
-        style={{ d: `path("${path}")` } as CSSProperties}
+        style={
+          {
+            d: `path("${path}")`,
+            // Center the stroke on the filled silhouette and paint the fill
+            // over its inner half. The outer edge extends two CSS pixels.
+            ...(outlined && {
+              paintOrder: "stroke fill",
+              stroke: "var(--ring)",
+              strokeWidth:
+                ANCHOR_ICON_STROKE_WIDTH + (4 * 24) / ANCHOR_ICON_SIZE,
+            }),
+          } as CSSProperties
+        }
         className="transition-[d,fill,stroke] duration-150 ease-out motion-reduce:transition-none"
       />
       <circle
