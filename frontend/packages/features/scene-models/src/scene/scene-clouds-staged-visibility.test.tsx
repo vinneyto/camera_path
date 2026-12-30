@@ -1,8 +1,11 @@
 // @vitest-environment happy-dom
 import { act, cleanup, render, screen } from "@testing-library/react";
+import { ViewportTimelineFrame } from "@camera-path/scene-runtime/viewport/viewport-timeline-frame";
+import { viewportTimelinePlacements } from "@camera-path/scene-runtime/viewport/viewport-timeline-placements";
 import { createEditorStore } from "@camera-path/store/editor-store";
 import type { SceneObject } from "@camera-path/types/api";
 import { useEffect } from "react";
+import { Group, PerspectiveCamera, Scene } from "three";
 import { afterEach, expect, it, vi } from "vitest";
 import type { CloudSceneObjectProps } from "./cloud-scene-object";
 import { SceneClouds } from "./scene-clouds";
@@ -10,6 +13,7 @@ import { SceneClouds } from "./scene-clouds";
 const loads = vi.hoisted(() => vi.fn());
 const receipts = new Map<string, CloudSceneObjectProps>();
 vi.mock("./cloud-scene-object", () => ({ CloudSceneObject: LoaderProbe }));
+vi.mock("./cloud-loading-ring", () => ({ CloudLoadingRing: () => null }));
 vi.mock("@camera-path/scene-runtime/surface/ui/scene-surface-provider", () => ({
   useSceneModelSources: () => undefined,
 }));
@@ -68,6 +72,104 @@ const base = {
 const surface: Parameters<NonNullable<CloudSceneObjectProps["onReady"]>>[0] = {
   bounds: { center: [0, 0, 0], min: [-1, -1, -1], max: [1, 1, 1], radius: 1 },
 };
+
+it("does not grant After comment provenance to a timeline-displaced preview part", () => {
+  const group: SceneObject = { ...base, id: "parent", group: true };
+  const part: SceneObject = { ...base, id: "preview", parent_id: group.id };
+  const scene = new Scene();
+  const nativePart = new Group();
+  scene.add(nativePart);
+  viewportTimelinePlacements.set(nativePart, part.id);
+  const owner = new ViewportTimelineFrame(scene, {
+    container: null,
+    dispose: vi.fn(),
+    invalidate: vi.fn(),
+    createCloud: vi.fn(),
+    createHighlightVolume: vi.fn(),
+  });
+  const camera = new PerspectiveCamera();
+  const previewSurface = { proposalId: "draft", revision: 1 };
+  const presentation = {};
+  const previewHit = {
+    presentation,
+    placementId: part.id,
+    surface: previewSurface,
+  };
+  const onSurfacePointerDown = vi.fn();
+  render(
+    <SceneClouds
+      clouds={[group, part]}
+      preview={null}
+      placed={null}
+      interactive
+      surfaceEvents={{ onSurfacePointerDown }}
+      resourceKeyForCloud={() => undefined}
+      onReady={vi.fn()}
+      onLoading={vi.fn()}
+      onError={vi.fn()}
+      timelineVisibility={owner}
+      canonicalGeometry={() => false}
+      occludeCommentPlacement
+      previewCommentSurfaces={new Map([[part.id, previewSurface]])}
+      previewCommentHit={() => previewHit}
+    />,
+  );
+  const source = {
+    objects: [group, part],
+    revision: 3,
+    tracks: [],
+    explodeTracks: [
+      {
+        kind: "explode" as const,
+        target: { kind: "group" as const, id: group.id },
+        keys: [
+          { id: "assembled", time_seconds: 0, spread_metres: 0 },
+          { id: "spread", time_seconds: 1, spread_metres: 2 },
+        ],
+      },
+    ],
+    radialDirections: new Map([
+      [group.id, new Map([[part.id, [1, 0, 0] as const]])],
+    ]),
+  };
+  const click = (seconds: number, x: number) => {
+    expect(
+      owner.submit({
+        source,
+        elapsedSeconds: seconds,
+        camera,
+        draw: () => expect(nativePart.matrixWorld.elements[12]).toBe(x),
+        canDraw: () => true,
+        capture: false,
+      }),
+    ).toBe(true);
+    const handler = receipts.get(part.id)!.onSurfacePointerDown!;
+    const event = {
+      object: nativePart,
+      nativeEvent: { isPrimary: true, button: 0, type: "pointerdown" },
+      stopPropagation: vi.fn(),
+    };
+    handler(
+      { position: [x, 0, 0], normal: [0, 1, 0] },
+      event as unknown as Parameters<typeof handler>[1],
+    );
+    return event.stopPropagation;
+  };
+  try {
+    expect(click(0, 0)).not.toHaveBeenCalled();
+    expect(onSurfacePointerDown.mock.calls[0][0]).toMatchObject({
+      commentPreview: previewHit,
+      position: [0, 0, 0],
+    });
+    onSurfacePointerDown.mockClear();
+    expect(click(1, 2)).toHaveBeenCalledOnce();
+    expect(onSurfacePointerDown).not.toHaveBeenCalled();
+    expect(click(0, 0)).not.toHaveBeenCalled();
+    expect(onSurfacePointerDown).toHaveBeenCalledOnce();
+  } finally {
+    owner.reset();
+  }
+});
 
 it("keeps a hidden late failure out of the shared retry and reconsiders only the current required attempt", () => {
   const held: SceneObject = { ...base, id: "held" };

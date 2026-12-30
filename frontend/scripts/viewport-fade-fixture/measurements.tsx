@@ -6,19 +6,25 @@ import { TimelineVisibilityGroup } from "../../packages/scene-runtime/src/viewpo
 import { DistanceSegment } from "../../packages/features/measurements/src/scene/distance-segment";
 import { AreaSurface } from "../../packages/features/measurements/src/scene/area-surface";
 import { MeasurementLabel } from "../../packages/features/measurements/src/scene/measurement-label";
+import { SceneTextLabel } from "../../packages/features/measurements/src/scene/scene-text-label";
 
 extend({ Group });
 
 const size = 120;
 const distance = { kind: "distance_measurement", id: "length" } as const;
 const area = { kind: "area_measurement", id: "area" } as const;
-const keys = ["distance_measurement:length", "area_measurement:area"];
+const text = { kind: "text_label", id: "room" } as const;
+const keys = [
+  "distance_measurement:length",
+  "area_measurement:area",
+  "text_label:room",
+];
 const source = {
   objects: keys.map((id) => ({ id, parent_id: null, visible: true })),
   revision: 1,
   tracks: [],
   durationSeconds: 6,
-  annotationFades: [distance, area].flatMap((target) => [
+  annotationFades: [distance, area, text].flatMap((target) => [
     { kind: "fade_in" as const, target, start_seconds: 0, duration_seconds: 2 },
     {
       kind: "fade_out" as const,
@@ -99,11 +105,27 @@ export async function measureAnnotations(gpu: boolean) {
           tint="#00ff00"
         />
       </TimelineVisibilityGroup>
+      <TimelineVisibilityGroup id={keys[2]}>
+        <SceneTextLabel
+          label={{
+            id: text.id,
+            project_id: "fade-test",
+            position: [0, 0.75, 0],
+            format: "plain",
+            line_mode: "multiline",
+            text: "Room label",
+            width_px: 70,
+            max_height_px: 36,
+          }}
+        />
+      </TimelineVisibilityGroup>
     </>,
   );
   const target = document.createElement("canvas");
   target.width = target.height = size;
   const pixels = target.getContext("2d", { willReadFrequently: true })!;
+  // Sample only the current frame; transparent pixels must not reuse the previous seek.
+  pixels.globalCompositeOperation = "copy";
   const owner = new ViewportTimelineFrame(scene, {
     container: null,
     invalidate: () => {},
@@ -116,19 +138,18 @@ export async function measureAnnotations(gpu: boolean) {
     },
   });
   const tick = () => new Promise(requestAnimationFrame);
+  const badgeSelector = "[data-measurement-label], [data-scene-text-label]";
   try {
     for (
       let attempt = 0;
       attempt < 120 &&
-      host.querySelectorAll("[data-measurement-label]").length < 2;
+      host.querySelectorAll(badgeSelector).length < keys.length;
       attempt++
     )
       await tick();
-    const badges = [
-      ...host.querySelectorAll<HTMLElement>("[data-measurement-label]"),
-    ];
-    if (badges.length !== 2)
-      throw new Error("Measurement badges did not mount.");
+    const badges = [...host.querySelectorAll<HTMLElement>(badgeSelector)];
+    if (badges.length !== keys.length)
+      throw new Error("Native annotation badges did not mount.");
     const samples = [];
     for (const seconds of [0, 1, 2, 5, 6, 1]) {
       await tick();

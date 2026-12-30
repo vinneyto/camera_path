@@ -59,11 +59,11 @@ export function DesktopSceneObjectsCard({ menuName }: { menuName: string }) {
   if (selectedObjectId !== null) selectedIds.add(selectedObjectId);
 
   function selectRow(object: SceneObject, additive: boolean) {
-    if (scope.selectionId(object.id) === object.id) {
-      if (additive && canEdit && canFocus) {
-        toggleSceneObjectSelection(object.id);
-        return;
-      }
+    if (additive && canEdit && canFocus) {
+      // Match the canvas: additive selection stays in the active group.
+      const owner = scope.selectionId(object.id);
+      if (owner !== null) toggleSceneObjectSelection(owner);
+      return;
     }
     const parents: string[] = [];
     let remaining = byId.size;

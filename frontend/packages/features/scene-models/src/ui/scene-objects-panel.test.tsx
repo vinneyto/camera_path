@@ -289,6 +289,25 @@ it("offers only Delete and protects parents even when search hides their childre
   expect(test.selection().primary).toBeNull();
 });
 
+it("keeps modifier-click selection in the active desktop group scope", async () => {
+  const test = await mount({ desktop: true });
+  fireEvent.click(button(root.name));
+  fireEvent.click(button(member.name), { ctrlKey: true });
+  expect(test.selection()).toEqual({
+    path: [],
+    primary: root.id,
+    additional: [outer.id],
+  });
+
+  fireEvent.click(button(member.name));
+  fireEvent.click(button(sibling.name), { shiftKey: true });
+  expect(test.selection()).toEqual({
+    path: [outer.id, "inner"],
+    primary: member.id,
+    additional: [],
+  });
+});
+
 it("does not offer a delete menu to guests", async () => {
   const test = await mount({ desktop: true, guest: true });
   fireEvent.click(button(member.name));

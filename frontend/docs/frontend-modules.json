@@ -15775,8 +15775,8 @@
           "usages": [
             {
               "file": "packages/features/scene-models/src/ui/desktop-scene-objects-card.tsx",
-              "line": 64,
-              "column": 9,
+              "line": 65,
+              "column": 27,
               "expression": "toggleSceneObjectSelection"
             },
             {

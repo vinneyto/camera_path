@@ -147,7 +147,8 @@ export class ViewportTimelineFrame {
     if (!this.pickCurrent() || !this.pickGeometry?.matches(object)) return;
     let root: Object3D | null = object;
     while (root && !viewportTimelinePlacements.has(root)) root = root.parent;
-    if (!root) return;
+    const placementId = root && viewportTimelinePlacements.get(root);
+    if (!root || placementId == null) return;
     const placement = root;
     const geometry = this.pickGeometry;
     const authorized = this.canPick;
@@ -161,6 +162,7 @@ export class ViewportTimelineFrame {
         isViewportPickVisible(this.scene, object),
       {
         toAssembled: geometry.assembledTransform(placement),
+        hasWorldOffset: this.presentedOffsets?.has(placementId) === true,
         retainsContact: () =>
           !!source &&
           this.hitSource?.revision === source.revision &&

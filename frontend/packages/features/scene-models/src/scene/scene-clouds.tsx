@@ -437,7 +437,13 @@ export function SceneClouds({
           const timelineFrame = timelineVisibility?.readPresented();
           const timelineCurrent =
             timelineFrame && timelineVisibility?.captureHit(event.object);
-          if (!provenance || (timelineFrame && !timelineCurrent))
+          // A proposal pin has no saved placement to re-anchor its point.
+          // Require the admitted After geometry, not an inspection displacement.
+          if (
+            !provenance ||
+            (timelineFrame && !timelineCurrent) ||
+            timelineCurrent?.hasWorldOffset
+          )
             return blockCommentPlacement(event);
           handler(
             {
