@@ -9,16 +9,19 @@ import {
   useSceneInteraction,
   useSceneReviewActive,
 } from "@camera-path/store";
-import type { SceneObject } from "@camera-path/types/api";
 import { createSceneGroupScope } from "@camera-path/types/create-scene-group-scope";
 import { Button } from "@camera-path/ui-kit";
-import { Layers } from "lucide-react";
+import { Layers, SlidersHorizontal } from "lucide-react";
 import { AddSceneLightForm } from "./add-scene-light-form";
 import { SceneObjectInspector } from "./scene-object-inspector";
 import { SceneObjectTree } from "./scene-object-tree";
+import { sceneObjectsByParent } from "./scene-objects-by-parent";
 import { SkyboxAssetForm } from "./skybox-asset-form";
 
-export function SceneObjectsPanel() {
+export function SceneObjectsPanel({
+  settings = false,
+  menuName,
+}: { settings?: boolean; menuName?: string } = {}) {
   const { canEdit } = useAuth();
   const { selectedObjectId, additionalObjectIds, groupPath } =
     useSceneInteraction();
@@ -53,24 +56,21 @@ export function SceneObjectsPanel() {
         !object.skybox && (!object.light || object.light.type === "point"),
     );
   const hasSkybox = objects.some((object) => object.skybox);
-  const byParent = new Map<string | null, SceneObject[]>();
-  for (const object of objects) {
-    const children = byParent.get(object.parent_id);
-    if (children) children.push(object);
-    else byParent.set(object.parent_id, [object]);
-  }
+  const label = settings ? "Scene object settings" : "Scene objects";
+  const Icon = settings ? SlidersHorizontal : Layers;
 
   return (
-    <details className="relative">
+    <details className="relative" name={menuName}>
       <summary
-        aria-label="Scene objects"
+        aria-label={label}
+        title={settings ? label : undefined}
         className="flex h-8 cursor-pointer list-none items-center gap-1.5 rounded-md border bg-background px-2 text-xs font-medium max-md:size-11 max-md:justify-center max-md:rounded-full max-md:p-0 [&::-webkit-details-marker]:hidden"
       >
-        <Layers className="size-3.5 max-md:size-4.5" aria-hidden />
-        <span className="max-md:hidden">Scene objects</span>
+        <Icon className="size-3.5 max-md:size-4.5" aria-hidden />
+        {!settings && <span className="max-md:hidden">Scene objects</span>}
       </summary>
       <section
-        aria-label="Scene objects"
+        aria-label={label}
         className="absolute right-0 top-full mt-2 max-h-[min(65vh,28rem)] w-64 overflow-auto rounded-md border bg-background p-3 text-xs shadow-lg max-md:right-full max-md:top-0 max-md:mt-0 max-md:mr-2 max-md:max-w-[calc(100vw-5rem)]"
       >
         {models.isPending && (
@@ -100,31 +100,34 @@ export function SceneObjectsPanel() {
             </Button>
           </div>
         )}
-        <SceneObjectTree
-          byParent={byParent}
-          parentId={null}
-          selectedIds={new Set(selectedRows.map((object) => object.id))}
-          inScope={(id) => !review && scope.selectionId(id) !== null}
-          onEnter={(object) =>
-            canFocus &&
-            scope.selectionId(object.id) === object.id &&
-            enterSceneGroup(object.id, objects)
-          }
-          onSelect={(object, additive) => {
-            const id = scope.selectionId(object.id);
-            if (id === null) return;
-            if (additive && canEdit && canFocus) {
-              toggleSceneObjectSelection(id);
-              return;
+        {!settings && (
+          <SceneObjectTree
+            byParent={sceneObjectsByParent(objects)}
+            parentId={null}
+            selectedIds={new Set(selectedRows.map((object) => object.id))}
+            inScope={(id) => !review && scope.selectionId(id) !== null}
+            onEnter={(object) =>
+              canFocus &&
+              scope.selectionId(object.id) === object.id &&
+              enterSceneGroup(object.id, objects)
             }
-            const row = objects.find((item) => item.id === id);
-            if (!row) return;
-            selectObject({
-              id,
-              name: canEdit && !row.light && !row.skybox ? row.name : undefined,
-            });
-          }}
-        />
+            onSelect={(object, additive) => {
+              const id = scope.selectionId(object.id);
+              if (id === null) return;
+              if (additive && canEdit && canFocus) {
+                toggleSceneObjectSelection(id);
+                return;
+              }
+              const row = objects.find((item) => item.id === id);
+              if (!row) return;
+              selectObject({
+                id,
+                name:
+                  canEdit && !row.light && !row.skybox ? row.name : undefined,
+              });
+            }}
+          />
+        )}
         {(selected?.group || (canEdit && canGroup)) && !review && (
           <div className="mt-2 flex flex-wrap gap-1">
             {selected?.group && (
