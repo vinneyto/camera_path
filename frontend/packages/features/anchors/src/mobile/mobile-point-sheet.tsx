@@ -15,13 +15,17 @@ import { useOnSceneWriteRetirement } from "@camera-path/actions/use-on-scene-wri
 import { useSceneWriteGuard } from "@camera-path/actions/use-scene-write-guard";
 import { useCommentPins } from "@camera-path/api/resources/use-comment-pins";
 import { useCommentThread } from "@camera-path/api/resources/use-comment-thread";
+import {
+  mapTimelineCommentPoint,
+  useTimelineCommentOffsets,
+} from "@camera-path/scene-runtime/viewport/timeline-comment-offsets";
 import type { PointFrame } from "@camera-path/scene-runtime/viewport/viewport-provider";
 import type { MobilePointSelection } from "@camera-path/types/editor-state";
 import {
   Button,
   ConfirmationDialog,
   CONTEXT_MENU_Z_INDEX,
-  DropdownMenu,
+  ContextMenu,
 } from "@camera-path/ui-kit";
 import { MessageComposer } from "@camera-path/ui-kit/message-composer";
 import { Ellipsis, Trash2, X } from "lucide-react";
@@ -78,6 +82,7 @@ export function MobilePointSheet({
   const busy = mutating || sending;
 
   const surface = selection.kind === "surface" ? selection : null;
+  const dropOffsets = useTimelineCommentOffsets();
   const pinId = selection.kind === "comment" ? selection.id : undefined;
   const history = useCommentThread(pinId, canEdit);
   const missing =
@@ -103,9 +108,15 @@ export function MobilePointSheet({
   const comparisonDisabled = busy || Boolean(submission.attempt?.pending);
   const applyDisabled =
     comparisonDisabled || annotation.capturing || Boolean(annotation.error);
+  const position = surface?.hit.position ?? pin?.position;
+  const placement =
+    surface?.hit.preview || pin?.preview_proposal_id
+      ? undefined
+      : (surface?.modelId ?? pin?.scene_object_id);
   usePointSheetPosition(
     ref,
-    surface?.hit.position ?? pin?.position,
+    position &&
+      mapTimelineCommentPoint(position, dropOffsets?.get(placement ?? "")),
     MOBILE_POINT_MARKER_SELECTED_HALF_EXTENT[selection.kind],
     onFrameChange,
     canCompare ? (comparisonDisabled ? "disabled" : "enabled") : undefined,
@@ -247,8 +258,18 @@ export function MobilePointSheet({
                   </Button>
                 )}
                 {canEdit && !review && surface && model && (
-                  <DropdownMenu
+                  <ContextMenu
+                    label="More"
+                    modal
                     zIndex={SHEET_Z_INDEX + 1}
+                    enabled={!busy && !submission.ownsAttempt(selection)}
+                    restoreFocusOnSelect={false}
+                    onSelect={() => {
+                      if (!allowed()) return;
+                      comment.reset();
+                      object.reset();
+                      setConfirmDelete(true);
+                    }}
                     trigger={
                       <Button
                         ref={moreButton}
@@ -264,14 +285,9 @@ export function MobilePointSheet({
                     }
                     items={[
                       {
+                        id: "delete",
                         label: removeLabel,
                         destructive: true,
-                        onSelect: () => {
-                          if (!allowed()) return;
-                          comment.reset();
-                          object.reset();
-                          setConfirmDelete(true);
-                        },
                       },
                     ]}
                   />

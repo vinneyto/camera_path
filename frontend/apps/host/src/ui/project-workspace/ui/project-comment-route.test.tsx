@@ -206,9 +206,15 @@ test("only a saved draft handoff navigates, preserving the action's exact select
   expect(mobile()).toBeNull();
   expect(route.push).not.toHaveBeenCalled();
   act(() => actions.setCameraMode("trajectory"));
-  act(() => actions.selectMobilePoint(saved("b")));
+  act(() => actions.selectMobilePoint(touchDraft));
   expect(mobile()).toBeNull();
   expect(route.push).not.toHaveBeenCalled();
+  const savedAtPlayhead = saved("b");
+  act(() => actions.selectMobilePoint(savedAtPlayhead));
+  expect(mobile()).toBe(savedAtPlayhead);
+  expect(route.push).toHaveBeenCalledExactlyOnceWith(`${base}/comment/b`, {
+    scroll: false,
+  });
 });
 
 test("Back restores a saved pin after leaving orbit closed it, without changing history", () => {

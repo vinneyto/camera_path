@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { ContextMenuProvider } from "@camera-path/ui-kit/context-menu-provider";
 import {
   act,
   cleanup,
@@ -222,9 +223,11 @@ function TestSheet({
     <QueryClientProvider client={client}>
       <ResourceScopeProvider projectId={projectId}>
         <EditorActionsProvider actions={actions}>
-          <ViewportProvider>
-            <TestSheetBody {...props} />
-          </ViewportProvider>
+          <ContextMenuProvider>
+            <ViewportProvider>
+              <TestSheetBody {...props} />
+            </ViewportProvider>
+          </ContextMenuProvider>
         </EditorActionsProvider>
       </ResourceScopeProvider>
     </QueryClientProvider>

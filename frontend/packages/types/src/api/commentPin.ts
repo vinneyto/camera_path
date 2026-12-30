@@ -8,6 +8,8 @@
 import type { CommentThreadStatus } from './commentThreadStatus';
 
 export interface CommentPin {
+  /** Elapsed project seconds at placement, when a timeline frame was picked. */
+  elapsed_seconds?: number | null;
   id: string;
   /**
      * @minItems 3

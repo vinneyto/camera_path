@@ -39,8 +39,11 @@ import { afterEach, expect, it, vi } from "vitest";
 vi.mock("@camera-path/scene-runtime/viewport/viewport-provider", async () => {
   const { SceneEvents } =
     await import("@camera-path/scene-runtime/viewport/scene-events");
+  const { ViewportFrameCapture } =
+    await import("@camera-path/scene-runtime/viewport/viewport-frame-capture");
   const events = new SceneEvents();
-  return { useViewportServices: () => ({ events }) };
+  const frameCapture = new ViewportFrameCapture();
+  return { useViewportServices: () => ({ events, frameCapture }) };
 });
 vi.mock("@camera-path/scene-runtime/surface/model/download-scene-file");
 

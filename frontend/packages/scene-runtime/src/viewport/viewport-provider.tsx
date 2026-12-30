@@ -1,5 +1,5 @@
 "use client";
-import { ContextMenu, type ContextMenuPosition } from "@camera-path/ui-kit";
+import { useContextMenuManager } from "@camera-path/ui-kit/context-menu-provider";
 import type { DesktopCommentPanelSide } from "@camera-path/types/editor-state";
 import type { Vec3 } from "@camera-path/types/project";
 import {
@@ -12,7 +12,8 @@ import {
 } from "react";
 import type { Vector3 } from "three";
 import { useOptionalEditorStoreApi } from "@camera-path/store/store-provider";
-import { useSceneReview } from "@camera-path/store/use-scene-review";
+import { TimelineCommentOffsetsContext } from "./timeline-comment-offsets";
+import type { ViewportOffsets } from "./resolve-viewport-offsets";
 import { SceneEvents } from "./scene-events";
 import { ViewportAnchorPlacement } from "./viewport-anchor-placement";
 import { ViewportOrbitCamera } from "./orbit-camera-port";
@@ -20,7 +21,6 @@ import { ViewportCanvasSelection } from "./viewport-canvas-selection";
 import { ViewportCommentComposer } from "./viewport-comment-composer";
 import { ViewportFrameCapture } from "./viewport-frame-capture";
 import { ViewportSceneEdits } from "./viewport-scene-edits";
-type Items = import("react").ComponentProps<typeof ContextMenu>["items"];
 interface ViewportMessage {
   text: string;
   error?: boolean;
@@ -36,10 +36,12 @@ interface ViewportServices {
   commentComposer: ViewportCommentComposer;
   sceneEdits: ViewportSceneEdits;
   anchorPlacement: ViewportAnchorPlacement;
+  setTimelineCommentOffsets: (offsets?: ViewportOffsets) => void;
   setGroupPresentationOffsets: (offsets: GroupPresentationOffsets) => void;
   setPointFrame: (frame: PointFrame | null) => void;
   setDesktopCommentFrame: (frame: DesktopCommentFrame | null) => void;
-  openMenu: (items: Items, position: ContextMenuPosition) => void;
+  menuScope: symbol;
+  captureMenuGuard: () => () => boolean;
   closeMenu: () => void;
   setCursor: (id: string, cursor: string | null) => void;
   setMessage: (id: string, message: ViewportMessage | null) => void;
@@ -73,10 +75,13 @@ const DesktopCommentFrameContext = createContext<DesktopCommentFrame | null>(
 );
 export function ViewportProvider({ children }: { children: ReactNode }) {
   const store = useOptionalEditorStoreApi();
-  const review = useSceneReview();
+  const menuManager = useContextMenuManager();
+  const [menuScope] = useState(() => Symbol());
   const [events] = useState(() => new SceneEvents());
   const [offsets, setGroupPresentationOffsets] =
     useState<GroupPresentationOffsets>();
+  const [timelineCommentOffsets, setTimelineCommentOffsets] =
+    useState<ViewportOffsets>();
   const [pointFrame, setPointFrame] = useState<PointFrame | null>(null);
   const [desktopCommentFrame, setDesktopCommentFrame] =
     useState<DesktopCommentFrame | null>(null);
@@ -90,17 +95,16 @@ export function ViewportProvider({ children }: { children: ReactNode }) {
       document.body.style.cursor = previous;
     };
   }, [cursor]);
-  const [menu, setMenu] = useState<{
-    items: Items;
-    position: ContextMenuPosition;
-  } | null>(null);
-  useLayoutEffect(
-    () =>
-      store?.subscribe((state, previous) => {
-        if (state.sceneWriteEpoch !== previous.sceneWriteEpoch) setMenu(null);
-      }),
-    [store],
-  );
+  useLayoutEffect(() => {
+    const unsubscribe = store?.subscribe((state, previous) => {
+      if (state.sceneWriteEpoch !== previous.sceneWriteEpoch)
+        menuManager?.dismissScope(menuScope);
+    });
+    return () => {
+      unsubscribe?.();
+      menuManager?.dismissScope(menuScope);
+    };
+  }, [menuManager, menuScope, store]);
   const [messages, setMessages] = useState<Record<string, ViewportMessage>>({});
   // Imperative services are stable so a scope cleanup can safely release its messages/menu.
   const [services] = useState<ViewportServices>(() => ({
@@ -112,25 +116,18 @@ export function ViewportProvider({ children }: { children: ReactNode }) {
     sceneEdits: new ViewportSceneEdits(),
     anchorPlacement: new ViewportAnchorPlacement(),
     setGroupPresentationOffsets,
+    setTimelineCommentOffsets,
     setPointFrame,
     setDesktopCommentFrame,
-    openMenu: (items, position) => {
-      const state = store?.getState();
-      if (state?.sceneReview) return;
-      const epoch = state?.sceneWriteEpoch;
-      setMenu({
-        position,
-        items: items.map((item) => ({
-          ...item,
-          onSelect: () => {
-            const current = store?.getState();
-            if (!current?.sceneReview && current?.sceneWriteEpoch === epoch)
-              item.onSelect();
-          },
-        })),
-      });
+    menuScope,
+    captureMenuGuard: () => {
+      const epoch = store?.getState().sceneWriteEpoch;
+      return () => {
+        const current = store?.getState();
+        return !current?.sceneReview && current?.sceneWriteEpoch === epoch;
+      };
     },
-    closeMenu: () => setMenu(null),
+    closeMenu: () => menuManager?.dismissScope(menuScope),
     setCursor: (id, cursor) =>
       setCursors((previous) => {
         if (previous[id] === cursor || (!cursor && !(id in previous)))
@@ -153,7 +150,11 @@ export function ViewportProvider({ children }: { children: ReactNode }) {
       <PointFrameContext.Provider value={pointFrame}>
         <DesktopCommentFrameContext.Provider value={desktopCommentFrame}>
           <GroupPresentationContext.Provider value={offsets}>
-            {children}
+            <TimelineCommentOffsetsContext.Provider
+              value={timelineCommentOffsets}
+            >
+              {children}
+            </TimelineCommentOffsetsContext.Provider>
           </GroupPresentationContext.Provider>
         </DesktopCommentFrameContext.Provider>
       </PointFrameContext.Provider>
@@ -177,11 +178,6 @@ export function ViewportProvider({ children }: { children: ReactNode }) {
           </p>
         ))}
       </div>
-      <ContextMenu
-        items={menu?.items ?? []}
-        position={review ? null : (menu?.position ?? null)}
-        onClose={services.closeMenu}
-      />
     </Context.Provider>
   );
 }

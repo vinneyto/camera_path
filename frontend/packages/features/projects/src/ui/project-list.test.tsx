@@ -8,12 +8,12 @@ import {
 } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import type { ProjectMetadata } from "@camera-path/types/api";
+import { ContextMenuProvider } from "@camera-path/ui-kit/context-menu-provider";
 import { ProjectList } from "./project-list";
 
 const editor = vi.hoisted(() => ({ active: true }));
-vi.mock("../ports/editor-only", () => ({
-  EditorOnly: ({ children }: { children: React.ReactNode }) =>
-    editor.active ? children : null,
+vi.mock("@camera-path/api/identity/auth-provider", () => ({
+  useAuth: () => ({ canEdit: editor.active }),
 }));
 
 const cover = "a".repeat(64);
@@ -72,14 +72,18 @@ it("renders the same thumbnail frame without an image for a project without a co
 it("preserves the delete context action from the card thumbnail and hides it from viewers", () => {
   const onDelete = vi.fn();
   const { rerender } = render(
-    <ProjectList projects={[project]} loading={false} onDelete={onDelete} />,
+    <ContextMenuProvider>
+      <ProjectList projects={[project]} loading={false} onDelete={onDelete} />
+    </ContextMenuProvider>,
   );
   fireEvent.contextMenu(screen.getByRole("img"));
   fireEvent.click(screen.getByRole("menuitem", { name: "Delete project" }));
   expect(onDelete).toHaveBeenCalledWith(project);
   editor.active = false;
   rerender(
-    <ProjectList projects={[project]} loading={false} onDelete={onDelete} />,
+    <ContextMenuProvider>
+      <ProjectList projects={[project]} loading={false} onDelete={onDelete} />
+    </ContextMenuProvider>,
   );
   fireEvent.contextMenu(screen.getByRole("img"));
   expect(screen.queryByRole("menu")).toBeNull();

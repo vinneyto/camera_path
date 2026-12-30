@@ -226,25 +226,20 @@ it("moves the outer outline between pins without changing either icon or hit tar
   const b = screen.getByRole("button", { name: "Open comment: Done note" });
   const glyphs = [a.firstElementChild, b.firstElementChild] as HTMLElement[];
   const appearance = glyphs.map((glyph) => glyph.getAttribute("style"));
-  for (const glyph of glyphs) {
-    expect(glyph.classList).toContain(
-      "group-aria-expanded/comment-pin:outline-2",
-    );
-    expect(glyph.classList).toContain(
-      "group-aria-expanded/comment-pin:outline-offset-0",
-    );
-    expect(glyph.classList).toContain(
-      "group-aria-expanded/comment-pin:outline-ring",
-    );
-  }
+  const body = (pin: HTMLElement) =>
+    pin.querySelector<SVGPathElement>("[data-marker-glyph] > path")!;
+  const outlines = () => [a, b].map((pin) => body(pin).style.stroke);
+  expect(outlines()).toEqual(["", ""]);
   expect(a.classList).toContain("size-11");
   expect(b.classList).toContain("size-11");
   fireEvent.click(a);
+  expect(outlines()).toEqual(["var(--ring)", ""]);
   expect([a, b].map((pin) => pin.getAttribute("aria-expanded"))).toEqual([
     "true",
     "false",
   ]);
   fireEvent.click(b);
+  expect(outlines()).toEqual(["", "var(--ring)"]);
   expect([a, b].map((pin) => pin.getAttribute("aria-expanded"))).toEqual([
     "false",
     "true",
@@ -256,6 +251,7 @@ it("moves the outer outline between pins without changing either icon or hit tar
     "false",
     "false",
   ]);
+  expect(outlines()).toEqual(["", ""]);
   expect([a.firstElementChild, b.firstElementChild]).toEqual(glyphs);
   expect(glyphs.map((glyph) => glyph.getAttribute("style"))).toEqual(
     appearance,
@@ -417,7 +413,7 @@ it("catches up a delayed first pin-list read to the revision announced while no 
 });
 
 it.each(["before", "after"])(
-  "refreshes on return to orbit when the scene hides the pins %s a revision arrives",
+  "refreshes visible pins in trajectory view when the mode changes %s a revision arrives",
   async (hide) => {
     const { actions, reads, releaseInitial, setWaitingPinStatus } = setup({
       holdInitial: true,
@@ -428,8 +424,7 @@ it.each(["before", "after"])(
     if (hide === "after") act(() => actions.setCameraMode("trajectory"));
     await act(async () => releaseInitial());
     await waitFor(() => expect(client.isFetching()).toBe(0));
-    expect(reads).toEqual([pinsPath]);
-    act(() => actions.setCameraMode("orbit"));
+    expect(reads).toEqual([pinsPath, pinsPath]);
     const waiting = await screen.findByRole("button", {
       name: "Open comment: Waiting note",
     });
