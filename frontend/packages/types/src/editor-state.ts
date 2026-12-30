@@ -53,6 +53,11 @@ export interface ToolState {
   readonly pendingCloud: LibraryAsset | null;
   readonly explicitPlacementConfirmation?: true;
 }
+export type TouchCameraRouteProgress = Readonly<{
+  projectId: string;
+  revision: number;
+  progress: number;
+}>;
 export interface PlaybackState {
   /** @minimum 0 */
   readonly elapsed: number;
@@ -62,4 +67,6 @@ export interface PlaybackState {
    */
   readonly pathPosition: PathPosition;
   readonly playing: boolean;
+  /** Manual route travel, not a sample of the authored camera-progress track. */
+  readonly touchRoute?: TouchCameraRouteProgress;
 }

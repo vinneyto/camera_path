@@ -17,7 +17,7 @@ export function TrajectoryPlaybackLoop({
   const { playing, elapsed } = usePlaybackState();
   const { advancePlayback, setPlaybackFrame, setPlaying } = useEditorActions();
   const syncClock = useEffectEvent(() =>
-    setPlaybackFrame(clock.frameAt(elapsed)),
+    setPlaybackFrame(clock.frameAt(elapsed), "sync"),
   );
 
   // A new route/track or revision can change the sample, not the current time.

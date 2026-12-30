@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act, cleanup, render } from "@testing-library/react";
+import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { createEditorStore, EditorStoreProvider } from "@camera-path/store";
 import {
@@ -7,6 +7,8 @@ import {
   EditorActionsProvider,
 } from "@camera-path/actions";
 import type { PlaybackTrajectory } from "@camera-path/types/timeline-views";
+import { useTrajectoryPlayback } from "../model/use-trajectory-playback";
+import { PlaybackControls } from "./playback-controls";
 import { TrajectoryPlaybackLoop } from "./trajectory-playback-loop";
 
 afterEach(() => {
@@ -218,3 +220,68 @@ it("stops synchronously on confirmed emptiness and rejects the retired RAF even 
     playing: true,
   });
 });
+
+it.each(["scrub", "restart"])(
+  "exits look-around atomically on explicit timeline %s",
+  (command) => {
+    const trajectory: PlaybackTrajectory = {
+      project_id: "p",
+      revision: 1,
+      total_length: 10,
+      duration_seconds: 10,
+      motion_profile: { default_speed: 1, keyframes: [] },
+    };
+    const store = createEditorStore();
+    const actions = createEditorActions(store);
+    actions.setCameraMode("trajectory");
+    actions.setPlaybackFrame({ elapsed: 10, pathPosition: 1 });
+    const priorScroll = actions.getTouchScrollEpoch();
+    actions.toggleTouchCameraLook();
+    actions.setPlaybackFrame({ elapsed: 4, pathPosition: 0.4 }, "sync");
+    expect(store.getState().playback.elapsed).toBe(10);
+    expect(store.getState().touchCameraLook).not.toBeNull();
+    expect(
+      actions.scrollTouchCamera(priorScroll, 7, {
+        projectId: "p",
+        revision: 1,
+        progress: 0.7,
+      }),
+    ).toBe(false);
+
+    function TimelineControls() {
+      const playback = useTrajectoryPlayback(trajectory, "present");
+      return (
+        <PlaybackControls
+          {...playback}
+          expanded={false}
+          onSeek={playback.seek}
+          onToggle={playback.toggle}
+        />
+      );
+    }
+    const view = render(
+      <EditorStoreProvider store={store}>
+        <EditorActionsProvider actions={actions}>
+          <TimelineControls />
+        </EditorActionsProvider>
+      </EditorStoreProvider>,
+    );
+    const published = vi.fn();
+    const unsubscribe = store.subscribe(published);
+    if (command === "scrub")
+      fireEvent.change(
+        view.getByRole("slider", { name: "Playback position" }),
+        { target: { value: "3" } },
+      );
+    else fireEvent.click(view.getByRole("button", { name: "Play" }));
+    unsubscribe();
+    expect(published).toHaveBeenCalledOnce();
+    expect(published.mock.calls[0][0]).toMatchObject({
+      touchCameraLook: null,
+      playback: {
+        elapsed: command === "scrub" ? 3 : 0,
+        playing: command === "restart",
+      },
+    });
+  },
+);

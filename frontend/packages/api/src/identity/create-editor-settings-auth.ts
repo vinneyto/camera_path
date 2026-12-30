@@ -12,7 +12,7 @@ export type EditorSettingsAuth =
   | { kind: "bootstrap"; attempt: symbol }
   | { kind: "failed"; attempt?: symbol }
   | { kind: "guest"; attempt?: symbol }
-  | { kind: "editor"; sessionId: string; attempt?: symbol }
+  | { kind: "editor"; sessionId: string; userId?: string; attempt?: symbol }
   | { kind: "transition" }
   | { kind: "unconfirmed" };
 
@@ -65,7 +65,12 @@ export function createEditorSettingsAuth(client: QueryClient) {
       const { session_id, user_id, username } = state.data ?? {};
       if (typeof session_id === "string" && session_id && user_id && username) {
         if (current.kind !== "editor" || current.sessionId !== session_id)
-          publish({ kind: "editor", sessionId: session_id, attempt });
+          publish({
+            kind: "editor",
+            sessionId: session_id,
+            userId: user_id,
+            attempt,
+          });
         return;
       }
     }
