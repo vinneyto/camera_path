@@ -33,6 +33,14 @@ pipeline-only Apply does not clear scene history. Undoing a structural proposal
 restores it for review; if the same projection cannot be verified against the
 restored scene, the proposal must be reviewed again before Apply.
 
+The placement-incarnation migration (`20261230_0088_scene_incarnation`)
+also upgrades SQLite databases already on Draft revision
+`20261230_0087_scene_history`. It preserves saved scene and history rows;
+earlier placement edits without a recorded lifetime cannot be replayed safely
+and return a conflict. An Alembic downgrade to `0087` is supported only when
+no new-format history remains. Do not start the older Draft against a database
+with newer history; use a pre-upgrade backup if rollback is required.
+
 ## Source layout
 
 The public resource API is composed in `src/camera_path/routers/resources/__init__.py`.

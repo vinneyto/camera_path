@@ -2,8 +2,10 @@
 
 import pytest
 from httpx import ASGITransport, AsyncClient
+from sqlalchemy import select
 from test_auth import auth_app, sign_in  # noqa: F401
 
+from camera_path.persistence.scene_edit_history import SceneEditHistoryRecord
 from camera_path.services import scene_history
 from camera_path.services.revisions import advance_project_revision
 
@@ -93,6 +95,42 @@ async def test_history_never_moves_an_independent_replacement(auth_app, history)
     await replay(client, project, "undo", status=409)
     assert (await client.get(project + "/scene-history")).json() == before
     assert (await client.get(project + "/scene-objects")).json() == scene
+
+
+async def test_history_refuses_legacy_placement_steps_without_lifetimes(auth_app, history):  # noqa: F811
+    client, project, _ = history
+    obj = (await mutate(client, project, "POST", "/scene-objects", body=BOX, status=201)).json()
+    await mutate(
+        client, project, "PATCH", f"/scene-objects/{obj['id']}", body={"position": [2, 0, 0]}
+    )
+    await replay(client, project, "undo")
+    project_id = project.rsplit("/", 1)[1]
+    repository = auth_app.state.scene_object_service.repository
+    async with repository.sessions.begin() as session:
+        entries = await session.scalars(
+            select(SceneEditHistoryRecord).where(SceneEditHistoryRecord.project_id == project_id)
+        )
+        for entry in entries:
+            old_operations = []
+            for operation in entry.operations:
+                old = {key: operation[key] for key in ("table", "key", "before", "after")}
+                for side in ("before", "after"):
+                    if old[side] is not None:
+                        old[side] = {
+                            key: val for key, val in old[side].items() if key != "incarnation"
+                        }
+                old_operations.append(old)
+            entry.operations = old_operations
+
+    stack = (await client.get(project + "/scene-history")).json()
+    placements = await client.get(project + "/scene-objects")
+    for direction in ("undo", "redo"):
+        response = await replay(client, project, direction, status=409)
+        assert response.json()["detail"] == "The placement lifetime is unknown"
+        assert (await client.get(project + "/scene-history")).json() == stack
+        current = await client.get(project + "/scene-objects")
+        assert current.headers["etag"] == placements.headers["etag"]
+        assert current.json() == placements.json()
 
 
 @pytest.mark.parametrize("credential", ["editor", "agent-rotated", "agent-grant-removed"])
