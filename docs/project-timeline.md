@@ -215,6 +215,15 @@ it fails rather than copying the displayed comparison/inspection or drawing
 over its pick-owned pixels. Without an active or restoring contribution, the
 original queued capture paths remain available.
 
+### Native Visibility targets
+
+When `native_visibility_tracks` is advertised, Visibility also accepts
+`light`, `skybox`, `text_label`, `distance_measurement`, and
+`area_measurement` as the target kind. Use the entity ID returned by its
+saved project resource. A deleted entity's track remains stale for repair.
+Visibility changes are presentation-only. A measurement's geometry and badge
+share a gate, and scene lighting and backgrounds use the rendered sample.
+
 ### Visibility rollout and rollback fence
 
 There is no new SQL migration. This does **not** make old readers or writers

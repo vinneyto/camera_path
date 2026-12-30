@@ -25,6 +25,7 @@ import type {
 } from "../surface/model/gaussian-rendering-backend";
 import { viewportTimelinePlacements } from "./viewport-timeline-placements";
 import { captureViewportPickGeometry } from "./capture-viewport-pick-geometry";
+import { publishTimelineBadges } from "./publish-timeline-badges";
 import { withViewportTimelineVisibilityDependents } from "./with-viewport-timeline-visibility-dependents";
 import { resolveViewportTimelineVisibility } from "./resolve-viewport-timeline-visibility";
 
@@ -328,6 +329,7 @@ export class ViewportTimelineFrame {
         this.presentedOffsets = offsets?.size ? offsets : undefined;
         this.onPresentedOffsets?.(this.presentedOffsets);
       }
+      publishTimelineBadges(this.scene, visibility);
       const preserveGestures =
         source === this.hitSource &&
         sameGeometry &&
@@ -380,6 +382,7 @@ export class ViewportTimelineFrame {
   }
 
   reset() {
+    publishTimelineBadges(this.scene);
     this.generation++;
     this.objectOffsets.reset();
     if (this.presentedOffsets) {

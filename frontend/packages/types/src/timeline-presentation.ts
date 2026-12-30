@@ -1,3 +1,4 @@
+import type { VisibilityTarget } from "./api";
 import type { Interpolation } from "./project";
 
 /** A saved placement identity, never an asset/file ID or a transient preview ID. */
@@ -20,7 +21,9 @@ export interface TimelinePresentationProperties {
 type Property = keyof TimelinePresentationProperties;
 type Target<P extends Property> = P extends "radialSpreadMetres"
   ? TimelineGroupTarget
-  : TimelinePlacementTarget | TimelineGroupTarget;
+  : P extends "visible"
+    ? Readonly<VisibilityTarget>
+    : TimelinePlacementTarget | TimelineGroupTarget;
 
 type PresentationChannel<P extends Property, Body> = Readonly<{
   target: Target<P>;
