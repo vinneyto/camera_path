@@ -22,6 +22,7 @@ interface ModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   title: string;
+  titleLeading?: ReactNode;
   contentClassName?: string;
   trigger?: ReactNode;
   returnFocusRef?: RefObject<HTMLElement | null>;
@@ -33,6 +34,7 @@ export function Modal({
   open,
   onOpenChange,
   title,
+  titleLeading,
   contentClassName,
   trigger,
   returnFocusRef,
@@ -62,9 +64,12 @@ export function Modal({
           }}
         >
           <div className="mb-4 flex shrink-0 items-center justify-between gap-3">
-            <Dialog.Title className="text-sm font-semibold">
-              {title}
-            </Dialog.Title>
+            <div className="flex min-w-0 items-center gap-2">
+              {titleLeading}
+              <Dialog.Title className="text-sm font-semibold">
+                {title}
+              </Dialog.Title>
+            </div>
             <Dialog.Close asChild>
               <Button
                 aria-label="Close dialog"
