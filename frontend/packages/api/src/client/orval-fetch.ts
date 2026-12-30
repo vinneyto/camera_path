@@ -1,5 +1,6 @@
 import { API_URL } from "@camera-path/api/config";
 import { EDITOR_SETTINGS_PATH } from "@camera-path/api/identity/editor-settings-session";
+import { SCENE_HISTORY_PATH } from "@camera-path/api/identity/scene-history-session";
 import type { ErrorResponse } from "@camera-path/types/api";
 
 const revisions = new Map<string, number>();
@@ -75,8 +76,11 @@ function notifyProjectRevision(projectId: string, previous: number) {
 }
 
 export function orvalFetch<T>(url: string, options: RequestInit): Promise<T> {
-  // These two operations act on the rendered hierarchy (including descendants
-  // not in the POST body), so only its caller-supplied list ETag can authorize them.
+  // The history shortcut owns both the exact reviewed If-Match and acceptance
+  // of results; a late response must not update shared project/session state.
+  if (SCENE_HISTORY_PATH.test(url))
+    return fetchResource<T>(url, options, false, false);
+  // Group operations must use the exact ETag the caller reviewed.
   if (
     options.method?.toUpperCase() === "POST" &&
     /^\/api\/v1\/projects\/[^/]+\/scene-objects\/(?:group|[^/]+\/ungroup)$/.test(
@@ -138,6 +142,7 @@ async function fetchResource<T>(
   const receivedRevision = received && /^"(\d+)"$/.exec(received)?.[1];
   if (
     projectId &&
+    rememberRevision &&
     method === "GET" &&
     receivedRevision &&
     Number(receivedRevision) < (revisions.get(projectId) ?? 0)
@@ -152,6 +157,7 @@ async function fetchResource<T>(
     if (
       response.status === 401 &&
       typeof window !== "undefined" &&
+      !SCENE_HISTORY_PATH.test(url) &&
       ![
         EDITOR_SETTINGS_PATH,
         // The session query itself accepts or discards this result. A late

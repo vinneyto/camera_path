@@ -8859,6 +8859,29 @@
         "title": "ReplaceCommentSceneDiff",
         "type": "object"
       },
+      "ReplaySceneEdit": {
+        "properties": {
+          "direction": {
+            "enum": [
+              "undo",
+              "redo"
+            ],
+            "title": "Direction",
+            "type": "string"
+          },
+          "entry_id": {
+            "minimum": 1.0,
+            "title": "Entry Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "entry_id",
+          "direction"
+        ],
+        "title": "ReplaySceneEdit",
+        "type": "object"
+      },
       "ResolvedLookAtPointAim": {
         "properties": {
           "kind": {
@@ -9944,6 +9967,53 @@
           "changes"
         ],
         "title": "SceneDiffUpdateModel",
+        "type": "object"
+      },
+      "SceneHistory": {
+        "properties": {
+          "redo": {
+            "items": {
+              "$ref": "#/components/schemas/SceneHistoryEntry"
+            },
+            "title": "Redo",
+            "type": "array"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "undo": {
+            "items": {
+              "$ref": "#/components/schemas/SceneHistoryEntry"
+            },
+            "title": "Undo",
+            "type": "array"
+          }
+        },
+        "required": [
+          "revision",
+          "undo",
+          "redo"
+        ],
+        "title": "SceneHistory",
+        "type": "object"
+      },
+      "SceneHistoryEntry": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "label"
+        ],
+        "title": "SceneHistoryEntry",
         "type": "object"
       },
       "SceneObject": {
@@ -23260,6 +23330,162 @@
         "summary": "Reset a project",
         "tags": [
           "Projects"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/scene-history": {
+      "get": {
+        "description": "Read your Undo and Redo stacks at the returned project revision.",
+        "operationId": "getSceneHistory",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SceneHistory"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Valid editor session or agent API key required."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get your scene edit history",
+        "tags": [
+          "Scene history"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/scene-history/replay": {
+      "post": {
+        "description": "Replay the exact head of the requested stack against the supplied project revision. Conflicting edits are rejected without changing the scene or either stack. An agent key must have destructive permission if this direction removes data; only an editor session can replay applied comment proposals.",
+        "operationId": "replaySceneEdit",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": true,
+            "schema": {
+              "examples": [
+                "\"4\""
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReplaySceneEdit"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SceneHistory"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Valid editor session or agent API key required."
+          },
+          "403": {
+            "description": "The replay requires destructive permission."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The requested resource was not found."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Revision or reference conflict."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid request or trajectory geometry."
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The If-Match header is required."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Undo or redo your latest scene edit",
+        "tags": [
+          "Scene history"
         ]
       }
     },

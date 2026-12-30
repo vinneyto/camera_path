@@ -388,7 +388,12 @@ class AuthService:
         principal = await self.editor_principal(token)
         return principal.username, principal.session_id
 
-    async def editor_principal(self, token: str | None) -> EditorPrincipal:
+    async def editor_principal(
+        self, token: str | None, *, session: AsyncSession | None = None
+    ) -> EditorPrincipal:
+        if session is None:
+            async with self.repository.sessions() as owned_session:
+                return await self.editor_principal(token, session=owned_session)
         if not token:
             raise self.unauthorized()
         try:
@@ -408,16 +413,15 @@ class AuthService:
                 raise self.unauthorized()
         except jwt.InvalidTokenError as error:
             raise self.unauthorized() from error
-        async with self.repository.sessions() as session:
-            active = await self.repository.active_session(session, claims["jti"])
-            editor = await self.repository.editor(session)
-            if (
-                active is None
-                or editor is None
-                or editor.credential_version != claims["ver"]
-                or active.expires_at <= datetime.now(UTC).timestamp()
-            ):
-                raise self.unauthorized()
+        active = await self.repository.active_session(session, claims["jti"])
+        editor = await self.repository.editor(session)
+        if (
+            active is None
+            or editor is None
+            or editor.credential_version != claims["ver"]
+            or active.expires_at <= datetime.now(UTC).timestamp()
+        ):
+            raise self.unauthorized()
         return EditorPrincipal(editor.user_id, editor.username, active.id)
 
     async def logout(self, token: str) -> None:

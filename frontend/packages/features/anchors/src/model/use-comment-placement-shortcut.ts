@@ -41,7 +41,8 @@ export function useCommentPlacementShortcut(canvas: HTMLCanvasElement) {
       event.target.closest("input, textarea, select, [contenteditable]")
     )
       return;
-    if (desktop && activeTool === null) setActiveTool("comment");
+    if (desktop && activeTool === null)
+      setActiveTool("comment", { commentPlacementModifier: modifier.key });
   });
 
   const keyup = useEffectEvent((event: KeyboardEvent) => {
@@ -68,7 +69,7 @@ export function useCommentPlacementShortcut(canvas: HTMLCanvasElement) {
       overCanvas.current &&
       event.buttons === 0
     )
-      setActiveTool("comment");
+      setActiveTool("comment", { commentPlacementModifier: modifier.key });
   });
 
   useEffect(() => {

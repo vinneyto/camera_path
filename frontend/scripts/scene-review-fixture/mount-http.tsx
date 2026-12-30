@@ -211,6 +211,30 @@ function FrameProbe() {
   const sharedPresentation = shared ? reviewAfter : null;
   const placementParent = surfaceBackend.container ?? scene;
   useLayoutEffect(() => {
+    if (!timelineReview) return;
+    let mounted = true;
+    const canvas = gl.domElement;
+    Object.assign(window, {
+      timelineOrbitMount: {
+        project: activeProject,
+        isMounted: () =>
+          mounted &&
+          canvas.isConnected &&
+          get().gl === gl &&
+          !!orbitCamera.current,
+        captureRenderer: () => frameCapture.capturePresentedRenderer(),
+        frameSequence: () => frameCapture.readFrame()?.sequence,
+        isSubmissionIdle: () => {
+          const { frameloop, internal } = get();
+          return frameloop === "never" && internal.frames === 0;
+        },
+      },
+    });
+    return () => {
+      mounted = false;
+    };
+  }, [activeProject, frameCapture, get, gl, orbitCamera]);
+  useLayoutEffect(() => {
     if (!modelCache) return;
     Object.assign(window, {
       refreshModelCacheScene: () =>
@@ -257,13 +281,19 @@ function FrameProbe() {
     if (!submissionProbe) return;
     const { set, setFrameloop } = get();
     let mode: "never" | "demand" | undefined;
+    let requestedMode = get().frameloop;
     // Canvas.configure reapplies its own frameloop prop on parent commits.
-    set({ setFrameloop: (requested) => setFrameloop(mode ?? requested) });
+    set({
+      setFrameloop: (requested) => {
+        requestedMode = requested;
+        setFrameloop(mode ?? requested);
+      },
+    });
     Object.assign(window, {
-      setSubmissionLoop: (next: NonNullable<typeof mode>) => {
-        mode = next;
-        setFrameloop(next);
-        if (next === "demand") get().invalidate();
+      setSubmissionLoop: (next: NonNullable<typeof mode> | "restore") => {
+        mode = next === "restore" ? undefined : next;
+        setFrameloop(mode ?? requestedMode);
+        if (next !== "never") get().invalidate();
       },
     });
     return () => set({ setFrameloop });

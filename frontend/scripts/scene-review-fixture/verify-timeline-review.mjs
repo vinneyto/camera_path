@@ -31,13 +31,12 @@ export async function verifyTimelineReview({ browser, origin, token, config }) {
   let allowApply = false;
   const discoveryPath = `${root}/comment-scene-diffs`;
   const lidarPath = `${root}/camera/lidar`;
+  const sessionPath = "/api/v1/auth/session";
   const discoveryGate = Promise.withResolvers();
   const lidarGate = Promise.withResolvers();
   const lidarFetched = Promise.withResolvers();
-  // Exercise the editor starting with a rendered public view before its
-  // authenticated session arrives, rather than relying on network timing.
-  const delayInitialSession = !guest && !lidarSuccessor;
-  const initialSessionGate = Promise.withResolvers();
+  const sessionGate = Promise.withResolvers();
+  const sessionFetched = Promise.withResolvers();
   let nextTag;
   page.on("pageerror", (error) => errors.push(error.message));
   await page.route("**/*", async (route) => {
@@ -80,8 +79,12 @@ export async function verifyTimelineReview({ browser, origin, token, config }) {
       lidarFetched.resolve(await response.json());
       await lidarGate.promise;
     }
-    if (delayInitialSession && path === "/api/v1/auth/session")
-      await initialSessionGate.promise;
+    // Exercise public-to-authenticated startup in both authenticated cases.
+    // Subsequent session reads (including reload) pass the resolved gate.
+    if (!guest && path === sessionPath) {
+      sessionFetched.resolve(response.status());
+      await sessionGate.promise;
+    }
     if (method === "GET") reads.set(path, response.status());
     else writes.at(-1).status = response.status();
     return route.fulfill({ response });
@@ -337,28 +340,113 @@ export async function verifyTimelineReview({ browser, origin, token, config }) {
       animations: "disabled",
     });
   }
+  function waitForOrbitMount(role) {
+    return page.waitForFunction(
+      ({ project, role }) => {
+        const mount = window.timelineOrbitMount;
+        if (mount?.project !== project || !mount.isMounted()) return false;
+        const rendererCurrent = mount.captureRenderer();
+        const editor = window.editor;
+        if (!rendererCurrent || editor?.projectId !== project) return false;
+        const status = editor.getStatus();
+        const session = window.readReviewSession();
+        if (
+          status.renderer !== "webgl" ||
+          status.state !== "ready" ||
+          status.canEdit !== (role === "editor") ||
+          !(role === "editor"
+            ? session?.session_id
+            : role === "guest"
+              ? session === null
+              : session === undefined)
+        )
+          return false;
+        return {
+          mount,
+          editor,
+          rendererCurrent,
+          current: () =>
+            window.timelineOrbitMount === mount &&
+            mount.isMounted() &&
+            rendererCurrent() &&
+            window.editor === editor,
+        };
+      },
+      { project, role },
+      { timeout: 45000 },
+    );
+  }
   async function frameOrbit() {
-    // Auth confirmation retires the pre-auth editor handle and any pending
-    // frame waits. Wait for the committed identity on initial load AND reload.
-    await page.waitForFunction((guest) => {
-      const session = window.readReviewSession?.();
-      const status = window.editor?.getStatus();
-      return (
-        (guest ? session === null : Boolean(session?.session_id)) &&
-        status?.state === "ready" &&
-        status.canEdit === !guest
-      );
-    }, guest);
-    await page.evaluate(async () => {
-      const editor = window.editor;
-      await editor.ready();
-      editor.setCamera({
-        ...editor.getCamera(),
-        position: [0, 7, 17],
-        target: [0, 1, 0],
+    // An initial public frame may predate authenticated bootstrap. Do not
+    // acquire its editor handle or switch handles partway through framing.
+    const lease = await waitForOrbitMount(guest ? "guest" : "editor");
+    try {
+      return await lease.evaluate(async ({ current, editor, mount }) => {
+        if (!current()) throw new Error("Timeline Orbit mount was retired.");
+        const before = mount.frameSequence();
+        editor.setCamera({
+          ...editor.getCamera(),
+          position: [0, 7, 17],
+          target: [0, 1, 0],
+        });
+        const frame = await editor.waitForFrame();
+        if (
+          !current() ||
+          frame.renderer !== "webgl" ||
+          !(frame.sequence > before)
+        )
+          throw new Error(
+            "Timeline Orbit did not present a fresh frame on the same mount.",
+          );
+        return { before, after: frame.sequence };
       });
-      await editor.waitForFrame();
-    });
+    } finally {
+      await lease.dispose();
+    }
+  }
+  async function verifyStartupHandleRetirement() {
+    const stale = await waitForOrbitMount("starting");
+    try {
+      assert.equal(await sessionFetched.promise, 200);
+      await page.evaluate(() => window.setSubmissionLoop("never"));
+      // Drain any draw already scheduled before the fixture paused submission.
+      await page.waitForFunction(
+        ({ mount }) => mount.isSubmissionIdle(),
+        stale,
+      );
+      await stale.evaluate((lease) => {
+        if (!lease.current())
+          throw new Error(
+            "Startup Orbit mount was retired before session release.",
+          );
+        lease.pending = lease.editor.waitForFrame().then(
+          () => null,
+          (error) => error.message,
+        );
+      });
+      sessionGate.resolve();
+      const retirement = await stale.evaluate(
+        async ({ mount, editor, rendererCurrent, pending }) => ({
+          rejected: await pending,
+          sameMount: window.timelineOrbitMount === mount && mount.isMounted(),
+          changedHandle: !!window.editor && window.editor !== editor,
+          retiredRendererGeneration: !rendererCurrent(),
+          confirmedSession: !!window.readReviewSession()?.session_id,
+        }),
+      );
+      assert.deepEqual(retirement, {
+        rejected: "This editor handle is no longer active.",
+        sameMount: true,
+        changedHandle: true,
+        retiredRendererGeneration: true,
+        confirmedSession: true,
+      });
+      assert.deepEqual(writes, [], "Startup must not write");
+      return retirement;
+    } finally {
+      await stale.dispose();
+      await page.evaluate(() => window.setSubmissionLoop("demand"));
+    }
   }
   async function selectRoute({ preview }) {
     await page.waitForFunction((x) => {
@@ -453,25 +541,26 @@ export async function verifyTimelineReview({ browser, origin, token, config }) {
       `${origin}/scripts/scene-review-fixture/http.html?${params}`,
       { waitUntil: "commit" },
     );
-    await page.waitForFunction(() => window.readReviewFrame, null, {
-      timeout: 45000,
-    });
-    let preAuthEditor;
-    if (delayInitialSession) {
-      await page.waitForFunction(() => {
-        const status = window.editor?.getStatus();
-        return status?.state === "ready" && !status.canEdit;
-      });
-      preAuthEditor = await page.evaluateHandle(() => window.editor);
-      initialSessionGate.resolve();
-    }
-    await frameOrbit();
-    if (preAuthEditor) {
-      await assert.rejects(
-        preAuthEditor.evaluate((editor) => editor.getStatus()),
-        /This editor handle is no longer active\./,
-      );
-      await preAuthEditor.dispose();
+    if (lidarSuccessor) {
+      frames.startupRetirement = await verifyStartupHandleRetirement();
+      frames.startupOrbit = await frameOrbit();
+    } else if (!guest) {
+      // The normal editor case also starts before auth confirmation. Use the
+      // mount lease to verify retirement without changing the submission loop.
+      const stale = await waitForOrbitMount("starting");
+      try {
+        assert.equal(await sessionFetched.promise, 200);
+        sessionGate.resolve();
+        await frameOrbit();
+        await assert.rejects(
+          stale.evaluate(({ editor }) => editor.getStatus()),
+          /This editor handle is no longer active\./,
+        );
+      } finally {
+        await stale.dispose();
+      }
+    } else {
+      await frameOrbit();
     }
     await button(`Open comment: ${title}`).click({ timeout: 45000 });
     await pressed("After").waitFor();
@@ -551,9 +640,12 @@ export async function verifyTimelineReview({ browser, origin, token, config }) {
     if (!capture && !guest) {
       await button("Return to orbit camera").click();
       await pressed("After").waitFor();
-      if (lidarSuccessor)
+      if (lidarSuccessor) {
+        // The explicit startup/playback probe used demand rendering. Resume
+        // the normal Canvas loop before waiting for asynchronous LiDAR draws.
+        await page.evaluate(() => window.setSubmissionLoop("restore"));
         frames.lidarSuccessor = await raceSuccessor(originalCanvas);
-      else {
+      } else {
         allowApply = true;
         await apply.click();
         await page
@@ -618,7 +710,7 @@ export async function verifyTimelineReview({ browser, origin, token, config }) {
     );
     throw error;
   } finally {
-    initialSessionGate.resolve();
+    sessionGate.resolve();
     discoveryGate.resolve();
     lidarGate.resolve();
     await page.unrouteAll({ behavior: "ignoreErrors" });

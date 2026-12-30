@@ -31,6 +31,7 @@ from camera_path.repositories.speed_timeline import SpeedTimelineRepository
 from camera_path.repositories.trajectory import TrajectoryRepository
 from camera_path.services.base import ServiceBase
 from camera_path.services.comment_events import CommentEvent, CommentEventHub
+from camera_path.services.undo_manager import clear_project_history
 
 
 class ProjectService(ServiceBase):
@@ -106,6 +107,8 @@ class ProjectService(ServiceBase):
             viewport_appearance=current.viewport_appearance,
         )
         async with self._transaction(draft, expected) as session:
+            # A reset is not replayable; no editor may cross it in either direction.
+            await clear_project_history(session, project_id)
             visible_ids = (
                 await session.scalars(
                     select(CommentPinRecord.id)

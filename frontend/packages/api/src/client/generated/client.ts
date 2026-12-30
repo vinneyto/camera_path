@@ -132,6 +132,8 @@ import type {
   Receipt,
   Registration,
   ReplaceCommentSceneDiff,
+  ReplaySceneEdit,
+  SceneHistory,
   SceneObject,
   SceneObjectCreate,
   SceneObjectGroupCreate,
@@ -17934,6 +17936,266 @@ export const useResetProject = <TError = void | ErrorResponse,
         TContext
       > => {
       return useMutation(getResetProjectMutationOptions(options), queryClient);
+    }
+
+export type getSceneHistoryResponse200 = {
+  data: SceneHistory
+  status: 200
+}
+
+export type getSceneHistoryResponse401 = {
+  data: void
+  status: 401
+}
+
+export type getSceneHistoryResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type getSceneHistoryResponseSuccess = (getSceneHistoryResponse200) & {
+  headers: Headers;
+};
+export type getSceneHistoryResponseError = (getSceneHistoryResponse401 | getSceneHistoryResponse422) & {
+  headers: Headers;
+};
+
+export type getSceneHistoryResponse = (getSceneHistoryResponseSuccess | getSceneHistoryResponseError)
+
+export const getGetSceneHistoryUrl = (projectId: string,) => {
+
+
+
+
+  return `/api/v1/projects/${projectId}/scene-history`
+}
+
+/**
+ * Read your Undo and Redo stacks at the returned project revision.
+ * @summary Get your scene edit history
+ */
+export const getSceneHistory = async (projectId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<getSceneHistoryResponse> => {
+
+  return orvalFetch<getSceneHistoryResponse>(getGetSceneHistoryUrl(projectId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetSceneHistoryQueryKey = (projectId: string,) => {
+    return [
+    `/api/v1/projects/${projectId}/scene-history`
+    ] as const;
+    }
+
+
+export const getGetSceneHistoryQueryOptions = <TData = Awaited<ReturnType<typeof getSceneHistory>>, TError = void | HTTPValidationError>(projectId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSceneHistory>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetSceneHistoryQueryKey(projectId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getSceneHistory>>> = ({ signal }) => getSceneHistory(projectId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: projectId !== null && projectId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getSceneHistory>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetSceneHistoryQueryResult = NonNullable<Awaited<ReturnType<typeof getSceneHistory>>>
+export type GetSceneHistoryQueryError = void | HTTPValidationError
+
+
+export function useGetSceneHistory<TData = Awaited<ReturnType<typeof getSceneHistory>>, TError = void | HTTPValidationError>(
+ projectId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSceneHistory>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getSceneHistory>>,
+          TError,
+          Awaited<ReturnType<typeof getSceneHistory>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetSceneHistory<TData = Awaited<ReturnType<typeof getSceneHistory>>, TError = void | HTTPValidationError>(
+ projectId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSceneHistory>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getSceneHistory>>,
+          TError,
+          Awaited<ReturnType<typeof getSceneHistory>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetSceneHistory<TData = Awaited<ReturnType<typeof getSceneHistory>>, TError = void | HTTPValidationError>(
+ projectId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSceneHistory>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Get your scene edit history
+ */
+
+export function useGetSceneHistory<TData = Awaited<ReturnType<typeof getSceneHistory>>, TError = void | HTTPValidationError>(
+ projectId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSceneHistory>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetSceneHistoryQueryOptions(projectId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export type replaySceneEditResponse200 = {
+  data: SceneHistory
+  status: 200
+}
+
+export type replaySceneEditResponse401 = {
+  data: void
+  status: 401
+}
+
+export type replaySceneEditResponse403 = {
+  data: void
+  status: 403
+}
+
+export type replaySceneEditResponse404 = {
+  data: ErrorResponse
+  status: 404
+}
+
+export type replaySceneEditResponse409 = {
+  data: ErrorResponse
+  status: 409
+}
+
+export type replaySceneEditResponse422 = {
+  data: ErrorResponse
+  status: 422
+}
+
+export type replaySceneEditResponse428 = {
+  data: ErrorResponse
+  status: 428
+}
+
+export type replaySceneEditResponseSuccess = (replaySceneEditResponse200) & {
+  headers: Headers;
+};
+export type replaySceneEditResponseError = (replaySceneEditResponse401 | replaySceneEditResponse403 | replaySceneEditResponse404 | replaySceneEditResponse409 | replaySceneEditResponse422 | replaySceneEditResponse428) & {
+  headers: Headers;
+};
+
+export type replaySceneEditResponse = (replaySceneEditResponseSuccess | replaySceneEditResponseError)
+
+export const getReplaySceneEditUrl = (projectId: string,) => {
+
+
+
+
+  return `/api/v1/projects/${projectId}/scene-history/replay`
+}
+
+/**
+ * Replay the exact head of the requested stack against the supplied project revision. Conflicting edits are rejected without changing the scene or either stack. An agent key must have destructive permission if this direction removes data; only an editor session can replay applied comment proposals.
+ * @summary Undo or redo your latest scene edit
+ */
+export const replaySceneEdit = async (projectId: string,
+    replaySceneEditBody: ReplaySceneEdit, options?: Parameters<typeof orvalFetch>[1]): Promise<replaySceneEditResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return orvalFetch<replaySceneEditResponse>(getReplaySceneEditUrl(projectId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(replaySceneEditBody)
+  }
+);}
+
+
+
+
+
+export const getReplaySceneEditMutationKey = () => ['replaySceneEdit'] as const;
+
+export const getReplaySceneEditMutationOptions = <TError = void | ErrorResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof replaySceneEdit>>, TError,ReplaySceneEditMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof replaySceneEdit>>, TError,ReplaySceneEditMutationVariables, TContext> => {
+
+const mutationKey = getReplaySceneEditMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof replaySceneEdit>>, ReplaySceneEditMutationVariables> = (props) => {
+          const {projectId,data} = props ?? {};
+
+          return  replaySceneEdit(projectId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ReplaySceneEditMutationResult = NonNullable<Awaited<ReturnType<typeof replaySceneEdit>>>
+    export type ReplaySceneEditMutationBody = ReplaySceneEdit
+    export type ReplaySceneEditMutationError = void | ErrorResponse
+    export type ReplaySceneEditMutationVariables = {projectId: string;data: ReplaySceneEdit}
+
+    /**
+ * @summary Undo or redo your latest scene edit
+ */
+export const useReplaySceneEdit = <TError = void | ErrorResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof replaySceneEdit>>, TError,ReplaySceneEditMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof replaySceneEdit>>,
+        TError,
+        ReplaySceneEditMutationVariables,
+        TContext
+      > => {
+      return useMutation(getReplaySceneEditMutationOptions(options), queryClient);
     }
 
 export type listSceneObjectsResponse200 = {

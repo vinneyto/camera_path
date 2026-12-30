@@ -26,6 +26,31 @@ Declarative ORM records live separately from the Pydantic domain/API models. Tes
 repository backed by a temporary database through `create_app()`.
 
 
+Scene Undo/Redo tracks replayable scene edits, not comment or Library history.
+Project reset and Apply that combines scene edits with a private pipeline draft
+clear both stacks for the whole project in the operation's transaction. A
+pipeline-only Apply does not clear scene history. Undoing a structural proposal
+restores it for review; if the same projection cannot be verified against the
+restored scene, the proposal must be reviewed again before Apply.
+
+The placement-incarnation migration (`20261230_0088_scene_incarnation`)
+also upgrades SQLite databases already on Draft revision
+`20261230_0087_scene_history`. It preserves saved scene and history rows;
+earlier placement edits without a recorded lifetime cannot be replayed safely
+and return a conflict. Undo and Redo also verify the original parent lifetime
+on both sides of any recorded parent link. An older step without parent evidence
+can still replay when it does not depend on a parent or the same entry proves
+the required lifetime; it cannot attach to or detach from a replacement based
+only on the public ID. Seconds Camera Aim and depth-of-field replay follow the
+timeline PATCH rule: a retained key may keep its own missing point reference,
+but a new or changed reference must resolve to a scene point.
+
+A rejected replay leaves the scene, revision and both stacks unchanged. The
+checks require no history backfill or schema change. An Alembic downgrade
+to `0087` is supported only when no new-format history remains. Do not start the
+older Draft against a database with newer history; use a pre-upgrade backup if
+rollback is required.
+
 ## Source layout
 
 The public resource API is composed in `src/camera_path/routers/resources/__init__.py`.
