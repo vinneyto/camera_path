@@ -34,6 +34,10 @@ export async function verifyTimelineReview({ browser, origin, token, config }) {
   const discoveryGate = Promise.withResolvers();
   const lidarGate = Promise.withResolvers();
   const lidarFetched = Promise.withResolvers();
+  // Exercise the editor starting with a rendered public view before its
+  // authenticated session arrives, rather than relying on network timing.
+  const delayInitialSession = !guest && !lidarSuccessor;
+  const initialSessionGate = Promise.withResolvers();
   let nextTag;
   page.on("pageerror", (error) => errors.push(error.message));
   await page.route("**/*", async (route) => {
@@ -76,6 +80,8 @@ export async function verifyTimelineReview({ browser, origin, token, config }) {
       lidarFetched.resolve(await response.json());
       await lidarGate.promise;
     }
+    if (delayInitialSession && path === "/api/v1/auth/session")
+      await initialSessionGate.promise;
     if (method === "GET") reads.set(path, response.status());
     else writes.at(-1).status = response.status();
     return route.fulfill({ response });
@@ -332,14 +338,26 @@ export async function verifyTimelineReview({ browser, origin, token, config }) {
     });
   }
   async function frameOrbit() {
+    // Auth confirmation retires the pre-auth editor handle and any pending
+    // frame waits. Wait for the committed identity on initial load AND reload.
+    await page.waitForFunction((guest) => {
+      const session = window.readReviewSession?.();
+      const status = window.editor?.getStatus();
+      return (
+        (guest ? session === null : Boolean(session?.session_id)) &&
+        status?.state === "ready" &&
+        status.canEdit === !guest
+      );
+    }, guest);
     await page.evaluate(async () => {
-      await window.editor.ready();
-      window.editor.setCamera({
-        ...window.editor.getCamera(),
+      const editor = window.editor;
+      await editor.ready();
+      editor.setCamera({
+        ...editor.getCamera(),
         position: [0, 7, 17],
         target: [0, 1, 0],
       });
-      await window.editor.waitForFrame();
+      await editor.waitForFrame();
     });
   }
   async function selectRoute({ preview }) {
@@ -438,7 +456,23 @@ export async function verifyTimelineReview({ browser, origin, token, config }) {
     await page.waitForFunction(() => window.readReviewFrame, null, {
       timeout: 45000,
     });
+    let preAuthEditor;
+    if (delayInitialSession) {
+      await page.waitForFunction(() => {
+        const status = window.editor?.getStatus();
+        return status?.state === "ready" && !status.canEdit;
+      });
+      preAuthEditor = await page.evaluateHandle(() => window.editor);
+      initialSessionGate.resolve();
+    }
     await frameOrbit();
+    if (preAuthEditor) {
+      await assert.rejects(
+        preAuthEditor.evaluate((editor) => editor.getStatus()),
+        /This editor handle is no longer active\./,
+      );
+      await preAuthEditor.dispose();
+    }
     await button(`Open comment: ${title}`).click({ timeout: 45000 });
     await pressed("After").waitFor();
     await selectRoute({ preview: true });
@@ -584,6 +618,7 @@ export async function verifyTimelineReview({ browser, origin, token, config }) {
     );
     throw error;
   } finally {
+    initialSessionGate.resolve();
     discoveryGate.resolve();
     lidarGate.resolve();
     await page.unrouteAll({ behavior: "ignoreErrors" });
