@@ -16,7 +16,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import { useSceneHistoryShortcuts } from "./use-scene-history-shortcuts";
+import { SceneHistoryShortcuts } from "./scene-history-shortcuts";
 
 const session = vi.hoisted(() => ({
   current: { kind: "editor", sessionId: "same-editor:first-session" },
@@ -48,18 +48,20 @@ function renderHistory() {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
-  function Shortcut() {
-    useSceneHistoryShortcuts(project, true);
+  const renderWorkspaceSibling = vi.fn();
+  function WorkspaceSibling() {
+    renderWorkspaceSibling();
     return null;
   }
   render(
     <QueryClientProvider client={client}>
       <EditorStoreProvider store={store}>
-        <Shortcut />
+        <SceneHistoryShortcuts projectId={project} active />
+        <WorkspaceSibling />
       </EditorStoreProvider>
     </QueryClientProvider>,
   );
-  return { store, client };
+  return { store, client, renderWorkspaceSibling };
 }
 
 function history(revision = 3, entryId = 2) {
@@ -77,6 +79,27 @@ afterEach(() => {
   cleanup();
   forgetProjectRevision(project);
   vi.unstubAllGlobals();
+});
+
+it("keeps history revision updates inside the shortcut owner", async () => {
+  const fetcher = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(history())
+    .mockResolvedValueOnce(history(4));
+  vi.stubGlobal("fetch", fetcher);
+  const { client, renderWorkspaceSibling } = renderHistory();
+  await waitFor(() =>
+    expect(
+      client.getQueryData([path, session.current.sessionId, 3]),
+    ).toBeTruthy(),
+  );
+  await act(async () => rememberProjectRevision(project, 4));
+  await waitFor(() =>
+    expect(
+      client.getQueryData([path, session.current.sessionId, 4]),
+    ).toBeTruthy(),
+  );
+  expect(renderWorkspaceSibling).toHaveBeenCalledOnce();
 });
 
 it("uses live scene and pending-write state before dispatching the shortcut", async () => {

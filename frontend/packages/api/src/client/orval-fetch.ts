@@ -83,7 +83,7 @@ export function orvalFetch<T>(url: string, options: RequestInit): Promise<T> {
   // Group operations must use the exact ETag the caller reviewed.
   if (
     options.method?.toUpperCase() === "POST" &&
-    /^\/api\/v1\/projects\/[^/]+\/(?:scene-objects\/(?:group|[^/]+\/ungroup))$/.test(
+    /^\/api\/v1\/projects\/[^/]+\/scene-objects\/(?:group|[^/]+\/ungroup)$/.test(
       url,
     )
   )

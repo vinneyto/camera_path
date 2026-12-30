@@ -16769,6 +16769,7 @@
         "apps/host/src/ui/project-workspace/ui/project-header.tsx",
         "apps/host/src/ui/project-workspace/ui/project-scene.tsx",
         "apps/host/src/ui/project-workspace/ui/project-workspace.tsx",
+        "apps/host/src/ui/project-workspace/ui/scene-history-shortcuts.tsx",
         "apps/host/src/ui/project-workspace/ui/scene-viewport-container.tsx",
         "apps/host/src/ui/project-workspace/ui/trajectory-panel-slot.tsx",
         "apps/host/src/ui/project-workspace/ui/use-clear-scene-selection-on-escape.ts",
