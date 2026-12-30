@@ -53,6 +53,71 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
+it("retains a timed comparison contact without a native visibility track", () => {
+  const capture = new ViewportFrameCapture();
+  runtime.capture = capture;
+  runtime.webgl = true;
+  runtime.afterRender.mockReturnValue(() => {});
+  const canvas = document.body.appendChild(document.createElement("canvas"));
+  canvas.getBoundingClientRect = () =>
+    new DOMRect(0, 0, canvas.width, canvas.height);
+  const camera = new PerspectiveCamera();
+  const state = {
+    scene: new Scene(),
+    camera,
+    invalidate: runtime.invalidate,
+    gl: {
+      domElement: canvas,
+      getContext: () => ({
+        isContextLost: () => false,
+        getContextAttributes: () => ({ preserveDrawingBuffer: true }),
+      }),
+    },
+  };
+  runtime.get.mockReturnValue(state);
+  const after: ScenePresentation = { objects: [] };
+  let selected = after;
+  const selection = {};
+  let elapsed = 2;
+  const photo = { pixels: document.createElement("canvas") };
+  runtime.copy.mockReturnValue(photo);
+  render(
+    <SceneFrameCapture
+      after={after}
+      readCommentElapsed={() => elapsed}
+      retainComparisonPlacementPhoto={() => true}
+      readOrdinaryCommentScope={() => false}
+      canCopyAdmittedComparison={(side) => side === selected}
+      readCommentScope={() => ({
+        presentation: selected,
+        isCurrent: () => true,
+        subscribe: () => () => {},
+      })}
+    />,
+  );
+  function draw(x: number) {
+    camera.position.x = x;
+    camera.updateMatrixWorld();
+    act(() => {
+      runtime.useFrame.mock.lastCall![0](state);
+      runtime.afterRender.mock.lastCall![0]();
+    });
+  }
+  draw(5);
+  const contact = capture.createCommentPlacementFrame()!;
+  capture.retainCommentPlacement(contact, true);
+  elapsed = 3;
+  draw(8);
+  expect(contact.elapsedSeconds).toBe(2);
+  expect(contact.sceneView?.view_matrix[12]).toBe(-5);
+  expect(runtime.copy).toHaveBeenCalledOnce();
+  expect(capture.readCommentPlacementPhoto(contact, selection)).toBe(photo);
+  selected = { objects: [] };
+  expect(() => capture.readCommentPlacementPhoto(contact, selection)).toThrow(
+    /unavailable/,
+  );
+});
+
 it.each(["guarded successor", "ordinary exit", "ordinary source-off"])(
   "keeps Spark review and Apply authority distinct from pixels during %s",
   async (kind) => {

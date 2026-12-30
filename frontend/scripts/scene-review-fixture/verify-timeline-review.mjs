@@ -79,7 +79,9 @@ export async function verifyTimelineReview({ browser, origin, token, config }) {
       lidarFetched.resolve(await response.json());
       await lidarGate.promise;
     }
-    if (lidarSuccessor && path === sessionPath) {
+    // Exercise public-to-authenticated startup in both authenticated cases.
+    // Subsequent session reads (including reload) pass the resolved gate.
+    if (!guest && path === sessionPath) {
       sessionFetched.resolve(response.status());
       await sessionGate.promise;
     }
@@ -539,10 +541,27 @@ export async function verifyTimelineReview({ browser, origin, token, config }) {
       `${origin}/scripts/scene-review-fixture/http.html?${params}`,
       { waitUntil: "commit" },
     );
-    if (lidarSuccessor)
+    if (lidarSuccessor) {
       frames.startupRetirement = await verifyStartupHandleRetirement();
-    const orbit = await frameOrbit();
-    if (lidarSuccessor) frames.startupOrbit = orbit;
+      frames.startupOrbit = await frameOrbit();
+    } else if (!guest) {
+      // The normal editor case also starts before auth confirmation. Use the
+      // mount lease to verify retirement without changing the submission loop.
+      const stale = await waitForOrbitMount("starting");
+      try {
+        assert.equal(await sessionFetched.promise, 200);
+        sessionGate.resolve();
+        await frameOrbit();
+        await assert.rejects(
+          stale.evaluate(({ editor }) => editor.getStatus()),
+          /This editor handle is no longer active\./,
+        );
+      } finally {
+        await stale.dispose();
+      }
+    } else {
+      await frameOrbit();
+    }
     await button(`Open comment: ${title}`).click({ timeout: 45000 });
     await pressed("After").waitFor();
     await selectRoute({ preview: true });

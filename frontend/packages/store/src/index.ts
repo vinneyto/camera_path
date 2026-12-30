@@ -22,3 +22,5 @@ export { useSceneReviewNotice } from "./use-scene-review-notice";
 export { useHasPendingSceneProposal } from "./use-has-pending-scene-proposal";
 export { usePendingScenePreview } from "./use-pending-scene-preview";
 export { useSceneApplyHandoff } from "./use-scene-apply-handoff";
+export { useTouchCameraLook } from "./use-touch-camera-look";
+export { usePresentedMobilePoint } from "./use-presented-mobile-point";

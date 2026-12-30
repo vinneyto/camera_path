@@ -48,6 +48,7 @@ export function SceneFrameCapture({
   canCopyAdmittedComparison,
   readCommentScope,
   readCommentElapsed,
+  retainComparisonPlacementPhoto,
   readOrdinaryCommentScope,
   canRetainOrdinaryPhoto,
   observeOrdinaryPhotoSurface,
@@ -78,6 +79,8 @@ export function SceneFrameCapture({
   ) => boolean;
   readCommentScope?: (selection?: object) => CommentFrameScope | undefined;
   readCommentElapsed?: () => number | undefined;
+  /** Retain the exact comparison for timed placement without native tracks. */
+  retainComparisonPlacementPhoto?: () => boolean;
   readOrdinaryCommentScope?: ReadOrdinaryCommentScope;
   canRetainOrdinaryPhoto?: () => boolean;
   observeOrdinaryPhotoSurface?: (listener: () => void) => () => void;
@@ -177,6 +180,9 @@ export function SceneFrameCapture({
     (presentation?: ScenePresentation, visibility?: EffectiveVisibility) =>
       canCopyAdmittedComparison?.(presentation, visibility) === true,
   );
+  const canRetainPlacementPhoto = useEffectEvent(
+    () => retainComparisonPlacementPhoto?.() === true,
+  );
   const readOrdinaryComment = useEffectEvent((selection?: object) =>
     readOrdinaryCommentScope?.(selection),
   );
@@ -205,12 +211,13 @@ export function SceneFrameCapture({
     const state = get();
     const presented = frame.current;
     const request = frameCapture.readPixelRequest();
+    const elapsedSeconds = timeline.retainPresentedVisibility
+      ? "last-presented"
+      : timeline.readElapsedSeconds();
     let visibility: EffectiveVisibility | undefined;
     const admitted = timeline.owner.submit({
       source: timeline.source,
-      elapsedSeconds: timeline.retainPresentedVisibility
-        ? "last-presented"
-        : timeline.readElapsedSeconds(),
+      elapsedSeconds,
       camera: state.camera,
       capture: !!request,
       canPick: timeline.capturePickAuthority?.(),
@@ -236,6 +243,9 @@ export function SceneFrameCapture({
       else {
         presented.reduced = admitted === "reduced";
         presented.visibility = visibility;
+        if (presented.commentElapsed !== undefined)
+          presented.commentElapsed =
+            elapsedSeconds === "last-presented" ? undefined : elapsedSeconds;
       }
     }
     return admitted !== false;
@@ -429,7 +439,9 @@ export function SceneFrameCapture({
       if (presented.reduced) releaseAdmitted();
       if (
         !presented.reduced &&
-        presented.timelineSource &&
+        (presented.timelineSource ||
+          (presented.commentElapsed !== undefined &&
+            canRetainPlacementPhoto())) &&
         matchesLiveComparison(presented.after, presented.visibility)
       ) {
         releaseAdmitted();
@@ -438,8 +450,7 @@ export function SceneFrameCapture({
         if (
           view &&
           stamp &&
-          pick &&
-          pick.isCurrent() &&
+          (presented.timelineSource ? pick?.isCurrent() : !pick) &&
           (webGpuRenderer ||
             gl.getContext().getContextAttributes()?.preserveDrawingBuffer) &&
           !presented.readOnlyReview &&
@@ -471,7 +482,7 @@ export function SceneFrameCapture({
                   !rendererCurrent() ||
                   !matchesSize(shown) ||
                   readViewportPickPresentation(current.scene) !== pick ||
-                  !pick.isCurrent()
+                  pick?.isCurrent() === false
                 )
                   throw new Error(
                     "The admitted scene frame is no longer readable.",

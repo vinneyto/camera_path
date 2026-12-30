@@ -52,10 +52,12 @@ export function inspectSource(
     ) {
       const hooks = new Set([
         "useCameraState",
+        "useTouchCameraLook",
         "useUserSettings",
         "usePlaybackState",
         "useEditorTool",
         "useMobilePointSelection",
+        "usePresentedMobilePoint",
         "useDesktopCommentSelection",
         "useDesktopCommentPanelSide",
         "useSceneInteraction",

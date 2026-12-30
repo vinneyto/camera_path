@@ -249,3 +249,51 @@ it("keeps desktop panel docking project-local and independent of selection", () 
   expect(store.getState().desktopCommentPanelSide).toBe("right");
   expect(createEditorStore().getState().desktopCommentPanelSide).toBe("left");
 });
+
+it("holds mobile Camera View and look-around while a surface comment is open", () => {
+  const store = createEditorStore();
+  const actions = createEditorActions(store);
+  actions.setCameraMode("trajectory");
+  actions.setPlaybackFrame({ elapsed: 3, pathPosition: 0.4 });
+  actions.toggleTouchCameraLook();
+  const entry = store.getState().touchCameraLook!.entry;
+  actions.setTouchCameraLookOrigin(entry, 0);
+  actions.moveTouchCameraLook(0.5, 0.25);
+
+  const draft = {
+    kind: "surface",
+    modelId: "box",
+    hit: {
+      position: [1, 2, 3],
+      normal: null,
+    },
+  } satisfies import("@camera-path/types/editor-state").MobilePointSelection;
+  actions.selectMobilePoint(draft);
+  expect(store.getState().mobilePointSelection).toBe(draft);
+  actions.setPlaying(true);
+  actions.setPlaybackFrame({ elapsed: 6, pathPosition: 0.8 });
+  actions.moveTouchCameraLook(0.5, 0.25);
+  actions.toggleTouchCameraLook();
+  expect(store.getState().playback).toEqual({
+    elapsed: 3,
+    pathPosition: 0.4,
+    playing: false,
+  });
+  expect(store.getState().touchCameraLook).toEqual({
+    entry,
+    originPitch: 0,
+    yaw: 0.5,
+    pitch: 0.25,
+  });
+  const saved = actions.completeMobileComment(draft, "saved");
+  expect(saved).toBeUndefined();
+  expect(store.getState().mobilePointSelection).toBeNull();
+  actions.toggleTouchCameraLook();
+  actions.setPlaybackFrame({ elapsed: 6, pathPosition: 0.8 });
+  expect(store.getState().camera.cameraMode).toBe("trajectory");
+  expect(store.getState().playback).toEqual({
+    elapsed: 6,
+    pathPosition: 0.8,
+    playing: false,
+  });
+});

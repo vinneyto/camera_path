@@ -19,8 +19,7 @@ export function hasOrdinaryCommentSurface(
     !state.heldCommentAfter &&
     (mobile
       ? state.tool.activeTool === null &&
-        state.camera.cameraMode === "orbit" &&
-        !state.playback.playing
+        (!state.playback.playing || state.camera.cameraMode === "trajectory")
       : state.tool.activeTool === null || state.tool.activeTool === "comment")
   );
 }
