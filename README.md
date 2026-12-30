@@ -109,6 +109,29 @@ See [backend](backend/README.md) and [frontend](frontend/README.md) setup docs
 and the [Trellis](job_worker/trellis/README.md) and [Painter](job_worker/painter/README.md)
 runner docs.
 
+## Update a pull request branch
+
+With the backend and frontend development dependencies installed, fetch the base
+and prepare a merge without manually combining generated files:
+
+```bash
+git fetch origin main
+python scripts/merge_generated.py origin/main
+```
+
+The command merges the selected commit without committing or pushing. If Git
+reports conflicts in handwritten source files, resolve and stage those files,
+then run `python scripts/merge_generated.py --continue`. It regenerates the
+OpenAPI schema, CLI operation catalogue, frontend HTTP client/types and frontend
+module map from the merged sources, including when those generated files have
+conflicts. It stages only generator-owned paths. Do not select one branch's
+generated output or resolve generated JSON by hand.
+
+Review `git diff --cached`, run the relevant tests and commit the merge. If a
+generator fails, fix the failure and rerun `--continue`; use
+`git merge --abort` to abandon the merge. This is a local development command:
+GitHub's web merge does not run it.
+
 ## External agents
 
 Use `camera-path-agent` to work with projects, scenes, trajectories, timelines,
