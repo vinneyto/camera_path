@@ -58,8 +58,10 @@ export function TrajectoryPoseProvider({
     [trajectory],
   );
   useFrame(() => {
+    const { camera, playback } = store.getState();
     const { pose: value, localOrientation } = timeline.cameraAt(
-      store.getState().playback.elapsed,
+      playback.elapsed,
+      camera.cameraMode === "trajectory" ? playback.touchRoute : undefined,
     );
     pose.current = value
       ? {

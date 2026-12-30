@@ -11,6 +11,7 @@ import type {
   MobilePointSelection,
   SceneWidgetMode,
   SceneSelectionTarget,
+  TouchCameraRouteProgress,
 } from "@camera-path/types/editor-state";
 import type { SceneObjectUpdate } from "@camera-path/types/scene-object-update";
 import { createSceneGroupScope } from "@camera-path/types/create-scene-group-scope";
@@ -23,6 +24,7 @@ import { hasProjectCameraView } from "@camera-path/trajectory-math";
 import { trajectoryObjectId } from "@camera-path/types/trajectory-object-id";
 /** Stable, ordinary Zustand actions, owned by the same project lifetime as the store. */
 export function createEditorActions(store: EditorStoreApi) {
+  let touchScrollEpoch = 0;
   const commentSurfaceEpochs = new WeakMap<object, number>();
   function captureCommentSurface(hit?: object) {
     const { heldCommentAfter, commentSurfaceEpoch } = store.getState();
@@ -712,20 +714,48 @@ export function createEditorActions(store: EditorStoreApi) {
           ? { tool: { activeTool: null, pendingCloud: null } }
           : state,
       ),
-    resetPlayback: () =>
+    resetPlayback: () => {
+      touchScrollEpoch++;
       store.setState({
         playback: { elapsed: 0, pathPosition: 0, playing: false },
+      });
+    },
+    setPlaybackFrame: (
+      { pathPosition, elapsed }: { pathPosition: number; elapsed: number },
+      source: "seek" | "sync" = "seek",
+    ) =>
+      store.setState((state) => {
+        if (source === "sync" && state.playback.touchRoute) return state;
+        touchScrollEpoch++;
+        return {
+          playback: { playing: state.playback.playing, pathPosition, elapsed },
+        };
       }),
-    setPlaybackFrame: ({
-      pathPosition,
-      elapsed,
-    }: {
-      pathPosition: number;
-      elapsed: number;
-    }) =>
-      store.setState((state) => ({
-        playback: { ...state.playback, pathPosition, elapsed },
-      })),
+    getTouchScrollEpoch: () => touchScrollEpoch,
+    scrollTouchCamera: (
+      epoch: number,
+      elapsed: number,
+      touchRoute: TouchCameraRouteProgress,
+    ) => {
+      const state = store.getState();
+      if (
+        epoch !== touchScrollEpoch ||
+        state.camera.cameraMode !== "trajectory" ||
+        state.sceneReview ||
+        state.tool.activeTool ||
+        state.mobilePointSelection
+      )
+        return false;
+      store.setState({
+        playback: {
+          elapsed,
+          pathPosition: touchRoute.progress,
+          playing: false,
+          touchRoute,
+        },
+      });
+      return true;
+    },
     advancePlayback: (
       delta: number,
       duration: number,
@@ -745,11 +775,12 @@ export function createEditorActions(store: EditorStoreApi) {
     setPlaying: (playing: boolean) =>
       store.setState((state) => {
         if (state.sceneReview) return state;
-        const playback = { ...state.playback, playing };
-        if (!playing) return { playback };
+        if (!playing) return { playback: { ...state.playback, playing } };
+        touchScrollEpoch++;
+        const { elapsed, pathPosition } = state.playback;
         return {
           ...enteringTrajectorySelection(state),
-          playback,
+          playback: { elapsed, pathPosition, playing },
           ...(state.tool.activeTool === "comment"
             ? { tool: { ...state.tool, activeTool: null } }
             : {}),

@@ -1,4 +1,5 @@
 import type { CompiledSecondsDepthOfFieldKeyframe } from "@camera-path/types/api";
+import type { TouchCameraRouteProgress } from "@camera-path/types/editor-state";
 import type { CameraOrientation } from "@camera-path/types/project";
 import type {
   CompiledTrajectory,
@@ -43,6 +44,24 @@ function presentFocus(key: CompiledSecondsDepthOfFieldKeyframe) {
 
 export function createProjectTimeline(trajectory: CompiledTrajectory | null) {
   const clock = getProjectClock(trajectory);
+  const cameraFrameAt = (
+    seconds: number,
+    touchRoute?: TouchCameraRouteProgress,
+  ) => {
+    const frame = clock.frameAt(seconds);
+    if (
+      frame.cameraProgress === null ||
+      !touchRoute ||
+      trajectory?.project_id !== touchRoute.projectId ||
+      trajectory.revision !== touchRoute.revision
+    )
+      return frame;
+    return {
+      ...frame,
+      pathPosition: touchRoute.progress,
+      cameraProgress: touchRoute.progress,
+    };
+  };
   const aimTrack = trajectory?.timeline?.aim;
   const sampleAim =
     trajectory && aimTrack && aimTrack !== "legacy" && aimTrack.keys.length > 0
@@ -104,8 +123,8 @@ export function createProjectTimeline(trajectory: CompiledTrajectory | null) {
   return {
     ...clock,
     poseAt: (seconds: number) => poseAt(clock.frameAt(seconds)),
-    cameraAt(seconds: number) {
-      const frame = clock.frameAt(seconds);
+    cameraAt(seconds: number, touchRoute?: TouchCameraRouteProgress) {
+      const frame = cameraFrameAt(seconds, touchRoute);
       const orientation = orientationAt(frame);
       return {
         pose: poseAt(frame, orientation),
@@ -114,7 +133,8 @@ export function createProjectTimeline(trajectory: CompiledTrajectory | null) {
         localOrientation: keyedOrientation ? orientation : null,
       };
     },
-    depthOfFieldAt: (seconds: number) => depthOfFieldAt(clock.frameAt(seconds)),
+    depthOfFieldAt: (seconds: number, touchRoute?: TouchCameraRouteProgress) =>
+      depthOfFieldAt(cameraFrameAt(seconds, touchRoute)),
     at(seconds: number) {
       const frame = clock.frameAt(seconds);
       const orientation = orientationAt(frame);

@@ -4,19 +4,14 @@ import { validateEditorSettings } from "./validate-editor-settings";
 
 export function readEditorSettings(): EditorSettingsUpdate {
   try {
-    const {
-      webgpu_tile_renderer,
-      show_grid,
-      gaussian_dpr,
-      invert_touch_camera_scroll,
-    } = validateEditorSettings(
-      JSON.parse(localStorage.getItem(EDITOR_SETTINGS_KEY) ?? "null"),
-    );
+    const { webgpu_tile_renderer, show_grid, gaussian_dpr } =
+      validateEditorSettings(
+        JSON.parse(localStorage.getItem(EDITOR_SETTINGS_KEY) ?? "null"),
+      );
     return {
       webgpu_tile_renderer,
       show_grid,
       gaussian_dpr,
-      invert_touch_camera_scroll,
     };
   } catch {
     return {};

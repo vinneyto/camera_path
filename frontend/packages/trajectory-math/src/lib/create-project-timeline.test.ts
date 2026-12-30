@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
 import { createProjectTimeline } from "@camera-path/trajectory-math";
+import { evaluateTrajectoryCameraPose } from "./evaluate-trajectory-camera-pose";
 import type { CompiledTrajectory } from "@camera-path/types/trajectory";
 import golden from "./project-timeline-legacy-golden.json";
 import { legacyFixture as route } from "./project-timeline-legacy-fixture";
@@ -176,6 +177,56 @@ it("evaluates simultaneous keys independently, including holds and reverse trave
   expect(timeline.at(1.5).pose?.position.toArray()).toEqual(
     timeline.at(0.1).pose?.position.toArray(),
   );
+});
+
+it("drives the camera at manual route progress without replacing authored seconds samples", () => {
+  const timeline = createProjectTimeline({
+    ...route,
+    timeline: {
+      duration_seconds: 10,
+      camera_progress: {
+        kind: "camera_progress",
+        keys: [
+          {
+            id: "start",
+            time_seconds: 0,
+            progress: 0.8,
+            interpolation_to_next: "hold",
+          },
+          {
+            id: "hold",
+            time_seconds: 5,
+            progress: 0.8,
+            interpolation_to_next: "linear",
+          },
+          { id: "end", time_seconds: 10, progress: 0.2 },
+        ],
+      },
+    },
+  });
+  for (const [seconds, progress, authored] of [
+    [4, 0.4, 0.8],
+    [5, 0.5, 0.8],
+    [9, 0.9, 0.32],
+  ]) {
+    const touchRoute = {
+      projectId: route.project_id,
+      revision: route.revision,
+      progress,
+    };
+    const position = timeline.cameraAt(seconds, touchRoute).pose?.position;
+    expect(position).toEqual(
+      evaluateTrajectoryCameraPose(route, progress)?.position,
+    );
+    expect(timeline.frameAt(seconds).cameraProgress).toBeCloseTo(authored);
+    expect(
+      timeline.cameraAt(seconds, {
+        ...touchRoute,
+        revision: route.revision + 1,
+      }).pose,
+    ).toEqual(timeline.cameraAt(seconds).pose);
+    expect(position).not.toEqual(timeline.cameraAt(seconds).pose?.position);
+  }
 });
 
 it("keeps independent tracks with a stationary or missing route", () => {
