@@ -41,6 +41,12 @@ from camera_path.repositories.trajectory import TrajectoryRepository
 from camera_path.services.api_keys import require_destructive_permission
 from camera_path.services.base import ServiceBase
 from camera_path.services.revisions import advance_project_revision
+from camera_path.services.timeline_removals import (
+    CAMERA_TRACK_FIELDS,
+    removes_camera_track_content,
+    removes_effect_tracks,
+    removes_visibility_content,
+)
 from camera_path.trajectory import GeometryError, compile_project
 
 
@@ -76,18 +82,11 @@ class TrajectoryService(ServiceBase):
                 updated = StoredProjectTimeline.model_validate({**previous.model_dump(), **patch})
             except ValidationError as error:
                 raise GeometryError(error.errors()[0]["msg"]) from error
-            for name in ("camera_progress", "aim", "orientation", "depth_of_field"):
-                if name not in patch:
-                    continue
-                before, after = getattr(previous, name), getattr(updated, name)
-                if before == "legacy" and name == "camera_progress" and after is None:
+            for name in CAMERA_TRACK_FIELDS:
+                if name in patch and removes_camera_track_content(
+                    name, getattr(previous, name), getattr(updated, name)
+                ):
                     require_destructive_permission(destructive)
-                if before is not None and before != "legacy":
-                    retained = (
-                        {key.id for key in after.keys} if after not in (None, "legacy") else set()
-                    )
-                    if any(key.id not in retained for key in before.keys):
-                        require_destructive_permission(destructive)
             if "aim" in patch and updated.aim != "legacy":
                 previous_aims = (
                     {key.id: key.aim for key in previous.aim.keys}
@@ -158,11 +157,8 @@ class TrajectoryService(ServiceBase):
                 raise GeometryError(
                     "Visibility must reference a saved scene resource of the selected kind"
                 )
-        for id_, track in before.items():
-            if id_ not in after or not {key.id for key in track.keys}.issubset(
-                key.id for key in after[id_].keys
-            ):
-                require_destructive_permission(destructive)
+        if removes_visibility_content(before, after):
+            require_destructive_permission(destructive)
         updated.retired_visibility_target_ids = sorted(stale & after.keys())
         project.visibility_target_kinds = target_kinds
 
@@ -178,7 +174,7 @@ class TrajectoryService(ServiceBase):
     ) -> None:
         before = {track.target.id: track for track in getattr(previous, field)}
         after = {track.target.id: track for track in getattr(updated, field)}
-        if before.keys() - after.keys():
+        if removes_effect_tracks(before, after):
             require_destructive_permission(destructive)
         retired = previous.stale_effect_targets(field, project.effect_target_kinds)
         project.effect_target_kinds.update(

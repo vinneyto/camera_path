@@ -321,6 +321,8 @@ class SceneObjectRecord(Base):
     )
 
     id: Mapped[str] = mapped_column(Text, primary_key=True)
+    # Internal lifetime, independent of the public, reusable placement ID.
+    incarnation: Mapped[str | None] = mapped_column(Text, default=lambda: str(uuid4()))
     name: Mapped[str] = mapped_column(Text, nullable=False)
     project_id: Mapped[str] = mapped_column(
         ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True

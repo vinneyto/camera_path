@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable
 from copy import deepcopy
 from typing import Literal
 
@@ -9,16 +10,23 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from camera_path.models import OBJECT_EFFECT_FIELDS
+from camera_path.models import OBJECT_EFFECT_FIELDS, StoredProjectTimeline
 from camera_path.persistence.comment_scene_diff import SceneProposalRecord
 from camera_path.persistence.project_bounds import refresh_project_bbox
-from camera_path.persistence.records import CommentPinRecord, ProjectRecord
+from camera_path.persistence.records import (
+    CommentPinRecord,
+    ProjectRecord,
+    ProjectTimelineRecord,
+    SceneObjectRecord,
+)
 from camera_path.persistence.scene_edit_history import SceneEditHistoryRecord
 from camera_path.repositories import ProjectRepository
 from camera_path.repositories.exceptions import ProjectNotFoundError, RevisionConflictError
 from camera_path.repositories.scene_object import SceneObjectRepository
-from camera_path.services.api_keys import require_destructive_permission
+from camera_path.services.api_keys import AgentKeyPrincipal, require_destructive_permission
+from camera_path.services.auth import EditorPrincipal
 from camera_path.services.comment_events import CommentEvent
+from camera_path.services.comment_scene_diffs import CommentSceneDiffs
 from camera_path.services.revisions import (
     advance_project_revision,
     lock_project_revision,
@@ -28,9 +36,11 @@ from camera_path.services.scene_history_operations import (
     RESOURCES,
     Row,
     SceneRowOperation,
+    placement_basis,
     read_scene_rows,
     update_value,
 )
+from camera_path.services.timeline_removals import removes_timeline_content
 from camera_path.trajectory import validate_project
 
 Direction = Literal["undo", "redo"]
@@ -48,9 +58,12 @@ class SceneHistory(BaseModel):
 
 
 class SceneHistoryService:
-    def __init__(self, repository: ProjectRepository, comment_events) -> None:
+    def __init__(
+        self, repository: ProjectRepository, comment_events, proposals: CommentSceneDiffs
+    ) -> None:
         self.repository = repository
         self.comment_events = comment_events
+        self.proposals = proposals
 
     @staticmethod
     def _entries(project_id: str, user_id: str):
@@ -97,8 +110,7 @@ class SceneHistoryService:
         entry_id: int,
         direction: Direction,
         *,
-        destructive: bool,
-        editor: bool,
+        authorize: Callable[[AsyncSession], Awaitable[AgentKeyPrincipal | EditorPrincipal]],
     ) -> SceneHistory:
         undo = direction == "undo"
         try:
@@ -106,6 +118,13 @@ class SceneHistoryService:
                 revision = await lock_project_revision(session, project_id)
                 if revision is None:
                     raise ProjectNotFoundError(project_id)
+                # This same database transaction holds the writer lock; a separate
+                # auth session could see a different credential/grant snapshot.
+                actor = await authorize(session)
+                if actor.user_id != user_id:
+                    raise HTTPException(401, "The editor session is no longer active")
+                editor = isinstance(actor, EditorPrincipal)
+                destructive = not isinstance(actor, AgentKeyPrincipal) or actor.allow_destructive
                 require_project_revision(expected_revision, revision)
                 order = SceneEditHistoryRecord.revision
                 entry = await session.scalar(
@@ -119,10 +138,7 @@ class SceneHistoryService:
                 operations = [
                     SceneRowOperation.model_validate(operation) for operation in entry.operations
                 ]
-                if any(
-                    operation.values(undo)[1] is None or operation.table == "project_timelines"
-                    for operation in operations
-                ):
+                if any(operation.values(undo)[1] is None for operation in operations):
                     require_destructive_permission(destructive)
                 proposal_ids = {
                     operation.key[0]
@@ -151,11 +167,29 @@ class SceneHistoryService:
                         "The applied proposal no longer has a linked comment"
                     )
                 affected_pins.update(
-                    operation.key[0]
-                    for operation in operations
-                    if operation.table == CommentPinRecord.__tablename__
+                    await self._replay(
+                        session, project_id, operations, undo, destructive=destructive
+                    )
                 )
-                await self._replay(session, project_id, operations, undo)
+                if undo and proposal_ids:
+                    restored_scene = await session.run_sync(read_scene_rows, project_id)
+                    for operation in operations:
+                        if operation.table != SceneProposalRecord.__tablename__:
+                            continue
+                        row = await session.get(SceneProposalRecord, operation.key[0])
+                        assert row is not None and operation.before is not None
+                        if isinstance(row.operations, dict) and "projection" in row.operations:
+                            await self.proposals.restore_history_projection(
+                                session,
+                                row,
+                                same_placements=operation.placement_basis
+                                == placement_basis(restored_scene),
+                            )
+                            # Redo compares against the exact draft made visible by Undo.
+                            operation.before["operations"] = row.operations
+                    entry.operations = [
+                        operation.model_dump(mode="json") for operation in operations
+                    ]
                 entry.undone = undo
                 await session.flush()
                 await advance_project_revision(session, project_id, revision)
@@ -178,22 +212,45 @@ class SceneHistoryService:
         project_id: str,
         operations: list[SceneRowOperation],
         undo: bool,
-    ) -> None:
+        *,
+        destructive: bool,
+    ) -> set[str]:
         scene = await session.run_sync(read_scene_rows, project_id)
         projected = deepcopy(scene)
-        plans: list[tuple[SceneRowOperation, Row | None]] = []
+        plans: dict[tuple[str, tuple], Row | None] = {}
+        order_sizes: dict[str, tuple[int, int]] = {}
+        affected_pins = set()
         for operation in operations:
             expected, desired = operation.values(undo)
-            rows = projected[operation.table]
-            current = rows.get(operation.key)
-            if expected is None or desired is None:
+            name, key = operation.table, operation.key
+            rows = projected[name]
+            current = rows.get(key)
+            if name == CommentPinRecord.__tablename__:
+                if current is None:
+                    continue  # Detachment is reversible; independent thread deletion is not.
+                affected_pins.add(key[0])
+            if name == SceneObjectRecord.__tablename__ and (
+                (current is not None and not current["incarnation"])
+                or (expected is not None and not expected.get("incarnation"))
+                or (desired is not None and not desired.get("incarnation"))
+            ):
+                raise RevisionConflictError("The placement lifetime is unknown")
+            if operation.order_sizes is not None:
+                order_sizes[name] = operation.order_sizes
+            new_lifetime = (
+                name == SceneObjectRecord.__tablename__
+                and expected is not None
+                and desired is not None
+                and expected["incarnation"] != desired["incarnation"]
+            )
+            if expected is None or desired is None or new_lifetime:
                 if current != expected:
                     raise RevisionConflictError("A scene entity in this edit has been changed")
                 if desired is None:
-                    del rows[operation.key]
+                    del rows[key]
                 else:
-                    rows[operation.key] = desired
-                plans.append((operation, desired))
+                    rows[key] = dict(desired)
+                plans[name, key] = desired
             else:
                 if current is None:
                     raise RevisionConflictError("A scene entity in this edit no longer exists")
@@ -202,45 +259,67 @@ class SceneHistoryService:
                     for field, value in expected.items()
                 }
                 current.update(changes)
-                plans.append((operation, changes))
+                plans[name, key] = changes
 
         for name, resource in RESOURCES.items():
-            if resource.order is None:
+            order = resource.order
+            if order is None:
                 continue
-            values = sorted(row[resource.order] for row in projected[name].values())
+            if sizes := order_sizes.get(name):
+                original, target = reversed(sizes) if undo else sizes
+                # The original edit cannot own rows appended past its whole input.
+                # Move that tail as a unit in either direction without changing order.
+                for key, row in projected[name].items():
+                    if (name, key) not in plans and row[order] >= original and target != original:
+                        row[order] += target - original
+                        plans[name, key] = {order: row[order]}
+            values = sorted(row[order] for row in projected[name].values())
             if values != list(range(len(values))):
                 raise RevisionConflictError("Another edit changed the order of scene entities")
 
+        timeline_table = ProjectTimelineRecord.__tablename__
+        timeline_key = (project_id,)
+        before_timeline = scene[timeline_table].get(timeline_key)
+        after_timeline = projected[timeline_table].get(timeline_key)
+        if (
+            before_timeline
+            and after_timeline
+            and before_timeline != after_timeline
+            and removes_timeline_content(
+                StoredProjectTimeline.from_storage(before_timeline["data"]),
+                StoredProjectTimeline.from_storage(after_timeline["data"]),
+            )
+        ):
+            require_destructive_permission(destructive)
+
         # Park modified sort positions until every final slot is free. Parent rows
         # are inserted before dependents and deleted after their dependents.
-        for operation, target in plans:
-            resource = RESOURCES[operation.table]
+        for (name, key), target in plans.items():
+            resource = RESOURCES[name]
             order = resource.order
-            old = scene[operation.table].get(operation.key)
+            old = scene[name].get(key)
             if order is not None and old is not None and (target is None or order in target):
                 await session.execute(
                     resource.table.update()
-                    .where(resource.identity(operation.key))
+                    .where(resource.identity(key))
                     .values({order: -old[order] - 1})
                 )
 
-        for operation, target in plans:
-            if target is not None and operation.values(undo)[0] is None:
-                await session.execute(RESOURCES[operation.table].table.insert().values(target))
+        for (name, key), target in plans.items():
+            if target is not None and key not in scene[name]:
+                await session.execute(RESOURCES[name].table.insert().values(target))
 
-        for operation, target in plans:
-            if target is not None and operation.values(undo)[0] is not None:
-                resource = RESOURCES[operation.table]
+        for (name, key), target in plans.items():
+            if target is not None and key in scene[name]:
+                resource = RESOURCES[name]
                 await session.execute(
-                    resource.table.update().where(resource.identity(operation.key)).values(target)
+                    resource.table.update().where(resource.identity(key)).values(target)
                 )
 
-        for operation, target in reversed(plans):
+        for (name, key), target in reversed(plans.items()):
             if target is None:
-                resource = RESOURCES[operation.table]
-                await session.execute(
-                    resource.table.delete().where(resource.identity(operation.key))
-                )
+                resource = RESOURCES[name]
+                await session.execute(resource.table.delete().where(resource.identity(key)))
 
         if projected != await session.run_sync(read_scene_rows, project_id):
             raise RevisionConflictError(
@@ -270,3 +349,4 @@ class SceneHistoryService:
                     timeline.retired_effect_target_ids.get(field, [])
                 ):
                     raise RevisionConflictError("An effect track has lost its scene target")
+        return affected_pins

@@ -2,8 +2,15 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel, Field
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from camera_path.routers.auth import AuthenticatedRoute, ClientActor, client_authenticated
+from camera_path.routers.auth import (
+    AuthenticatedRoute,
+    AuthServiceDep,
+    ClientActor,
+    Credentials,
+    client_authenticated,
+)
 from camera_path.routers.contract import MUTATION_ERROR_RESPONSES, set_revision_etag
 from camera_path.routers.dependencies import MutationGuard
 from camera_path.services.api_keys import AgentKeyPrincipal
@@ -18,7 +25,9 @@ router = APIRouter(
 
 def get_scene_history(request: Request) -> SceneHistoryService:
     return SceneHistoryService(
-        request.app.state.project_repository, request.app.state.scene_object_service.events
+        request.app.state.project_repository,
+        request.app.state.scene_object_service.events,
+        request.app.state.comment_scene_diffs,
     )
 
 
@@ -30,7 +39,12 @@ class ReplaySceneEdit(BaseModel):
     direction: Direction
 
 
-@router.get("", operation_id="getSceneHistory", summary="Get your scene edit history")
+@router.get(
+    "",
+    operation_id="getSceneHistory",
+    summary="Get your scene edit history",
+    description="Read your Undo and Redo stacks at the returned project revision.",
+)
 @client_authenticated
 async def list_scene_history(
     project_id: str, actor: ClientActor, service: Service, response: Response
@@ -44,6 +58,12 @@ async def list_scene_history(
     "/replay",
     operation_id="replaySceneEdit",
     summary="Undo or redo your latest scene edit",
+    description=(
+        "Replay the exact head of the requested stack against the supplied project revision. "
+        "Conflicting edits are rejected without changing the scene or either stack. "
+        "An agent key must have destructive permission if this direction removes data; "
+        "only an editor session can replay applied comment proposals."
+    ),
     responses={
         **MUTATION_ERROR_RESPONSES,
         403: {"description": "The replay requires destructive permission."},
@@ -58,15 +78,25 @@ async def replay_scene_edit(
     actor: ClientActor,
     service: Service,
     _guard: MutationGuard,
+    auth: AuthServiceDep,
+    credentials: Credentials,
 ) -> SceneHistory:
+    token = credentials.credentials if credentials else None
+
+    async def authorize(session: AsyncSession):
+        if isinstance(actor, AgentKeyPrincipal):
+            if token is None:
+                raise auth.unauthorized()
+            return await request.app.state.api_key_service.agent_principal(token, session=session)
+        return await auth.editor_principal(token, session=session)
+
     result = await service.apply(
         project_id,
         actor.user_id,
         request.state.project_write_revision,
         data.entry_id,
         data.direction,
-        destructive=not isinstance(actor, AgentKeyPrincipal) or actor.allow_destructive,
-        editor=not isinstance(actor, AgentKeyPrincipal),
+        authorize=authorize,
     )
     set_revision_etag(response, result.revision)
     return result

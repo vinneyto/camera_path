@@ -1,4 +1,6 @@
+import json
 from dataclasses import dataclass
+from hashlib import sha256
 
 from pydantic import BaseModel, JsonValue
 from sqlalchemy import Table, and_, select
@@ -89,6 +91,8 @@ class SceneRowOperation(BaseModel):
     key: Key
     before: Row | None
     after: Row | None
+    order_sizes: tuple[int, int] | None = None
+    placement_basis: str | None = None
 
     def values(self, undo: bool) -> tuple[Row | None, Row | None]:
         return (self.after, self.before) if undo else (self.before, self.after)
@@ -96,6 +100,12 @@ class SceneRowOperation(BaseModel):
 
 def read_scene_rows(session: Session, project_id: str) -> SceneRows:
     return {name: resource.rows(session, project_id) for name, resource in RESOURCES.items()}
+
+
+def placement_basis(scene: SceneRows) -> str:
+    rows = scene[records.SceneObjectRecord.__tablename__]
+    content = json.dumps([rows[key] for key in sorted(rows)], sort_keys=True, separators=(",", ":"))
+    return sha256(content.encode()).hexdigest()
 
 
 def scene_operations(before: SceneRows, after: SceneRows) -> list[SceneRowOperation]:
@@ -106,16 +116,42 @@ def scene_operations(before: SceneRows, after: SceneRows) -> list[SceneRowOperat
             left, right = old.get(key), new.get(key)
             if left == right or (resource.columns and (left is None or right is None)):
                 continue
-            if left is not None and right is not None:
+            order_sizes = None
+            if resource.order is not None and (
+                left is None or right is None or left[resource.order] != right[resource.order]
+            ):
+                order_sizes = (len(old), len(new))
+            same_lifetime = name != records.SceneObjectRecord.__tablename__ or (
+                left is not None
+                and right is not None
+                and left["incarnation"] == right["incarnation"]
+            )
+            if left is not None and right is not None and same_lifetime:
                 fields = [
                     field
                     for field in left
                     if left[field] != right[field]
                     or (name == SceneProposalRecord.__tablename__ and field == "revision")
+                    or (name == records.SceneObjectRecord.__tablename__ and field == "incarnation")
                 ]
                 left = {field: left[field] for field in fields}
                 right = {field: right[field] for field in fields}
-            operations.append(SceneRowOperation(table=name, key=key, before=left, after=right))
+            payload = left.get("operations") if name == SceneProposalRecord.__tablename__ else None
+            basis = (
+                placement_basis(before)
+                if isinstance(payload, dict) and "projection" in payload
+                else None
+            )
+            operations.append(
+                SceneRowOperation(
+                    table=name,
+                    key=key,
+                    before=left,
+                    after=right,
+                    order_sizes=order_sizes,
+                    placement_basis=basis,
+                )
+            )
     return operations
 
 

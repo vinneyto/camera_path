@@ -9,6 +9,7 @@ from uuid import UUID, uuid4
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 from sqlalchemy import delete, select, update
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from camera_path.persistence.api_keys import ApiKeyRecord, LocalAgentKeyRecord
 from camera_path.persistence.records import EditorRecord
@@ -177,14 +178,18 @@ class ApiKeyService:
     async def agent_allows_destructive(self, token: str) -> bool:
         return (await self.agent_principal(token)).allow_destructive
 
-    async def agent_principal(self, token: str) -> AgentKeyPrincipal:
+    async def agent_principal(
+        self, token: str, *, session: AsyncSession | None = None
+    ) -> AgentKeyPrincipal:
+        if session is None:
+            async with self.repository.sessions() as owned_session:
+                return await self.agent_principal(token, session=owned_session)
         query = self._active_key(token, "agent").add_columns(EditorRecord.user_id)
-        async with self.repository.sessions() as session:
-            row = (await session.execute(query)).one_or_none()
-            if row is None:
-                raise self.editor_auth.unauthorized()
-            key, user_id = row
-            return AgentKeyPrincipal(user_id, key.allow_destructive)
+        row = (await session.execute(query)).one_or_none()
+        if row is None:
+            raise self.editor_auth.unauthorized()
+        key, user_id = row
+        return AgentKeyPrincipal(user_id, key.allow_destructive)
 
     def _active_key(self, token: str, role: ApiKeyRole):
         if not token.startswith(API_KEY_PREFIX) or len(token) != len(API_KEY_PREFIX) + 43:

@@ -7,6 +7,7 @@ from typing import Annotated, Literal, overload
 from fastapi import HTTPException
 from pydantic import Field, StringConstraints, TypeAdapter, ValidationError, model_validator
 from sqlalchemy import func, or_, select, text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
@@ -83,10 +84,11 @@ from camera_path.services.scene_diff_projection import (
     snapshot,
 )
 from camera_path.services.scene_objects import SceneObjectService
-from camera_path.services.undo_manager import current_undo_manager
+from camera_path.services.undo_manager import clear_project_history, current_undo_manager
 from camera_path.viewport_appearance import ViewportAppearance
 
 MAX_DIFF_OPERATIONS = 64
+HISTORY_REVIEW_REQUIRED = "history-review-required"
 Revision = Annotated[int, Field(ge=0, le=9_007_199_254_740_991, strict=True)]
 SavedRevision = Annotated[Revision, Field(gt=0)]
 OperationList = Annotated[
@@ -443,6 +445,47 @@ class CommentSceneDiffs:
             session, review_file_pairs(projection_pairs(stored), resolved)
         )
         return available_projection(stored, revision, protected, files, resolved, operations)
+
+    async def restore_history_projection(
+        self, session: AsyncSession, row: Draft, *, same_placements: bool
+    ) -> None:
+        stored = stored_projection(row)
+        if stored is None:
+            return
+        operations = commands(row)
+        basis = HISTORY_REVIEW_REQUIRED
+        # Never rebase across another placement edit or read external panorama
+        # bytes under the writer lock. Keep these drafts but require fresh review.
+        if same_placements and self._proposed_skybox(operations) is None:
+            before = await snapshot(session, row.project_id)
+            resolved = stored_decomposition(row)
+            try:
+                files = await self._projected_files(session, operations, resolved)
+                dry_run = await session.begin_nested()
+                try:
+                    await self._execute(
+                        session,
+                        row.project_id,
+                        operations,
+                        None,
+                        structural=True,
+                        resolved=resolved,
+                        preview=True,
+                    )
+                    after = await snapshot(session, row.project_id)
+                    changes = before.compare(after, files)
+                finally:
+                    await dry_run.rollback()
+                if changes.model_dump_json() == stored.changes.model_dump_json():
+                    refreshed = StoredSceneProjection(basis=before.basis, changes=changes)
+                    if await self._review(session, row.project_id, 0, row, refreshed) is not None:
+                        basis = before.basis
+            except (HTTPException, IntegrityError, ReferenceConflictError):
+                pass  # The restored draft still requires a fresh review.
+        row.operations = {
+            **row.operations,
+            "projection": {**row.operations["projection"], "basis": basis},
+        }
 
     @overload
     async def list_pending(
@@ -1010,6 +1053,10 @@ class CommentSceneDiffs:
                 raise ReferenceConflictError("The camera proposal has no reviewed projection")
             resolved = stored_decomposition(row)
             if stored is not None:
+                if stored.basis == HISTORY_REVIEW_REQUIRED:
+                    raise ReferenceConflictError(
+                        "Review the restored structural proposal again before applying"
+                    )
                 before = await snapshot(session, project_id)
                 files = await self._projected_files(session, operations, resolved)
                 if (
@@ -1024,13 +1071,16 @@ class CommentSceneDiffs:
                     raise ReferenceConflictError(
                         "The structural proposal no longer matches the scene"
                     )
-            if history := current_undo_manager.get():
-                # Private job definitions have their own lifecycle. A mixed
-                # proposal cannot be replayed as a partial scene-only action.
-                if camera is not None and camera.pipeline is not None:
+            history = current_undo_manager.get()
+            if camera is not None and camera.pipeline is not None:
+                # Private job definitions are not replayable. Applying one is an
+                # explicit project-wide history boundary, committed with the job
+                # and scene. Never let Undo skip across the applied proposal.
+                await clear_project_history(session, project_id)
+                if history is not None:
                     history.user_id = None
-                else:
-                    await history.begin(session, project_id, expected + 1)
+            elif history is not None:
+                await history.begin(session, project_id, expected + 1)
             if camera is not None:
                 await self.camera.apply(session, project_id, operations, camera)
             bounds_dirty = await self._execute(

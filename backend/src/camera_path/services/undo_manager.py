@@ -12,6 +12,12 @@ current_undo_manager: ContextVar["UndoManager | None"] = ContextVar(
 )
 
 
+async def clear_project_history(session: AsyncSession, project_id: str) -> None:
+    await session.execute(
+        delete(SceneEditHistoryRecord).where(SceneEditHistoryRecord.project_id == project_id)
+    )
+
+
 class UndoManager:
     """Stage a single logical edit alongside its scene transaction."""
 
