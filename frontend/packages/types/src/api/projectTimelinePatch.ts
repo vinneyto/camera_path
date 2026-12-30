@@ -5,7 +5,10 @@
  * Create camera-path projects, author scene and trajectory data, edit playback timelines, and run the trajectory agent. Canonical operations use project revision ETags for optimistic concurrency.
  * OpenAPI spec version: 1.0.0
  */
+import type { CameraFovTrack } from './cameraFovTrack';
+import type { CameraPositionTrack } from './cameraPositionTrack';
 import type { CameraProgressTrack } from './cameraProgressTrack';
+import type { CameraRotationTrack } from './cameraRotationTrack';
 import type { DropInTrack } from './dropInTrack';
 import type { ExplodeTrack } from './explodeTrack';
 import type { FadeInTrack } from './fadeInTrack';
@@ -17,6 +20,9 @@ import type { VisibilityTrack } from './visibilityTrack';
 
 export interface ProjectTimelinePatch {
   aim?: SecondsAimTrack | 'legacy';
+  camera_fov?: CameraFovTrack | null;
+  camera_orientation?: CameraRotationTrack | null;
+  camera_position?: CameraPositionTrack | null;
   camera_progress?: CameraProgressTrack | 'legacy' | null;
   depth_of_field?: SecondsDepthOfFieldTrack | 'legacy';
   /**

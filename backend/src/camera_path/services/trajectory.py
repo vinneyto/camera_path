@@ -26,7 +26,9 @@ from camera_path.models import (
     StoredProjectTimeline,
     new_id,
 )
-from camera_path.persistence.records import ProjectTimelineRecord
+from camera_path.models.camera_animation import TrajectoryReference
+from camera_path.models.trajectory_object import TrajectoryObject, TrajectoryObjectCreate
+from camera_path.persistence.records import ProjectRecord, ProjectTimelineRecord
 from camera_path.repositories import ProjectRepository
 from camera_path.repositories.aim_timeline import AimTimelineRepository
 from camera_path.repositories.anchor import AnchorRepository
@@ -86,6 +88,22 @@ def validate_seconds_point_references(
                 raise GeometryError("Depth of field must reference a saved scene point")
 
 
+def validate_trajectory_references(
+    timeline: StoredProjectTimeline | None, trajectory_ids: Container[str]
+) -> None:
+    if timeline is None:
+        return
+    for track in (timeline.camera_position, timeline.camera_orientation):
+        if track is None:
+            continue
+        for key in track.keys:
+            if (
+                isinstance(key.value, TrajectoryReference)
+                and key.value.trajectory_id not in trajectory_ids
+            ):
+                raise GeometryError("Camera track must reference a trajectory in the same project")
+
+
 class TrajectoryService(ServiceBase):
     def __init__(self, repository: ProjectRepository, compile_tolerance: float = 1e-3) -> None:
         super().__init__(repository)
@@ -124,6 +142,9 @@ class TrajectoryService(ServiceBase):
                 ):
                     require_destructive_permission(destructive)
             validate_seconds_point_references(previous, updated, project.scene_points)
+            validate_trajectory_references(
+                updated, {curve.id for curve in project.trajectory_objects}
+            )
             if "visibility_tracks" in patch:
                 await self._validate_visibility_tracks(
                     session, project, previous, updated, destructive=destructive
@@ -141,6 +162,42 @@ class TrajectoryService(ServiceBase):
                 record.data = payload
             project.timeline = updated
             return self.compile_draft(project)
+
+    async def replace_trajectory_objects(
+        self,
+        project_id: str,
+        curves: list[TrajectoryObjectCreate],
+        expected: int,
+        *,
+        destructive: bool,
+    ) -> CompiledTrajectory:
+        ids = {curve.id for curve in curves}
+        if len(ids) != len(curves):
+            raise GeometryError("Trajectory IDs must be unique within a project")
+        await self.repository.initialize()
+        async with self.repository.session_factory.begin() as session:
+            await advance_project_revision(session, project_id, expected)
+            project = await self.repository._load(session, project_id, include_chat=False)
+            previous = {curve.id: curve for curve in project.trajectory_objects}
+            if previous.keys() - ids:
+                require_destructive_permission(destructive)
+            validate_trajectory_references(project.timeline, ids)
+            # Preserve archived migration inputs on retained IDs.
+            project.trajectory_objects = [
+                TrajectoryObject(
+                    **curve.model_dump(),
+                    legacy_source=previous[curve.id].legacy_source
+                    if curve.id in previous
+                    else None,
+                )
+                for curve in curves
+            ]
+            compiled = self.compile_draft(project)
+            record = await session.get(ProjectRecord, project_id)
+            record.trajectory_objects = [
+                curve.model_dump(mode="json") for curve in project.trajectory_objects
+            ]
+            return compiled
 
     @staticmethod
     async def _validate_visibility_tracks(

@@ -79,6 +79,10 @@ class ProjectRepository:
                     name=project.name,
                     revision=project.revision,
                     viewport_appearance=project.viewport_appearance.to_storage(),
+                    trajectory_objects=[
+                        curve.model_dump(mode="json") for curve in project.trajectory_objects
+                    ]
+                    or None,
                 )
             )
             await session.flush()
@@ -257,6 +261,7 @@ class ProjectRepository:
 
         return Project(
             timeline=timeline,
+            trajectory_objects=record.trajectory_objects or [],
             visibility_target_kinds=visibility_target_kinds,
             effect_target_kinds=effect_target_kinds,
             id=record.id,

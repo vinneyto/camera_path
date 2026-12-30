@@ -256,6 +256,7 @@ it("keeps independent tracks with a stationary or missing route", () => {
       depthOfField: active.depthOfField,
     });
     expect(timeline.cameraAt(4)).toEqual({
+      fov: null,
       pose: null,
       localOrientation: active.orientation,
     });
@@ -272,6 +273,7 @@ it("keeps independent tracks with a stationary or missing route", () => {
   });
   const old = createProjectTimeline(route);
   expect(keepLegacyChannel.cameraAt(4)).toEqual({
+    fov: null,
     pose: null,
     localOrientation: null,
   });
@@ -284,7 +286,7 @@ it("keeps independent tracks with a stationary or missing route", () => {
         orientation: { kind: "camera_orientation", keys: [] },
       },
     }).cameraAt(4),
-  ).toEqual({ pose: null, localOrientation: null });
+  ).toEqual({ pose: null, localOrientation: null, fov: null });
   expect(keepLegacyChannel.at(4)).toMatchObject({
     orientation: old.at(4).orientation,
     depthOfField: old.at(4).depthOfField,

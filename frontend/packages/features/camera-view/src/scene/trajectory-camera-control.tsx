@@ -52,6 +52,11 @@ export function TrajectoryCameraControl() {
   }, [lookEntry, camera, setTouchCameraLookOrigin]);
 
   useFrame(() => {
+    const fov = drive.current?.fov ?? 50;
+    if (camera.fov !== fov) {
+      camera.fov = fov;
+      camera.updateProjectionMatrix();
+    }
     if (look) {
       const origin = lookOrigin.current;
       camera.quaternion.setFromEuler(
@@ -77,6 +82,9 @@ export function TrajectoryCameraControl() {
       camera.quaternion.fromArray(pose.orientation);
       camera.up.fromArray(pose.up);
       basis.current.copy(aimBasis);
+    } else if (drive.current?.nativeRotation) {
+      camera.quaternion.copy(drive.current.nativeRotation);
+      camera.up.set(0, 1, 0).applyQuaternion(camera.quaternion);
     } else if (localOrientation) {
       applyCameraOrientation(
         camera.quaternion.copy(basis.current),

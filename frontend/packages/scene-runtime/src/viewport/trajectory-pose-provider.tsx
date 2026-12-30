@@ -23,6 +23,8 @@ export interface TrajectoryPose {
 interface TrajectoryCameraDrive {
   moving: { pose: TrajectoryPose; aimBasis: Quaternion } | null;
   localOrientation: CameraOrientation | null;
+  nativeRotation?: Quaternion | null;
+  fov?: number | null;
 }
 const Context = createContext<{
   pose: RefObject<TrajectoryPose | null>;
@@ -57,9 +59,13 @@ export function TrajectoryPoseProvider({
         : null,
     [trajectory],
   );
-  useFrame(() => {
+  useFrame((state) => {
     const { camera, playback } = store.getState();
-    const { pose: value, localOrientation } = timeline.cameraAt(
+    const {
+      pose: value,
+      localOrientation,
+      fov,
+    } = timeline.cameraAt(
       playback.elapsed,
       camera.cameraMode === "trajectory" ? playback.touchRoute : undefined,
     );
@@ -76,6 +82,11 @@ export function TrajectoryPoseProvider({
           ? { pose: pose.current, aimBasis: value.aimBasis }
           : null,
       localOrientation,
+      nativeRotation:
+        value || !trajectory?.timeline?.camera_orientation
+          ? null
+          : timeline.nativeRotationAt(playback.elapsed, state.camera.position),
+      fov,
     };
   }, -2);
   return (

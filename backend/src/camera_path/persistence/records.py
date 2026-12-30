@@ -109,6 +109,7 @@ class ProjectRecord(Base):
     cover_version: Mapped[str | None] = mapped_column(Text)
     bbox: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
     viewport_appearance: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
+    trajectory_objects: Mapped[list[dict] | None] = mapped_column(JSON(none_as_null=True))
     cover_image: Mapped[bytes | None] = mapped_column(LargeBinary, deferred=True)
     scene_object_sequence: Mapped[int] = mapped_column(
         Integer, nullable=False, default=0, server_default="0"

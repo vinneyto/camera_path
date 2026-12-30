@@ -65,6 +65,23 @@ def test_timeline_authoring_through_scoped_agent_cli(editor, tmp_path):
     patch = "patchProjectTimeline"
     initial = cli(compiled)
     assert "timeline" not in initial["data"]
+    curve = {
+        "id": "cli-curve",
+        "name": "Independent route",
+        "segments": [
+            {"p0": [0, 0, 0], "p1": [0, 3, 0], "p2": [3, 3, 0], "p3": [3, 0, 0]}
+        ],
+    }
+    geometry = cli(
+        "replaceTrajectoryObjects",
+        tag=initial["etag"],
+        body={"trajectory_objects": [curve]},
+        auth=limited_config,
+    )
+    assert cli(compiled) == geometry
+    assert geometry["data"]["trajectory_objects"][0]["id"] == "cli-curve"
+    assert "timeline" not in geometry["data"]
+    initial = geometry
     key = {"id": "focus", "time_seconds": 2, "bokeh_scale": 7}
     track = {"kind": "depth_of_field", "keys": [key]}
     # Explicitly removing the implicit legacy source requires the grant even when

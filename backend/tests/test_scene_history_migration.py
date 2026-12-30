@@ -90,8 +90,8 @@ def test_scene_history_upgrade_from_applied_draft_and_roundtrip(tmp_path, monkey
     with closing(sqlite3.connect(path)) as db:
         _assert_database(db, DRAFT_HISTORY, original, migrated=False)
 
-    command.upgrade(config, "head")
-    command.upgrade(config, "head")
+    command.upgrade(config, MERGED)
+    command.upgrade(config, MERGED)
     with closing(sqlite3.connect(path)) as db:
         first = _assert_database(db, MERGED, original, migrated=True)
         assert len(set(first.values())) == 2
@@ -105,7 +105,7 @@ def test_scene_history_upgrade_from_applied_draft_and_roundtrip(tmp_path, monkey
             c[1] for c in db.execute("PRAGMA table_info(editor_settings)")
         }
 
-    command.upgrade(config, "head")
+    command.upgrade(config, MERGED)
     with closing(sqlite3.connect(path)) as db:
         renewed = _assert_database(db, MERGED, original, migrated=True)
         assert set(renewed.values()).isdisjoint(first.values())
@@ -116,7 +116,7 @@ def test_scene_history_migration_has_one_head_and_fresh_roundtrip(tmp_path, monk
     config = _migrations(path, monkeypatch)
     scripts = ScriptDirectory.from_config(config)
     [head] = scripts.get_heads()
-    assert head == MERGED
+    assert MERGED in {s.revision for s in scripts.iterate_revisions(head, DRAFT_HISTORY)}
     assert set(scripts.get_revision(MERGED).down_revision) == {TOUCH_SCROLL, INCARNATION}
     assert scripts.get_revision(INCARNATION).down_revision == DRAFT_HISTORY
     assert INCARNATION in {s.revision for s in scripts.iterate_revisions(head, DRAFT_HISTORY)}
@@ -200,7 +200,7 @@ def test_scene_history_upgrade_from_mobile_scroll_keeps_editor_settings(tmp_path
             "INSERT INTO editor_settings (user_id, invert_touch_camera_scroll) VALUES ('editor', 1)"
         )
         db.execute("INSERT INTO projects (id,name,revision) VALUES ('p','Keep scene',8)")
-    command.upgrade(config, "head")
+    command.upgrade(config, MERGED)
     with closing(sqlite3.connect(path)) as db:
         assert db.execute("SELECT version_num FROM alembic_version").fetchall() == [(MERGED,)]
         assert db.execute(

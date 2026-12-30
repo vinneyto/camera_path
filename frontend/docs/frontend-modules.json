@@ -10531,7 +10531,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 9077,
+            "line": 9078,
             "column": 1
           },
           "usages": [
@@ -10555,7 +10555,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 13920,
+            "line": 13921,
             "column": 1
           },
           "usages": [
@@ -10573,7 +10573,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 20943,
+            "line": 21073,
             "column": 1
           },
           "usages": [
@@ -10597,7 +10597,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 9446,
+            "line": 9447,
             "column": 1
           },
           "usages": [
@@ -10621,7 +10621,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 4511,
+            "line": 4512,
             "column": 1
           },
           "usages": [
@@ -10639,7 +10639,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 6099,
+            "line": 6100,
             "column": 1
           },
           "usages": [
@@ -10657,7 +10657,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 10562,
+            "line": 10563,
             "column": 1
           },
           "usages": [
@@ -10675,7 +10675,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 10931,
+            "line": 10932,
             "column": 1
           },
           "usages": [
@@ -10699,7 +10699,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 7429,
+            "line": 7430,
             "column": 1
           },
           "usages": [
@@ -10717,7 +10717,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 13436,
+            "line": 13437,
             "column": 1
           },
           "usages": [
@@ -10735,7 +10735,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 16972,
+            "line": 16973,
             "column": 1
           },
           "usages": [
@@ -10759,7 +10759,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 20812,
+            "line": 20813,
             "column": 1
           },
           "usages": [
@@ -10825,7 +10825,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 7679,
+            "line": 7680,
             "column": 1
           },
           "usages": [
@@ -10849,7 +10849,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 8322,
+            "line": 8323,
             "column": 1
           },
           "usages": [
@@ -10867,7 +10867,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 12025,
+            "line": 12026,
             "column": 1
           },
           "usages": [
@@ -10891,7 +10891,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 12518,
+            "line": 12519,
             "column": 1
           },
           "usages": [
@@ -10909,7 +10909,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 15965,
+            "line": 15966,
             "column": 1
           },
           "usages": [
@@ -10927,7 +10927,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 4124,
+            "line": 4125,
             "column": 1
           },
           "usages": [
@@ -10945,7 +10945,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 5643,
+            "line": 5644,
             "column": 1
           },
           "usages": [
@@ -10963,7 +10963,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 16732,
+            "line": 16733,
             "column": 1
           },
           "usages": [
@@ -10981,7 +10981,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 7066,
+            "line": 7067,
             "column": 1
           },
           "usages": [
@@ -11005,7 +11005,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 18276,
+            "line": 18277,
             "column": 1
           },
           "usages": [
@@ -11023,7 +11023,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 19028,
+            "line": 19029,
             "column": 1
           },
           "usages": [
@@ -11047,7 +11047,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 19544,
+            "line": 19545,
             "column": 1
           },
           "usages": [
@@ -14329,7 +14329,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 1657,
+            "line": 1658,
             "column": 1
           },
           "usages": [
@@ -14347,7 +14347,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 270,
+            "line": 271,
             "column": 1
           },
           "usages": [
@@ -15278,7 +15278,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 7429,
+            "line": 7430,
             "column": 1
           },
           "usages": [
@@ -18506,7 +18506,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 7429,
+            "line": 7430,
             "column": 1
           },
           "usages": [
@@ -18560,7 +18560,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 7679,
+            "line": 7680,
             "column": 1
           },
           "usages": [
@@ -20349,7 +20349,7 @@
             },
             {
               "file": "packages/scene-runtime/src/viewport/trajectory-pose-provider.tsx",
-              "line": 39,
+              "line": 41,
               "column": 17,
               "expression": "useEditorStoreApi()"
             }
@@ -20447,21 +20447,27 @@
             },
             {
               "file": "packages/scene-runtime/src/viewport/trajectory-pose-provider.tsx",
-              "line": 63,
+              "line": 69,
               "column": 7,
               "expression": "playback.elapsed"
             },
             {
               "file": "packages/scene-runtime/src/viewport/trajectory-pose-provider.tsx",
-              "line": 64,
+              "line": 70,
               "column": 7,
               "expression": "camera.cameraMode"
             },
             {
               "file": "packages/scene-runtime/src/viewport/trajectory-pose-provider.tsx",
-              "line": 64,
+              "line": 70,
               "column": 44,
               "expression": "playback.touchRoute"
+            },
+            {
+              "file": "packages/scene-runtime/src/viewport/trajectory-pose-provider.tsx",
+              "line": 88,
+              "column": 39,
+              "expression": "playback.elapsed"
             }
           ]
         }
@@ -20810,6 +20816,7 @@
         "packages/trajectory-math/src/lib/evaluate-speed.ts",
         "packages/trajectory-math/src/lib/evaluate-timeline-visibility.ts",
         "packages/trajectory-math/src/lib/evaluate-trajectory-camera-pose.ts",
+        "packages/trajectory-math/src/lib/forward-rotation.ts",
         "packages/trajectory-math/src/lib/get-aim-label.ts",
         "packages/trajectory-math/src/lib/get-project-clock.ts",
         "packages/trajectory-math/src/lib/get-timeline-track-presence.ts",
@@ -20822,6 +20829,8 @@
         "packages/trajectory-math/src/lib/project-timeline-legacy-fixture.ts",
         "packages/trajectory-math/src/lib/sample-directional-drop.ts",
         "packages/trajectory-math/src/lib/sample-mesh-group-fade-in.ts",
+        "packages/trajectory-math/src/lib/sample-native-orientation.ts",
+        "packages/trajectory-math/src/lib/sample-native-position.ts",
         "packages/trajectory-math/src/lib/sample-seconds-track.ts",
         "packages/trajectory-math/src/lib/sample-trajectory.ts",
         "packages/trajectory-math/src/lib/sample-visibility-track.ts",

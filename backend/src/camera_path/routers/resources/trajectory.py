@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Response, status
+from fastapi import APIRouter, Request, Response, status
 
 from camera_path.models.trajectory import (
     CompiledTrajectory,
@@ -10,8 +10,10 @@ from camera_path.models.trajectory import (
     SplineSegmentCreate,
     Trajectory,
 )
+from camera_path.models.trajectory_object import TrajectoryObjectsReplace
 from camera_path.routers.auth import (
     AuthenticatedRoute,
+    ClientDestructivePermission,
     client_authenticated,
 )
 from camera_path.routers.contract import (
@@ -142,5 +144,37 @@ async def get_compiled_trajectory(
     project_id: str, service: TrajectoryServiceDep, response: Response
 ) -> CompiledTrajectory:
     compiled = await service.compile(project_id)
+    set_revision_etag(response, compiled.revision)
+    return compiled
+
+
+@router.put(
+    "/projects/{project_id}/trajectory-objects",
+    response_model=CompiledTrajectory,
+    tags=["Trajectory"],
+    summary="Replace project trajectory objects",
+    description=(
+        "Save independent directed curves by stable ID. Omitted curves are deleted; "
+        "referenced curves cannot be removed. Does not change the timeline."
+    ),
+    operation_id="replaceTrajectoryObjects",
+    responses=MUTATION_ERROR_RESPONSES,
+)
+@client_authenticated
+async def replace_trajectory_objects(
+    project_id: str,
+    data: TrajectoryObjectsReplace,
+    service: TrajectoryServiceDep,
+    request: Request,
+    response: Response,
+    destructive: ClientDestructivePermission,
+    _guard: MutationGuard,
+) -> CompiledTrajectory:
+    compiled = await service.replace_trajectory_objects(
+        project_id,
+        data.trajectory_objects,
+        request.state.project_write_revision,
+        destructive=destructive,
+    )
     set_revision_etag(response, compiled.revision)
     return compiled

@@ -30,6 +30,8 @@ from camera_path.models import (
     SplineSegment,
     Vec3,
 )
+from camera_path.models.trajectory import CompiledTrajectoryObject
+from camera_path.models.trajectory_object import TrajectoryObject
 from camera_path.trajectory.bezier import approximate_quintic
 from camera_path.trajectory.planner import QuinticPiece, plan_minimum_jerk
 from camera_path.trajectory.project_timeline import compile_timeline
@@ -77,7 +79,7 @@ def _split_bezier_at(
 
 
 def _bezier_arc_samples(
-    points: tuple[Vector, Vector, Vector, Vector], tolerance: float
+    points: tuple[Vector, Vector, Vector, Vector], tolerance: float, *, min_depth: int = 0
 ) -> list[tuple[float, float]]:
     """Return adaptive ``(t, cumulative_length)`` samples for one cubic Bézier."""
     samples: list[tuple[float, float]] = [(0.0, 0.0)]
@@ -95,7 +97,7 @@ def _bezier_arc_samples(
             float(np.linalg.norm(control_points[index + 1] - control_points[index]))
             for index in range(3)
         )
-        if polygon - chord <= 2.0 * tolerance or depth >= 20:
+        if (depth >= min_depth and polygon - chord <= 2.0 * tolerance) or depth >= 20:
             distance += (polygon + chord) * 0.5
             samples.append((t1, distance))
             return
@@ -425,6 +427,39 @@ def _resolve_depth_of_field_focus(
     )
 
 
+def compile_trajectory_object(
+    curve: TrajectoryObject, tolerance: float = 1e-3
+) -> CompiledTrajectoryObject:
+    segments = []
+    table = []
+    distance = 0.0
+    for index, controls in enumerate(curve.segments):
+        points = (_v(controls.p0), _v(controls.p1), _v(controls.p2), _v(controls.p3))
+        # Even a straight cubic can move nonuniformly in its raw parameter.
+        samples = _bezier_arc_samples(points, tolerance, min_depth=6)
+        length = samples[-1][1]
+        if not np.isfinite(length) or length <= 0:
+            raise GeometryError("Trajectory segment must have finite positive length")
+        for t, local in samples:
+            if table and t == 0:
+                continue
+            table.append(ArcLengthSample(segment_index=index, t=t, distance=distance + local))
+        segments.append(
+            CubicBezier3D(
+                source_segment_id=f"{curve.id}:{index}", **controls.model_dump(), length=length
+            )
+        )
+        distance += length
+        if not np.isfinite(distance):
+            raise GeometryError("Trajectory length must be finite")
+    return CompiledTrajectoryObject(
+        **curve.model_dump(),
+        position_segments=segments,
+        arc_length_table=table,
+        total_length=distance,
+    )
+
+
 def compile_project(project: Project, tolerance: float = 1e-3) -> CompiledTrajectory:
     if tolerance <= 0.0:
         raise ValueError("tolerance must be positive")
@@ -462,6 +497,9 @@ def compile_project(project: Project, tolerance: float = 1e-3) -> CompiledTrajec
         )
     ]
     return CompiledTrajectory(
+        trajectory_objects=[
+            compile_trajectory_object(curve, tolerance) for curve in project.trajectory_objects
+        ],
         timeline=compile_timeline(project),
         project_id=project.id,
         revision=project.revision,

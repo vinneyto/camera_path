@@ -1,3 +1,4 @@
+import { Quaternion, Vector3 } from "three";
 import type { CompiledSecondsDepthOfFieldKeyframe } from "@camera-path/types/api";
 import type { TouchCameraRouteProgress } from "@camera-path/types/editor-state";
 import type { CameraOrientation } from "@camera-path/types/project";
@@ -11,6 +12,8 @@ import { evaluateSpeed } from "./evaluate-speed";
 import { evaluateTrajectoryCameraPose } from "./evaluate-trajectory-camera-pose";
 import { createSecondsAimSampler } from "./create-seconds-aim-sampler";
 import { getProjectClock } from "./get-project-clock";
+import { sampleNativePosition } from "./sample-native-position";
+import { sampleNativeOrientation } from "./sample-native-orientation";
 import { sampleSecondsTrack } from "./sample-seconds-track";
 
 function blendOrientation(
@@ -104,7 +107,7 @@ export function createProjectTimeline(trajectory: CompiledTrajectory | null) {
       ? evaluateDepthOfFieldKeyframe(trajectory, frame.pathPosition)
       : null;
   };
-  const poseAt = (
+  const legacyPoseAt = (
     frame: ReturnType<typeof clock.frameAt>,
     orientation = orientationAt(frame),
   ) => {
@@ -120,8 +123,50 @@ export function createProjectTimeline(trajectory: CompiledTrajectory | null) {
         })
       : null;
   };
+  const positionTrack = trajectory?.timeline?.camera_position;
+  const rotationTrack = trajectory?.timeline?.camera_orientation;
+  const fovTrack = trajectory?.timeline?.camera_fov;
+  const fovAt = (seconds: number) =>
+    fovTrack
+      ? sampleSecondsTrack(
+          fovTrack.keys,
+          seconds,
+          50,
+          (key) => key.fov_degrees,
+          (a, b, weight) => a + (b - a) * weight,
+          "linear",
+        )
+      : null;
+  const nativeRotationAt = (seconds: number, position: Vector3) =>
+    trajectory && rotationTrack
+      ? sampleNativeOrientation(trajectory, rotationTrack, seconds, position)
+      : null;
+  const poseAt = (
+    frame: ReturnType<typeof clock.frameAt>,
+    orientation = orientationAt(frame),
+  ) => {
+    const legacy = legacyPoseAt(frame, orientation);
+    const position =
+      trajectory && positionTrack
+        ? sampleNativePosition(trajectory, positionTrack, frame.elapsed)
+        : legacy?.position;
+    if (!position) return null;
+    if (!positionTrack && !rotationTrack) return legacy;
+    const quaternion =
+      nativeRotationAt(frame.elapsed, position) ??
+      legacy?.quaternion ??
+      new Quaternion();
+    return {
+      position,
+      quaternion,
+      aimBasis: quaternion.clone(),
+      up: new Vector3(0, 1, 0).applyQuaternion(quaternion),
+    };
+  };
   return {
     ...clock,
+    fovAt,
+    nativeRotationAt,
     poseAt: (seconds: number) => poseAt(clock.frameAt(seconds)),
     cameraAt(seconds: number, touchRoute?: TouchCameraRouteProgress) {
       const frame = cameraFrameAt(seconds, touchRoute);
@@ -130,7 +175,9 @@ export function createProjectTimeline(trajectory: CompiledTrajectory | null) {
         pose: poseAt(frame, orientation),
         // A legacy/static fallback is meaningful for a route pose, but without
         // translation only a keyed seconds track owns the camera's rotation.
-        localOrientation: keyedOrientation ? orientation : null,
+        localOrientation:
+          keyedOrientation && !rotationTrack ? orientation : null,
+        fov: fovAt(frame.elapsed),
       };
     },
     depthOfFieldAt: (seconds: number, touchRoute?: TouchCameraRouteProgress) =>
@@ -146,6 +193,7 @@ export function createProjectTimeline(trajectory: CompiledTrajectory | null) {
           ? evaluateSpeed(trajectory, frame.pathPosition)
           : null,
         pose: poseAt(frame, orientation),
+        fov: fovAt(frame.elapsed),
       };
     },
   };
