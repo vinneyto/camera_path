@@ -33,8 +33,9 @@ export function useTrajectoryPlayback(
   }
   function toggle() {
     if (!canDispatch()) return;
-    if (!playing && elapsed >= clock.duration) seek(0);
-    setPlaying(!playing);
+    const restartAt =
+      !playing && elapsed >= clock.duration ? clock.frameAt(0) : undefined;
+    setPlaying(!playing, restartAt);
   }
   return {
     duration: clock.duration,

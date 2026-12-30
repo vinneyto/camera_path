@@ -132,7 +132,12 @@ export interface EditorState {
   previewTrajectorySelected: boolean;
   trajectoryWriteEpoch: number;
   camera: { cameraMode: CameraMode };
-  touchCameraLook: { yaw: number; pitch: number } | null;
+  touchCameraLook: {
+    entry: object;
+    originPitch: number | null;
+    yaw: number;
+    pitch: number;
+  } | null;
   playback: PlaybackState;
   tool: ToolState;
   mobilePointSelection: MobilePointSelection | null;

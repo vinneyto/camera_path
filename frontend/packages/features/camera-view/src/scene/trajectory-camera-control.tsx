@@ -1,4 +1,5 @@
 "use client";
+import { useEditorActions } from "@camera-path/actions";
 import { useTrajectoryCameraDrive } from "@camera-path/scene-runtime/viewport/trajectory-pose-provider";
 import { applyCameraOrientation } from "@camera-path/trajectory-math/lib/apply-camera-orientation";
 import { useTouchCameraLook } from "@camera-path/store";
@@ -6,13 +7,20 @@ import { useFrame, useThree } from "@react-three/fiber";
 
 import { activateTrajectoryCamera } from "@camera-path/feature-camera-view/lib/activate-trajectory-camera";
 import { useLayoutEffect, useRef } from "react";
-import { Euler, Quaternion, type PerspectiveCamera } from "three";
+import { Euler, Quaternion, type PerspectiveCamera, type Vector3 } from "three";
 
 export function TrajectoryCameraControl() {
   const { drive, basisScope } = useTrajectoryCameraDrive();
   const camera = useThree((state) => state.camera) as PerspectiveCamera;
   const look = useTouchCameraLook();
-  const looking = look !== null;
+  const lookEntry = look?.entry;
+  const { setTouchCameraLookOrigin } = useEditorActions();
+  const entryPose = useRef<{
+    camera: PerspectiveCamera;
+    position: Vector3;
+    quaternion: Quaternion;
+    up: Vector3;
+  } | null>(null);
   const lookOrigin = useRef(new Euler(0, 0, 0, "YXZ"));
   const lookRotation = useRef(new Euler(0, 0, 0, "YXZ"));
   const basis = useRef(new Quaternion());
@@ -27,27 +35,42 @@ export function TrajectoryCameraControl() {
   }, [basisScope, camera]);
 
   useLayoutEffect(() => {
-    if (looking) lookOrigin.current.setFromQuaternion(camera.quaternion);
-  }, [looking, camera]);
+    if (!lookEntry) return;
+    const saved = entryPose.current;
+    const pose =
+      saved?.camera === camera
+        ? saved
+        : {
+            camera,
+            position: camera.position.clone(),
+            quaternion: camera.quaternion.clone(),
+            up: camera.up.clone(),
+          };
+    entryPose.current = pose;
+    lookOrigin.current.setFromQuaternion(pose.quaternion);
+    setTouchCameraLookOrigin(lookEntry, lookOrigin.current.x);
+  }, [lookEntry, camera, setTouchCameraLookOrigin]);
 
   useFrame(() => {
     if (look) {
       const origin = lookOrigin.current;
-      const limit = Math.PI / 2 - 0.001;
-      const pitch = Math.max(
-        Math.min(-limit, origin.x),
-        Math.min(Math.max(limit, origin.x), origin.x + look.pitch),
-      );
       camera.quaternion.setFromEuler(
-        lookRotation.current.set(pitch, origin.y + look.yaw, origin.z, "YXZ"),
+        lookRotation.current.set(
+          origin.x + look.pitch,
+          origin.y + look.yaw,
+          origin.z,
+          "YXZ",
+        ),
       );
       camera.up.set(0, 1, 0).applyQuaternion(camera.quaternion);
       camera.updateMatrixWorld();
       return;
     }
 
-    if (!drive.current) return;
-    const { moving, localOrientation } = drive.current;
+    const saved = entryPose.current;
+    entryPose.current = null;
+    const moving = drive.current?.moving;
+    const localOrientation = drive.current?.localOrientation;
     if (moving) {
       const { pose, aimBasis } = moving;
       camera.position.fromArray(pose.position);
@@ -60,6 +83,12 @@ export function TrajectoryCameraControl() {
         localOrientation,
       );
       camera.up.set(0, 1, 0).applyQuaternion(camera.quaternion);
+    } else if (saved?.camera === camera) {
+      // The route can disappear while Camera View stays active. Without an
+      // authored driver, retire the manual quaternion by restoring its entry pose.
+      camera.position.copy(saved.position);
+      camera.quaternion.copy(saved.quaternion);
+      camera.up.copy(saved.up);
     } else {
       return;
     }

@@ -256,6 +256,8 @@ it("holds mobile Camera View and look-around while a surface comment is open", (
   actions.setCameraMode("trajectory");
   actions.setPlaybackFrame({ elapsed: 3, pathPosition: 0.4 });
   actions.toggleTouchCameraLook();
+  const entry = store.getState().touchCameraLook!.entry;
+  actions.setTouchCameraLookOrigin(entry, 0);
   actions.moveTouchCameraLook(0.5, 0.25);
 
   const draft = {
@@ -277,7 +279,12 @@ it("holds mobile Camera View and look-around while a surface comment is open", (
     pathPosition: 0.4,
     playing: false,
   });
-  expect(store.getState().touchCameraLook).toEqual({ yaw: 0.5, pitch: 0.25 });
+  expect(store.getState().touchCameraLook).toEqual({
+    entry,
+    originPitch: 0,
+    yaw: 0.5,
+    pitch: 0.25,
+  });
   const saved = actions.completeMobileComment(draft, "saved");
   expect(saved).toBeUndefined();
   expect(store.getState().mobilePointSelection).toBeNull();

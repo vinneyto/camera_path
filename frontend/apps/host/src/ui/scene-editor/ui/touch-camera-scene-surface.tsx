@@ -14,9 +14,10 @@ import {
   useTouchCameraLook,
 } from "@camera-path/store";
 import { getProjectClock } from "@camera-path/trajectory-math";
-import { useLayoutEffect, useRef, type ReactNode } from "react";
+import { useLayoutEffect, type ReactNode } from "react";
 import { SceneInputSurface } from "./scene-input-surface";
 import { useTouchCameraGestures } from "./use-touch-camera-gestures";
+import { useTouchCameraScroll } from "./use-touch-camera-scroll";
 
 const PIXELS_PER_SECOND = 72;
 
@@ -36,19 +37,18 @@ export function TouchCameraSceneSurface({
   const mobilePoint = usePresentedMobilePoint();
   const review = useSceneReviewActive();
   const { trajectory } = useDisplayedTrajectory();
-  const { elapsed, playing } = usePlaybackState();
+  const { elapsed, playing, touchRoute } = usePlaybackState();
   const looking = useTouchCameraLook() !== null;
   const {
+    getTouchScrollEpoch,
+    scrollTouchCamera,
     setPlaying,
-    setPlaybackFrame,
     toggleTouchCameraLook,
     endTouchCameraLook,
     moveTouchCameraLook,
   } = useEditorActions();
   const allowed = useSceneWriteGuard();
   const clock = getProjectClock(trajectory ?? null);
-  const scroller = useRef<HTMLDivElement>(null);
-  const appliedScroll = useRef<number | null>(null);
   const eligible =
     mobile &&
     cameraMode === "trajectory" &&
@@ -59,9 +59,39 @@ export function TouchCameraSceneSurface({
     clock.duration > 0 &&
     clock.frameAt(0).cameraProgress !== null;
   const enabled = eligible && !mobilePoint && !looking;
-  const { cancel, ...gestures } = useTouchCameraGestures({
+  const range = Math.ceil(clock.duration * PIXELS_PER_SECOND);
+  const progress =
+    touchRoute &&
+    touchRoute.projectId === trajectory?.project_id &&
+    touchRoute.revision === trajectory.revision
+      ? touchRoute.progress
+      : (clock.frameAt(elapsed).cameraProgress ?? 0);
+  const { retire, ...scroll } = useTouchCameraScroll({
+    enabled,
+    scope: clock,
+    inverted,
+    target: range * (inverted ? 1 - progress : progress),
+    getEpoch: getTouchScrollEpoch,
+    write(top, epoch) {
+      if (!trajectory || !allowed()) return false;
+      const ratio = Math.max(0, Math.min(1, top / range));
+      const progress = inverted ? 1 - ratio : ratio;
+      const changed = scrollTouchCamera(epoch, clock.duration * progress, {
+        projectId: trajectory.project_id,
+        revision: trajectory.revision,
+        progress,
+      });
+      if (changed) events.emit("controlsChange", undefined);
+      return changed;
+    },
+  });
+
+  useTouchCameraGestures({
+    scroller: scroll.ref,
+    scope: clock,
     eligible: eligible && !mobilePoint,
     looking,
+    onContact: retire,
     onTouchStart: () => {
       if (playing && allowed()) setPlaying(false);
     },
@@ -72,24 +102,6 @@ export function TouchCameraSceneSurface({
       if (allowed()) moveTouchCameraLook(yaw, pitch);
     },
   });
-  const range = Math.ceil(clock.duration * PIXELS_PER_SECOND);
-  const scrollAt = (seconds: number) =>
-    range *
-    (inverted ? 1 - seconds / clock.duration : seconds / clock.duration);
-  const target = enabled ? scrollAt(elapsed) : 0;
-
-  useLayoutEffect(() => {
-    const element = scroller.current;
-    if (!element) return;
-    if (!enabled) {
-      appliedScroll.current = null;
-      return;
-    }
-    const position = Math.max(0, Math.min(range, target));
-    if (Math.abs(element.scrollTop - position) <= 1) return;
-    element.scrollTop = position;
-    appliedScroll.current = element.scrollTop;
-  }, [enabled, range, target]);
 
   useLayoutEffect(() => {
     if (looking && !eligible) endTouchCameraLook();
@@ -97,8 +109,7 @@ export function TouchCameraSceneSurface({
 
   return (
     <div
-      ref={scroller}
-      {...gestures}
+      {...scroll}
       data-touch-camera-look={looking || undefined}
       data-touch-camera-scroll={enabled || undefined}
       className={
@@ -106,20 +117,6 @@ export function TouchCameraSceneSurface({
           ? "h-full w-full overscroll-contain overflow-y-auto touch-pan-y [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
           : "h-full w-full"
       }
-      onScroll={(event) => {
-        if (event.target !== event.currentTarget || !enabled || !allowed())
-          return;
-        const top = event.currentTarget.scrollTop;
-        if (appliedScroll.current === top) return;
-        cancel();
-        events.emit("controlsChange", undefined);
-        appliedScroll.current = top;
-        if (playing) setPlaying(false);
-        const ratio = range > 0 ? Math.max(0, Math.min(1, top / range)) : 0;
-        setPlaybackFrame(
-          clock.frameAt(clock.duration * (inverted ? 1 - ratio : ratio)),
-        );
-      }}
     >
       <div className={enabled ? "sticky top-0 h-full w-full" : "h-full w-full"}>
         <SceneInputSurface recording={recording} panY={enabled}>

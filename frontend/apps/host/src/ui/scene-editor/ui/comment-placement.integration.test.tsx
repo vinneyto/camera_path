@@ -1,5 +1,7 @@
 // @vitest-environment happy-dom
 import { EditorTestHost } from "@host/testing/editor-host";
+import { useEditorActions } from "@camera-path/actions";
+import { editorSessionQueryKey } from "@camera-path/api/identity/editor-session-query-key";
 import { useDesktopCommentPlacement } from "@camera-path/feature-anchors/desktop/use-desktop-comment-placement";
 import { getAnchorToolModifier } from "@camera-path/feature-anchors/lib/get-anchor-tool-modifier";
 import { useMobilePointGesture } from "@camera-path/feature-anchors/mobile/use-mobile-point-gesture";
@@ -11,14 +13,21 @@ import {
   createRenderPipelineEvents,
 } from "@camera-path/render-pipeline";
 import { MOBILE_LONG_PRESS_MS } from "@camera-path/scene-runtime/interaction/constants";
+import type { SceneSurfaceHit } from "@camera-path/scene-runtime/surface/model/scene-surface-types";
 import { downloadSceneFile } from "@camera-path/scene-runtime/surface/model/download-scene-file";
 import { useSceneEvent } from "@camera-path/scene-runtime/viewport/use-scene-event";
 import { useSurfaceEvents } from "@camera-path/scene-runtime/viewport/use-surface-events";
+import { useViewportServices } from "@camera-path/scene-runtime/viewport/viewport-provider";
+import {
+  ViewportTimelineFrame,
+  type ViewportTimelineSource,
+} from "@camera-path/scene-runtime/viewport/viewport-timeline-frame";
 import { useEditorTool } from "@camera-path/store";
 import { useEditorStoreApi } from "@camera-path/store/store-provider";
-import type { SceneObject } from "@camera-path/types/api";
+import type { CommentSceneView, SceneObject } from "@camera-path/types/api";
 import { advance, createRoot, extend } from "@react-three/fiber";
-import { act, useLayoutEffect } from "react";
+import { QueryClient } from "@tanstack/react-query";
+import { act, useLayoutEffect, useSyncExternalStore } from "react";
 import {
   GridHelper,
   Group,
@@ -350,6 +359,317 @@ it.each(["touch", "mouse"] as const)(
     } finally {
       vi.useRealTimers();
       await act(async () => root.unmount());
+      canvas.remove();
+    }
+  },
+);
+
+it.each(["unrelated Drop", "target Drop round trip", "retired surface"])(
+  "keeps a Camera View hold bound to the exact admitted After hit: %s",
+  async (change) => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    extend({ Group, Mesh });
+    const canvas = document.body.appendChild(document.createElement("canvas"));
+    const scene = new Scene();
+    const camera = new PerspectiveCamera(45, 1, 0.1, 100);
+    const root = createRoot(canvas);
+    await root.configure({
+      scene,
+      camera,
+      events: createRenderPipelineEvents,
+      onCreated: ({ raycaster }) =>
+        configureInteractiveRaycasterLayers(raycaster),
+      frameloop: "never",
+      size: { width: 100, height: 100, top: 0, left: 0 },
+      gl: {
+        render: vi.fn(),
+        setSize: vi.fn(),
+        setPixelRatio: vi.fn(),
+        domElement: canvas,
+      } as unknown as WebGLRenderer,
+    });
+    const timeline = new ViewportTimelineFrame(scene, {
+      container: null,
+      createCloud: vi.fn(),
+      createHighlightVolume: vi.fn(),
+      invalidate: vi.fn(),
+      dispose: vi.fn(),
+    });
+    const disconnectTimeline = timeline.connect();
+    const client = new QueryClient();
+    client.setQueryData(editorSessionQueryKey, {
+      user_id: "editor",
+      username: "editor",
+    });
+    const drop: SceneObject = { ...cube, id: "drop", position: [5, 0, 0] };
+    const base = { etag: '"7"', objects: [drop] };
+    const previewId = "202cd23f-b039-44c8-beed-f77bd7faf846";
+    type Actions = ReturnType<typeof useEditorActions>;
+    type Store = ReturnType<typeof useEditorStoreApi>;
+    type Capture = ReturnType<typeof useViewportServices>["frameCapture"];
+    let services: { actions: Actions; store: Store; frameCapture: Capture };
+    let after: NonNullable<
+      ReturnType<Store["getState"]>["pendingScenePreview"]
+    >["presentation"];
+    const admitted = vi.fn<(hit: SceneSurfaceHit) => void>();
+    const ready = vi.fn();
+    function AfterScene() {
+      const actions = useEditorActions();
+      const store = useEditorStoreApi();
+      const { frameCapture } = useViewportServices();
+      const events = useSurfaceEvents();
+      useLayoutEffect(() => {
+        services = { actions, store, frameCapture };
+        const authority = actions.connectSceneReviewAuthority(
+          "project",
+          client,
+        );
+        const disconnect = actions.connectSceneReview("project", () => base);
+        actions.providePendingScenePreview(
+          base,
+          {
+            scene_revision: 7,
+            protected_object_ids: [],
+            proposals: [
+              {
+                state: "draft",
+                pin_id: "pin",
+                pin_ids: ["pin"],
+                proposal_id: "proposal",
+                revision: 1,
+                receipt: null,
+                operations: [
+                  {
+                    op: "create_model",
+                    object_id: previewId,
+                    data: { name: previewId, primitive: { type: "cube" } },
+                  },
+                ],
+              },
+            ],
+          },
+          new Map(),
+          actions.getSceneReviewEditor("project")!,
+        );
+        after = store.getState().pendingScenePreview!.presentation;
+        expect(after.commentSurfaces?.has(previewId)).toBe(true);
+        actions.setCameraMode("trajectory");
+        const disconnectCapture = frameCapture.connect(
+          () => {},
+          undefined,
+          (selection) => ({
+            presentation: after,
+            isCurrent: () =>
+              store.getState().mobilePointSelection === selection,
+            subscribe: store.subscribe,
+          }),
+          () => false,
+        );
+        return () => {
+          disconnectCapture();
+          disconnect.disconnect();
+          authority();
+        };
+      }, [actions, store, frameCapture]);
+      useMobilePointGesture(true, true, actions.selectMobilePoint);
+      useSceneEvent("surfacePointerDown", ({ hit }) => admitted(hit));
+      const preview = useSyncExternalStore(
+        store.subscribe,
+        () => store.getState().pendingScenePreview?.presentation,
+      );
+      if (!preview) return null;
+      return (
+        <SceneClouds
+          clouds={[...preview.objects]}
+          canonicalGeometry={(id) => id !== previewId}
+          occludeCommentPlacement
+          previewCommentSurfaces={preview.commentSurfaces}
+          previewCommentHit={(id) => actions.readCommentPreviewHit(preview, id)}
+          timelineVisibility={timeline}
+          preview={null}
+          placed={null}
+          resourceKeyForCloud={() => undefined}
+          interactive
+          surfaceEvents={{ onSurfacePointerDown: events.onSurfacePointerDown }}
+          onReady={ready}
+          onLoading={() => {}}
+          onError={(id, error) => {
+            throw new Error(id, { cause: error });
+          }}
+        />
+      );
+    }
+    const render = () =>
+      act(async () =>
+        root.render(
+          <EditorTestHost>
+            <AfterScene />
+          </EditorTestHost>,
+        ),
+      );
+    function pointer(type: string) {
+      const event = new PointerEvent(type, {
+        bubbles: true,
+        isPrimary: true,
+        pointerType: "touch",
+        pointerId: 1,
+        button: 0,
+        buttons: type === "pointerdown" ? 1 : 0,
+        clientX: 50,
+        clientY: 50,
+      });
+      Object.defineProperties(event, {
+        offsetX: { value: 50 },
+        offsetY: { value: 50 },
+      });
+      return act(async () => canvas.dispatchEvent(event));
+    }
+
+    try {
+      await render();
+      await vi.waitFor(() =>
+        expect(ready).toHaveBeenCalledWith(previewId, expect.anything()),
+      );
+      const { actions, store, frameCapture } = services!;
+      const target = change === "target Drop round trip" ? previewId : drop.id;
+      const source: ViewportTimelineSource = {
+        revision: 7,
+        tracks: [],
+        objects: after!.objects,
+        dropTracks: [
+          {
+            kind: "drop_in",
+            target: { kind: "placement", id: target },
+            start_seconds: 0,
+            duration_seconds: 4,
+            distance_metres: 2,
+            direction: [0, 1, 0],
+          },
+        ],
+      };
+      const draw = (elapsed: number, x: number) => {
+        camera.position.set(x, 6, 0.2);
+        camera.lookAt(x, 0, 0);
+        camera.updateMatrixWorld(true);
+        const mesh = scene.getObjectByName(target)!;
+        let y = NaN;
+        expect(
+          timeline.submit({
+            source,
+            elapsedSeconds: elapsed,
+            camera,
+            capture: false,
+            canDraw: () => true,
+            canPick: actions.captureCommentSurface(),
+            draw: () => {
+              y = mesh.matrixWorld.elements[13];
+            },
+          }),
+        ).toBe(true);
+        const view: CommentSceneView = {
+          version: 1,
+          raster_width: 100,
+          raster_height: 100,
+          css_width: 100,
+          css_height: 100,
+          view_matrix: camera.matrixWorldInverse.toArray(),
+          projection_matrix: camera.projectionMatrix.toArray(),
+          ndc_depth: "minus_one_to_one",
+        };
+        const photo = { ...view, pixels: document.createElement("canvas") };
+        frameCapture.recordView(view, elapsed);
+        frameCapture.recordAdmittedCopy(
+          frameCapture.readFrame(),
+          () => photo,
+          (stamp) => stamp === after,
+        );
+        return { view, photo, y };
+      };
+      const rendererCurrent = () => true;
+      act(() => {
+        actions.setPlaybackFrame({ elapsed: 1, pathPosition: 0 });
+        actions.setPlaying(true);
+      });
+      const original = draw(1, 0);
+      actions.recordSceneReviewFrame(after!, true, null, rendererCurrent);
+      act(() =>
+        actions.advancePlayback(1, 4, (elapsed) => ({
+          elapsed,
+          pathPosition: 0,
+        })),
+      );
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      await pointer("pointerdown");
+      expect(admitted).toHaveBeenCalledTimes(1);
+      const hit = admitted.mock.calls[0][0];
+      expect(hit.sceneObjectId).toBeUndefined();
+      expect(hit.commentPreview?.surface).toEqual({
+        proposalId: "proposal",
+        revision: 1,
+      });
+      expect(hit.groupCommentPlacement?.isCurrent()).toBe(true);
+      expect(store.getState().playback).toMatchObject({
+        elapsed: 2,
+        playing: false,
+      });
+      expect(store.getState().mobilePointSelection).toBeNull();
+
+      if (change === "retired surface") {
+        act(() =>
+          store.setState((s) => ({
+            commentSurfaceEpoch: s.commentSurfaceEpoch + 1,
+          })),
+        );
+      }
+      const newer = draw(2, 0.25);
+      expect(newer.y).toBeLessThan(original.y);
+      expect(newer.view.view_matrix).not.toEqual(original.view.view_matrix);
+      actions.recordSceneReviewFrame(after!, true, null, rendererCurrent);
+      if (change === "target Drop round trip")
+        expect(draw(1, 0).y).toBe(original.y);
+      expect(actions.isCommentPreviewHitCurrent(hit.commentPreview!)).toBe(
+        true,
+      );
+
+      await act(async () => vi.advanceTimersByTime(MOBILE_LONG_PRESS_MS));
+      const selection = store.getState().mobilePointSelection;
+      if (change === "unrelated Drop") {
+        expect(selection).toMatchObject({
+          kind: "surface",
+          modelId: null,
+          hit: {
+            position: hit.position,
+            normal: hit.normal,
+            preview: hit.commentPreview,
+          },
+          placementFrame: { elapsedSeconds: 1, sceneView: original.view },
+        });
+        if (selection?.kind !== "surface")
+          throw new Error("Missing admitted draft");
+        expect(selection.hit.preview).toBe(hit.commentPreview);
+        expect(selection.placementFrame).toBe(hit.placementFrame);
+        expect(selection.placementCurrent?.()).toBe(true);
+        expect(
+          frameCapture.readCommentPlacementPhoto(
+            selection.placementFrame!,
+            selection,
+          ),
+        ).toBe(original.photo);
+      } else {
+        expect(selection).toBeNull();
+        expect(hit.groupCommentPlacement?.isCurrent()).toBe(false);
+        expect(timeline.captureHit(scene.getObjectByName(previewId)!)?.()).toBe(
+          true,
+        );
+      }
+      expect(store.getState().pendingScenePreview?.rendered).toBe(false);
+      expect(actions.captureCommentAfterRefresh()).toBeUndefined();
+      await pointer("pointerup");
+    } finally {
+      vi.useRealTimers();
+      await act(async () => root.unmount());
+      disconnectTimeline();
+      client.clear();
       canvas.remove();
     }
   },
