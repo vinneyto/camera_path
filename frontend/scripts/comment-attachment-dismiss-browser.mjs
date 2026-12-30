@@ -361,14 +361,29 @@ try {
   const sceneItem = applicationMenu.getByRole("menuitem", {
     name: "Fixture context action",
   });
-  const pointBox = await sceneItem.boundingBox();
+  async function waitForPosition(label, x, y) {
+    await page.waitForFunction(
+      ({ label, x, y }) => {
+        const box = document
+          .querySelector(`[data-app-context-menu][aria-label="${label}"]`)
+          ?.getBoundingClientRect();
+        return (
+          box &&
+          Math.abs(box.x - x) <= 2 &&
+          (y === undefined ? box.y >= 8 : Math.abs(box.y - y) <= 2)
+        );
+      },
+      { label, x, y },
+    );
+  }
+  await waitForPosition("Context menu", 40, 80);
   await openMenu();
   assert.equal(await page.locator("[data-app-context-menu]").count(), 1);
   assert.equal(await applicationMenu.count(), 0);
-  const anchorBox = await menu.boundingBox();
-  assert.ok(pointBox && anchorBox && anchorBox.x > pointBox.x);
+  const triggerBox = await trigger.boundingBox();
+  await waitForPosition("Add attachment", triggerBox.x);
   await sceneTrigger.click();
-  await sceneItem.waitFor();
+  await waitForPosition("Context menu", 40, 80);
   assert.equal(await page.locator("[data-app-context-menu]").count(), 1);
   assert.equal(await menu.count(), 0);
   const itemBox = await sceneItem.boundingBox();
