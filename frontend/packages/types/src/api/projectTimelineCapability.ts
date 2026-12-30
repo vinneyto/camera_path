@@ -9,6 +9,7 @@
 export const ProjectTimelineCapabilityValue = {
   fade_in_tracks: true,
   native_visibility_tracks: true,
+  seconds_camera_aim: true,
   version: 1,
   /** Visibility authoring is supported. */
   visibility_tracks: true,
