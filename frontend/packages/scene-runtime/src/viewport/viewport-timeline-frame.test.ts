@@ -1,3 +1,4 @@
+import { viewportTimelineVisibilityDependents } from "./with-viewport-timeline-visibility-dependents";
 import {
   isViewportPickVisible,
   readViewportPickPresentation,
@@ -22,7 +23,7 @@ import {
   viewportTimelineContactBases,
   viewportTimelinePlacements,
 } from "./viewport-timeline-placements";
-import { readTimelineBadgeVisibility } from "./publish-timeline-badges";
+import { readTimelineBadgePresentation } from "./publish-timeline-badges";
 import { raycastSceneAtPointer } from "../interaction/raycast-scene-at-pointer";
 import { raycastPlacementSurfaces } from "../picking/raycast-placement-surfaces";
 
@@ -543,9 +544,9 @@ it("draws group drop at the playhead and retains only the admitted world transfo
     ).toBe(true);
     expect(mesh.position).toEqual(before);
     expect(world(mesh).x).toBe(2 + dx);
-    expect(readTimelineBadgeVisibility(scene, "text_label:label", true)).toBe(
-      time < 3,
-    );
+    expect(
+      readTimelineBadgePresentation(scene, "text_label:label", true)[0],
+    ).toBe(time < 3);
     expect(readViewportPickPresentation(scene)?.isCurrent()).toBe(true);
   }
 
@@ -562,9 +563,9 @@ it("draws group drop at the playhead and retains only the admitted world transfo
   expect(contact?.()).toBe(false);
   expect(world(mesh).x).toBe(2);
   expect(mesh.matrixWorldAutoUpdate).toBe(true);
-  expect(readTimelineBadgeVisibility(scene, "text_label:label", true)).toBe(
-    true,
-  );
+  expect(
+    readTimelineBadgePresentation(scene, "text_label:label", true)[0],
+  ).toBe(true);
 });
 
 it("keeps a paused contact writable through pointer changes but retires a replaced assembled basis", () => {
@@ -654,4 +655,135 @@ it("renews an expired native preparation on a different Drop offset at equal vis
   } finally {
     now.mockRestore();
   }
+});
+
+it("combines fade, group drop and nested subgroup spread at the same exact second", () => {
+  const { mesh, child, scene, owner, submit } = fixture();
+  mesh.position.set(-1, 0, 0);
+  viewportTimelineContactBases.set(
+    mesh,
+    new Matrix4().makeTranslation(-1, 0, 0),
+  );
+  child.position.set(1, 0, 0);
+  child.visible = true;
+  const material = new MeshBasicMaterial({ opacity: 0.8 });
+  const geometry = new BoxGeometry();
+  const body = new Mesh(geometry, material);
+  mesh.add(body);
+  const target = { kind: "group", id: "parent" } as const;
+  const animated: ViewportTimelineSource = {
+    revision: 31,
+    tracks: [],
+    objects: [
+      { id: "parent", parent_id: null, group: true, visible: true },
+      { id: "sub", parent_id: "parent", group: true, visible: true },
+      { id: "mesh", parent_id: "parent", mesh: true, visible: true },
+      { id: "child", parent_id: "sub", mesh: true, visible: true },
+    ],
+    fadeTracks: [
+      { kind: "fade_in", target, start_seconds: 0, duration_seconds: 2 },
+    ],
+    dropTracks: [
+      {
+        kind: "drop_in",
+        target,
+        start_seconds: 0,
+        duration_seconds: 2,
+        distance_metres: 4,
+      },
+    ],
+    explodeTracks: [
+      {
+        kind: "explode",
+        target,
+        keys: [
+          { id: "begin", time_seconds: 0, spread_metres: 0 },
+          { id: "spread", time_seconds: 2, spread_metres: 4 },
+          { id: "end", time_seconds: 4, spread_metres: 0 },
+        ],
+      },
+    ],
+    radialDirections: new Map([
+      [
+        "parent",
+        new Map([
+          ["mesh", [-1, 0, 0] as const],
+          ["child", [1, 0, 0] as const],
+        ]),
+      ],
+    ]),
+  };
+  const seek = (time: number, x: number, y: number, opacity: number) => {
+    const draw = vi.fn(() => {
+      expect(mesh.matrixWorld.elements.slice(12, 15)).toEqual([-x, y, 0]);
+      expect(child.matrixWorld.elements.slice(12, 15)).toEqual([x, y, 0]);
+      if (opacity) expect(body.material.opacity).toBe(opacity);
+      else expect(mesh.visible).toBe(false);
+    });
+    expect(submit(time, { draw, source: animated })).toBe(true);
+    expect(draw).toHaveBeenCalledOnce();
+    expect(body.material).toBe(material);
+    expect(readViewportPickPresentation(scene)?.isCurrent()).toBe(true);
+    expect(owner.readPresented()?.elapsedSeconds).toBe(time);
+  };
+  seek(0, 1, 4, 0);
+  seek(1, 3, 2, 0.4);
+  const oldHit = owner.captureHit(mesh);
+  expect(oldHit?.()).toBe(true);
+  expect(oldHit?.toAssembled?.([-3, 2, 0])).toEqual([-1, 0, 0]);
+  seek(2, 5, 0, 0.8);
+  expect(oldHit?.()).toBe(false);
+  seek(4, 1, 0, 0.8);
+  seek(1, 3, 2, 0.4);
+  expect(mesh.position.toArray()).toEqual([-1, 0, 0]);
+  expect(child.position.toArray()).toEqual([1, 0, 0]);
+  owner.reset();
+  material.dispose();
+  geometry.dispose();
+});
+
+it("uses the same annotation opacity for the badge and its native geometry", () => {
+  const { scene, owner, submit } = fixture();
+  const labelId = "distance_measurement:measure";
+  const line = new Group();
+  const badge = vi.fn();
+  const opacityMaterial = new MeshBasicMaterial({ opacity: 0.8 });
+  scene.add(line);
+  viewportTimelineVisibilityDependents.set(line, {
+    id: labelId,
+    authoredVisible: true,
+    opacityMaterial,
+    badge,
+  });
+  const target = { kind: "distance_measurement", id: "measure" } as const;
+  const annotated: ViewportTimelineSource = {
+    ...source,
+    objects: [{ id: labelId, parent_id: null, visible: true }],
+    tracks: [],
+    durationSeconds: 6,
+    annotationFades: [
+      { kind: "fade_in", target, start_seconds: 0, duration_seconds: 2 },
+      { kind: "fade_out", target, start_seconds: 4, duration_seconds: 2 },
+    ],
+  };
+  for (const [seconds, opacity] of [
+    [0, 0],
+    [1, 0.5],
+    [2, 1],
+    [5, 0.5],
+    [6, 0],
+    [1, 0.5],
+  ]) {
+    const draw = vi.fn(() => {
+      expect(line.visible).toBe(opacity !== 0);
+      expect(opacityMaterial.opacity).toBeCloseTo(0.8 * opacity);
+    });
+    expect(submit(seconds, { source: annotated, draw })).toBe(true);
+    expect(draw).toHaveBeenCalledOnce();
+    expect(badge).toHaveBeenLastCalledWith(opacity !== 0, opacity);
+    expect(opacityMaterial.opacity).toBe(0.8);
+  }
+  owner.reset();
+  expect(badge).toHaveBeenLastCalledWith(true, 1);
+  opacityMaterial.dispose();
 });

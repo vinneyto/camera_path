@@ -9,7 +9,7 @@ import {
 } from "react";
 import type { Group } from "three";
 import { useThree } from "@react-three/fiber";
-import { readTimelineBadgeVisibility } from "./publish-timeline-badges";
+import { readTimelineBadgePresentation } from "./publish-timeline-badges";
 import { viewportTimelineVisibilityDependents } from "./with-viewport-timeline-visibility-dependents";
 
 const TimelineBadgeContext = createContext<
@@ -33,23 +33,32 @@ export function TimelineVisibilityGroup({
   const group = useRef<Group>(null);
   const badge = useRef<HTMLElement | null>(null);
   const lastVisible = useRef(authoredVisible);
+  const lastOpacity = useRef(1);
   function setBadge(element: HTMLElement | null) {
     badge.current = element;
-    if (element) element.hidden = !lastVisible.current;
+    if (element) {
+      element.hidden = !lastVisible.current;
+      element.style.opacity =
+        lastOpacity.current === 1 ? "" : String(lastOpacity.current);
+    }
   }
   useLayoutEffect(() => {
     const object = group.current;
     if (!object) return;
-    const publishBadge = (visible: boolean) => {
+    const publishBadge = (visible: boolean, opacity: number) => {
       lastVisible.current = visible;
-      if (badge.current) badge.current.hidden = !visible;
+      lastOpacity.current = opacity;
+      if (badge.current) {
+        badge.current.hidden = !visible;
+        badge.current.style.opacity = opacity === 1 ? "" : String(opacity);
+      }
     };
     viewportTimelineVisibilityDependents.set(object, {
       id,
       authoredVisible,
       badge: publishBadge,
     });
-    publishBadge(readTimelineBadgeVisibility(scene, id, authoredVisible));
+    publishBadge(...readTimelineBadgePresentation(scene, id, authoredVisible));
     return () => {
       viewportTimelineVisibilityDependents.delete(object);
     };

@@ -25,11 +25,22 @@ export type CommentScreenshotDraft = {
 
 const emptyHistory: StrokeHistory = { strokes: [], undone: [] };
 
+function remainingPoints(strokes: CommentStroke[]) {
+  return (
+    8192 - strokes.reduce((count, stroke) => count + stroke.points.length, 0)
+  );
+}
+
+function canStartStroke({ draft, strokes }: StrokeHistory) {
+  return !draft && strokes.length < 128 && remainingPoints(strokes) > 0;
+}
+
 export function useCommentAnnotation(selection: object, onEdit: () => void) {
   const { frameCapture, closeMenu } = useViewportServices();
   const allowed = useSceneWriteGuard();
   const [frame, setFrame] = useState<CapturedSceneFrame>();
-  const [history, setHistory] = useState(emptyHistory);
+  const [history, setRenderedHistory] = useState(emptyHistory);
+  const liveHistory = useRef(emptyHistory);
   const { strokes, undone, draft } = history;
   const [capturing, setCapturing] = useState(false);
   const [error, setAnnotationError] = useState<string>();
@@ -59,32 +70,73 @@ export function useCommentAnnotation(selection: object, onEdit: () => void) {
     setAnnotationError(message);
   }
 
-  const remainingPoints =
-    8192 - strokes.reduce((count, stroke) => count + stroke.points.length, 0);
-  const canStartStroke = !draft && strokes.length < 128 && remainingPoints > 0;
+  function setHistory(
+    update: StrokeHistory | ((previous: StrokeHistory) => StrokeHistory),
+  ) {
+    // Pointer events can finish and start strokes before React renders again.
+    const previous = liveHistory.current;
+    const next = typeof update === "function" ? update(previous) : update;
+    if (next === previous) return;
+    liveHistory.current = next;
+    setRenderedHistory(next);
+  }
 
-  function startStroke(point: [number, number]) {
+  function startStroke(point: [number, number], width: number) {
+    if (!canStartStroke(liveHistory.current)) return false;
     edit();
     setHistory((previous) => ({
       ...previous,
-      draft: { color: "#ff3e86", width_css_px: 4, points: [point] },
+      draft: {
+        color: "#ff3e86",
+        width_css_px: 4,
+        points: [point],
+        width_factors: [width],
+      },
     }));
+    return true;
   }
 
-  function extendStroke(point: [number, number]) {
+  function extendStroke(
+    point: [number, number],
+    width: number,
+    {
+      penPressureSample,
+      pressurePrefixWidth,
+    }: {
+      penPressureSample: boolean;
+      pressurePrefixWidth?: number;
+    },
+  ) {
     setHistory((previous) => {
       const current = previous.draft;
       const last = current?.points.at(-1);
-      if (
-        !current ||
-        !last ||
-        (last[0] === point[0] && last[1] === point[1]) ||
-        current.points.length >= Math.min(2048, remainingPoints)
-      )
+      if (!current || !last || !current.width_factors) return previous;
+      const samePoint = last[0] === point[0] && last[1] === point[1];
+      const replace =
+        samePoint &&
+        penPressureSample &&
+        (pressurePrefixWidth ?? current.width_factors.at(-1)) !== width;
+      const append =
+        !samePoint &&
+        current.points.length <
+          Math.min(2048, remainingPoints(previous.strokes));
+      if (!append && !replace && pressurePrefixWidth === undefined)
         return previous;
+      const widths =
+        pressurePrefixWidth === undefined
+          ? current.width_factors
+          : current.width_factors.map(() => pressurePrefixWidth);
       return {
         ...previous,
-        draft: { ...current, points: [...current.points, point] },
+        draft: {
+          ...current,
+          points: append ? [...current.points, point] : current.points,
+          width_factors: replace
+            ? [...widths.slice(0, -1), width]
+            : append
+              ? [...widths, width]
+              : widths,
+        },
       };
     });
   }
@@ -210,7 +262,7 @@ export function useCommentAnnotation(selection: object, onEdit: () => void) {
     },
     strokes,
     draft,
-    canStartStroke,
+    canStartStroke: canStartStroke(history),
     startStroke,
     extendStroke,
     finishStroke,

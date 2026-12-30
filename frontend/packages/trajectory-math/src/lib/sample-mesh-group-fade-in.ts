@@ -11,6 +11,8 @@ export function sampleMeshGroupFadeIn(
 ):
   | Extract<TimelinePresentationSample, { property: "opacityFactor" }>
   | undefined {
+  if (track.target.kind !== "placement" && track.target.kind !== "group")
+    return;
   const end = timelineIntervalEnd(
     track.start_seconds,
     track.duration_seconds,
@@ -29,7 +31,7 @@ export function sampleMeshGroupFadeIn(
       ? 1
       : (seconds - track.start_seconds) / (end - track.start_seconds);
   return {
-    target: track.target,
+    target: { kind: track.target.kind, id: track.target.id },
     property: "opacityFactor",
     value: t * t * (3 - 2 * t),
   };

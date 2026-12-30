@@ -367,6 +367,16 @@ visibility-only predecessor can drop unknown fields on a valid overlay write.
 This release preserves newer fields on read and refuses to edit those overlays
 or retire their scene targets.
 
+### Native annotation fades (#518)
+
+When `annotation_fade_tracks` is advertised, use `fade_in_tracks` and
+`fade_out_tracks` with a saved `text_label`, `distance_measurement`, or
+`area_measurement` target. Fade-in holds zero before its start, and Fade-out
+holds zero after its end. Both factors multiply when present. The result
+multiplies native authored opacity for the geometry and its badge. Visibility
+can hide a faded annotation at any time. Mesh and group Fade-in retains its
+existing interval behavior, and Fade-out accepts native annotations only.
+
 ## Drop-in tracks (#487)
 
 With `drop_in_tracks: true` on the capability response, send a
@@ -406,3 +416,43 @@ write. The revised #512 rejects timeline writes once it sees an overlay field
 it cannot interpret, preserving the stored data. Roll back writable service only
 to a backend that supports the authored effects. This also applies to the CLI
 and to workers on other instances.
+
+## Animated Explode tracks (#488)
+
+With `explode_tracks: true` on the capability response, send an
+`explode_tracks` list on the timeline PATCH:
+
+```json
+{
+  "explode_tracks": [
+    {
+      "kind": "explode",
+      "target": {"kind": "group", "id": "group-id"},
+      "keys": [
+        {"id": "assembled", "time_seconds": 0, "spread_metres": 0},
+        {"id": "expanded", "time_seconds": 2, "spread_metres": 1},
+        {"id": "returned", "time_seconds": 4, "spread_metres": 0}
+      ]
+    }
+  ]
+}
+```
+
+Keys have distinct IDs and increasing seconds within the project duration.
+Distances are non-negative world metres. Segments interpolate linearly by
+default and may use `smoothstep` or `hold`. The endpoints hold outside
+the keyed interval. Zero is assembled. The center and outward directions
+come from the assembled group bounds, just as in manual group inspection.
+Each direct member, including a subgroup, takes one radial translation.
+Nested group effects and Drop-in add their offsets. Fade-in supplies
+opacity independently.
+
+The same replacement, stale-target, enabled and authorization rules as
+Fade-in apply. Removing an existing Explode key also requires the destructive
+Agent-key grant or an editor session.
+
+Before enabling Explode authoring, upgrade every timeline writer. Builds that
+predate the unknown-field guard can erase Explode keys when they save an
+unrelated edit. The revised Drop-in backend preserves the overlay and rejects
+writes to it. A writable rollback requires Explode support for projects using
+these tracks.

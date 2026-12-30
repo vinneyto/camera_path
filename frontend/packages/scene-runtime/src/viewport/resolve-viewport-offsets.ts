@@ -9,10 +9,13 @@ export type ViewportOffsets = ReadonlyMap<
   TimelinePresentationProperties["worldOffset"]
 >;
 
+export type RadialDirections = ReadonlyMap<string, ViewportOffsets>;
+
 /** Flatten the saved graph into world offsets for each native placement. */
 export function resolveViewportOffsets(
   objects: ViewportTimelineSource["objects"],
   frame: TimelinePresentedFrame,
+  radialDirections?: RadialDirections,
 ): ViewportOffsets {
   const byId = new Map(objects.map((object) => [object.id, object]));
   const offsets = new Map<
@@ -38,6 +41,15 @@ export function resolveViewportOffsets(
         x += value[0];
         y += value[1];
         z += value[2];
+      }
+    }
+    for (const [group, directions] of radialDirections ?? []) {
+      const direction = directions.get(object.id);
+      const spread = frame.groups.get(group)?.radialSpreadMetres;
+      if (direction && spread) {
+        x += direction[0] * spread;
+        y += direction[1] * spread;
+        z += direction[2] * spread;
       }
     }
     if ((x || y || z) && [x, y, z].every(Number.isFinite))

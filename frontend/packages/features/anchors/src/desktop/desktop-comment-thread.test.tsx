@@ -1799,6 +1799,8 @@ function mockScreenshot() {
         beginPath: noop,
         arc: noop,
         fill: noop,
+        moveTo: noop,
+        lineTo: noop,
       } as unknown as CanvasRenderingContext2D;
     });
   const png = vi
@@ -4624,7 +4626,7 @@ it("switches independent histories and drafts and never displays cached editor r
 });
 
 function stubScreenshotRaster() {
-  const lineTo = vi.fn();
+  const arc = vi.fn();
   const clearRect = vi.fn();
   const noop = () => undefined;
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(
@@ -4637,10 +4639,10 @@ function stubScreenshotRaster() {
         restore: noop,
         setTransform: noop,
         beginPath: noop,
-        arc: noop,
+        arc,
         fill: noop,
         moveTo: noop,
-        lineTo,
+        lineTo: noop,
         stroke: noop,
       } as unknown as CanvasRenderingContext2D;
     },
@@ -4648,7 +4650,7 @@ function stubScreenshotRaster() {
   vi.spyOn(HTMLCanvasElement.prototype, "toDataURL").mockReturnValue(
     "data:image/png;base64,AAAA",
   );
-  return { lineTo, clearRect };
+  return { arc, clearRect };
 }
 
 it("sends an unmarked screenshot only after entering a nonblank comment", async () => {
@@ -4677,8 +4679,70 @@ it("sends an unmarked screenshot only after entering a nonblank comment", async 
   });
 });
 
+it("does not change mouse stroke width when moving beyond the canvas edge", async () => {
+  stubScreenshotRaster();
+  const test = setup({ capture: true });
+  test.create();
+  type("Canvas edge");
+  startScreenshot();
+  const canvas =
+    await screen.findByLabelText<HTMLCanvasElement>("Annotation canvas");
+  vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue(
+    new DOMRect(0, 0, 500, 300),
+  );
+  canvas.setPointerCapture = vi.fn();
+  const mouse = {
+    pointerId: 1,
+    pointerType: "mouse",
+    isPrimary: true,
+    button: 0,
+    clientY: 40,
+  };
+  for (const outside of [false, true]) {
+    const down = new PointerEvent("pointerdown", {
+      ...mouse,
+      buttons: 1,
+      clientX: 490,
+      bubbles: true,
+    });
+    const edge = new PointerEvent("pointermove", {
+      ...mouse,
+      buttons: 1,
+      clientX: 500,
+      bubbles: true,
+    });
+    Object.defineProperty(down, "timeStamp", { value: 10 });
+    Object.defineProperty(edge, "timeStamp", { value: 20 });
+    fireEvent(canvas, down);
+    fireEvent(canvas, edge);
+    if (outside) {
+      const move = new PointerEvent("pointermove", {
+        ...mouse,
+        buttons: 1,
+        clientX: 900,
+        bubbles: true,
+      });
+      Object.defineProperty(move, "timeStamp", { value: 21 });
+      fireEvent(canvas, move);
+    }
+    fireEvent.pointerUp(canvas, {
+      ...mouse,
+      buttons: 0,
+      clientX: outside ? 900 : 500,
+    });
+  }
+  fireEvent.click(send());
+  await waitFor(() => expect(test.writes).toHaveLength(1));
+  const [control, outside] = test.writes[0].body.annotation?.strokes ?? [];
+  expect(control.points).toEqual([
+    [0.98, 0.133333],
+    [1, 0.133333],
+  ]);
+  expect(outside).toEqual(control);
+});
+
 it("undoes and redoes whole strokes, then exports only the new drawing branch", async () => {
-  const { lineTo, clearRect } = stubScreenshotRaster();
+  const { arc, clearRect } = stubScreenshotRaster();
   const test = setup({ capture: true });
   test.create();
   type("Screenshot with drawing");
@@ -4703,6 +4767,22 @@ it("undoes and redoes whole strokes, then exports only the new drawing branch", 
     fireEvent.pointerMove(canvas, { ...pointer, clientX: x, clientY: 60 });
   const finish = (x: number) =>
     fireEvent.pointerUp(canvas, { ...pointer, clientX: x, clientY: 90 });
+  function expectPaintedStrokes(starts: number[]) {
+    const points = arc.mock.calls.map(([x, y]) => [x, y]);
+    // The painter also emits interpolated taper samples between input events.
+    expect(points.filter(([, y]) => y === 30 || y === 60 || y === 90)).toEqual(
+      starts.flatMap((x) => [
+        [x, 30],
+        [x + 25, 60],
+        [x + 50, 90],
+      ]),
+    );
+    for (const [x, y] of points) {
+      expect(starts.some((start) => x >= start && x <= start + 50)).toBe(true);
+      expect(y).toBeGreaterThanOrEqual(30);
+      expect(y).toBeLessThanOrEqual(90);
+    }
+  }
 
   expect(undo.disabled).toBe(true);
   expect(redo.disabled).toBe(true);
@@ -4718,22 +4798,14 @@ it("undoes and redoes whole strokes, then exports only the new drawing branch", 
   expect(undo.disabled).toBe(false);
   expect(redo.disabled).toBe(true);
 
-  lineTo.mockClear();
+  arc.mockClear();
   clearRect.mockClear();
   fireEvent.click(undo);
   expect(clearRect).toHaveBeenCalled();
-  expect(lineTo.mock.calls).toEqual([
-    [75, 60],
-    [100, 90],
-  ]);
-  lineTo.mockClear();
+  expectPaintedStrokes([50]);
+  arc.mockClear();
   fireEvent.click(redo);
-  expect(lineTo.mock.calls).toEqual([
-    [75, 60],
-    [100, 90],
-    [175, 60],
-    [200, 90],
-  ]);
+  expectPaintedStrokes([50, 150]);
   fireEvent.click(undo);
   expect(redo.disabled).toBe(false);
   begin(250);
@@ -4741,17 +4813,17 @@ it("undoes and redoes whole strokes, then exports only the new drawing branch", 
   finish(300);
   expect(redo.disabled).toBe(true);
 
-  lineTo.mockClear();
+  arc.mockClear();
   fireEvent.click(send());
-  expect(lineTo.mock.calls).toEqual([
-    [75, 60],
-    [100, 90],
-    [275, 60],
-    [300, 90],
-  ]);
+  expectPaintedStrokes([50, 250]);
   await waitFor(() => expect(test.writes).toHaveLength(1));
   expect(test.writes[0].body.annotation?.strokes).toMatchObject([
     {
+      width_factors: [
+        expect.any(Number),
+        expect.any(Number),
+        expect.any(Number),
+      ],
       points: [
         [0.1, 0.1],
         [0.15, 0.2],
@@ -4759,6 +4831,11 @@ it("undoes and redoes whole strokes, then exports only the new drawing branch", 
       ],
     },
     {
+      width_factors: [
+        expect.any(Number),
+        expect.any(Number),
+        expect.any(Number),
+      ],
       points: [
         [0.5, 0.1],
         [0.55, 0.2],
@@ -4859,6 +4936,8 @@ it.each(["network", "stale"] as const)(
           beginPath: noop,
           arc: noop,
           fill: noop,
+          moveTo: noop,
+          lineTo: noop,
         } as unknown as CanvasRenderingContext2D;
       },
     );
@@ -5242,6 +5321,8 @@ it.each([false, true])(
               beginPath: noop,
               arc: noop,
               fill: noop,
+              moveTo: noop,
+              lineTo: noop,
             } as unknown as CanvasRenderingContext2D;
           },
         );

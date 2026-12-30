@@ -16,6 +16,9 @@ export function ProfileMenu({
   onOpenChange?: (open: boolean) => void;
 }) {
   const [open, setOpen] = useState(false);
+  const [headerActions, setHeaderActions] = useState<HTMLDivElement | null>(
+    null,
+  );
   const returnFocus = useRef<HTMLButtonElement>(null);
   const modal = (
     <Modal
@@ -30,6 +33,9 @@ export function ProfileMenu({
       }}
       returnFocusRef={returnFocus}
       title="Profile & settings"
+      titleLeading={
+        <div ref={setHeaderActions} className="shrink-0 empty:hidden" />
+      }
       contentClassName="flex max-w-2xl flex-col overflow-hidden rounded-2xl p-4 sm:p-6"
       trigger={
         <Button
@@ -46,7 +52,7 @@ export function ProfileMenu({
         </Button>
       }
     >
-      <ProfileSettingsSections />
+      <ProfileSettingsSections headerActions={headerActions} />
     </Modal>
   );
   return showLabel ? (
