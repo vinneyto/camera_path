@@ -4616,6 +4616,17 @@
             ],
             "title": "Gaussian Dpr"
           },
+          "invert_touch_camera_scroll": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Invert Touch Camera Scroll"
+          },
           "show_grid": {
             "anyOf": [
               {
@@ -4659,6 +4670,11 @@
             ],
             "title": "Gaussian Dpr",
             "type": "string"
+          },
+          "invert_touch_camera_scroll": {
+            "default": false,
+            "title": "Invert Touch Camera Scroll",
+            "type": "boolean"
           },
           "show_grid": {
             "default": true,

@@ -97,6 +97,7 @@ class EditorSettingsRecord(Base):
     show_grid: Mapped[bool | None] = mapped_column(Boolean)
     gaussian_dpr: Mapped[str | None] = mapped_column(Text)
     accent_color: Mapped[str | None] = mapped_column(Text)
+    invert_touch_camera_scroll: Mapped[bool | None] = mapped_column(Boolean)
 
 
 class ProjectRecord(Base):

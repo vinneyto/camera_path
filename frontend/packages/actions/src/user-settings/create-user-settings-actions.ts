@@ -51,11 +51,19 @@ export function createUserSettingsActions(store: UserSettingsStoreApi) {
     }));
   }
   function apply(value: EditorSettingsUpdate) {
-    const { webgpu_tile_renderer, show_grid, gaussian_dpr, accent_color } =
-      value;
+    const {
+      webgpu_tile_renderer,
+      show_grid,
+      gaussian_dpr,
+      accent_color,
+      invert_touch_camera_scroll,
+    } = value;
     patch({
       ...(webgpu_tile_renderer !== undefined
         ? { webGpuTileRenderer: webgpu_tile_renderer }
+        : {}),
+      ...(invert_touch_camera_scroll !== undefined
+        ? { invertTouchCameraScroll: invert_touch_camera_scroll }
         : {}),
       ...(show_grid !== undefined ? { showGrid: show_grid } : {}),
       ...(gaussian_dpr !== undefined ? { gaussianDpr: gaussian_dpr } : {}),
