@@ -837,7 +837,13 @@ export function useCommentSubmission<T extends Target>(
     }
     // A frozen annotation has its own replay pose. Plain text captures only
     // the most recently rendered camera (no framebuffer read or image upload).
-    const sceneView = annotation ? undefined : frameCapture.readView();
+    const placementFrame =
+      selection.kind === "surface" ? selection.placementFrame : undefined;
+    const sceneView = annotation
+      ? undefined
+      : placementFrame
+        ? placementFrame.sceneView
+        : frameCapture.readView();
     const body = {
       text,
       client_message_id: crypto.randomUUID(),
@@ -853,6 +859,9 @@ export function useCommentSubmission<T extends Target>(
             body: {
               ...body,
               position: [...selection.hit.position],
+              ...(placementFrame && {
+                elapsed_seconds: placementFrame.elapsedSeconds,
+              }),
               ...(selection.hit.preview
                 ? {
                     preview_hit: {

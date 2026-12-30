@@ -56,13 +56,15 @@ export function MobilePointOverlay() {
     if (selection === point) input.current?.focus({ preventScroll: true });
   });
   const available =
-    mobile && idle && !playing && (selection?.kind !== "surface" || canEdit);
-  // A comparison kept across a camera mode change can continue to own the
-  // preview without a sheet. A pin opened in Camera View has its own sheet.
+    mobile &&
+    idle &&
+    (selection?.kind === "comment" ||
+      (!playing && (selection?.kind !== "surface" || canEdit)));
+  // A comparison kept across camera mode changes owns the preview without a sheet.
   const presentingTrajectory =
     mobile &&
     idle &&
-    (!orbit || playing) &&
+    (!selection || playing) &&
     retainedSelection?.kind === "comment" &&
     preview?.trajectoryOwner?.pinIds.includes(retainedSelection.id);
   useEffect(() => {
@@ -80,7 +82,7 @@ export function MobilePointOverlay() {
     selection,
   ]);
 
-  if (!available) return null;
+  if (!available || presentingTrajectory) return null;
   if (!selection) {
     return canEdit &&
       (submission.attempt ||

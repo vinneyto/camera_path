@@ -2,6 +2,7 @@ import type {
   CommentAnnotationCreate,
   CommentSceneView,
 } from "@camera-path/types/api";
+import type { CommentPlacementFrame } from "@camera-path/types/editor-state";
 import type { ScenePresentation } from "@camera-path/store/editor-store";
 import {
   MAX_COMMENT_RASTER_PIXELS,
@@ -32,6 +33,7 @@ export type ReadOrdinaryCommentScope = (
 export interface PresentedSceneFrame {
   sequence: number;
   sceneView: CommentSceneView;
+  elapsedSeconds?: number;
 }
 
 export type CommentFrameScope = Readonly<{
@@ -67,6 +69,15 @@ export class ViewportFrameCapture {
   private captureObservers = new Set<() => void>();
   private renderedFrame?: PresentedSceneFrame;
   private displayed?: Capture;
+  private displayedFrame?: PresentedSceneFrame;
+  private placements = new WeakMap<
+    CommentPlacementFrame,
+    {
+      stamp: PresentedSceneFrame;
+      raster?: CapturedSceneFrame;
+      matchesComparison?: (presentation?: ScenePresentation) => boolean;
+    }
+  >();
   private admitted?: {
     frame: PresentedSceneFrame;
     copy: Capture;
@@ -123,6 +134,7 @@ export class ViewportFrameCapture {
 
   private notifyRendererSession() {
     this.rendererGeneration++;
+    this.placements = new WeakMap();
     this.sessionObservers.forEach((listener) =>
       listener(this.connection !== undefined),
     );
@@ -183,11 +195,15 @@ export class ViewportFrameCapture {
     };
   }
 
-  recordView(view: CommentSceneView | undefined) {
+  recordView(view: CommentSceneView | undefined, elapsedSeconds?: number) {
     if (!this.connection || this.failure !== undefined) return;
     this.admitted = undefined;
     this.renderedFrame = view
-      ? { sequence: ++this.sequence, sceneView: view }
+      ? {
+          sequence: ++this.sequence,
+          sceneView: view,
+          ...(elapsedSeconds !== undefined && { elapsedSeconds }),
+        }
       : undefined;
     if (this.renderedFrame) {
       const frame = this.renderedFrame;
@@ -197,6 +213,72 @@ export class ViewportFrameCapture {
 
   recordDisplayed(capture?: Capture) {
     this.displayed = this.connection && !this.failure ? capture : undefined;
+    this.displayedFrame = this.displayed ? this.renderedFrame : undefined;
+  }
+
+  createCommentPlacementFrame(): CommentPlacementFrame | undefined {
+    const stamp = this.renderedFrame;
+    if (stamp?.elapsedSeconds === undefined) return;
+    const placement = {
+      elapsedSeconds: stamp.elapsedSeconds,
+      sceneView: this.readView(),
+    };
+    this.placements.set(placement, { stamp });
+    return placement;
+  }
+
+  retainCommentPlacement(placement: CommentPlacementFrame, comparison = false) {
+    this.checkRenderer();
+    const receipt = this.placements.get(placement);
+    if (
+      !receipt ||
+      receipt.raster ||
+      receipt.stamp !== this.renderedFrame ||
+      this.pending
+    )
+      return;
+    const admitted = this.admitted;
+    try {
+      if (
+        comparison &&
+        admitted?.frame === receipt.stamp &&
+        admitted.matchesComparison
+      ) {
+        receipt.raster = admitted.copy();
+        receipt.matchesComparison = admitted.matchesComparison;
+      } else if (!comparison && this.displayedFrame === receipt.stamp) {
+        receipt.raster = this.displayed?.();
+      }
+    } catch {
+      // A placement can still have a text comment when pixels are unavailable.
+    }
+  }
+
+  readCommentPlacementPhoto(
+    placement: CommentPlacementFrame,
+    selection: object,
+  ) {
+    this.checkRenderer();
+    if (this.error) throw new Error(this.error);
+    const receipt = this.placements.get(placement);
+    const ordinary = this.connection?.readOrdinaryCommentScope?.(selection);
+    const comparison =
+      ordinary === false
+        ? this.connection?.readCommentScope?.(selection)
+        : undefined;
+    if (
+      this.pending ||
+      !receipt?.raster ||
+      !(ordinary
+        ? !receipt.matchesComparison && ordinary()
+        : comparison?.isCurrent() &&
+          comparison.presentation &&
+          receipt.matchesComparison?.(comparison.presentation))
+    )
+      throw new Error(
+        "The scene frame from this comment placement is unavailable.",
+      );
+    return receipt.raster;
   }
 
   recordAdmittedCopy(

@@ -305,3 +305,58 @@ def test_archive_edit_delete_and_sql_failure_keep_original_ownership(editor):
     assert editor.request("GET", fresh["download_url"]).content == PDF
     project.mutate("DELETE", expected=204)
     editor.request("GET", fresh["download_url"], 404)
+
+
+def test_timeline_time_migration_preserves_screenshot_and_original_revocation(editor, capture):
+    project = editor.project()
+    screenshot, annotation = capture
+    root = project.mutate(
+        "POST",
+        CREATE,
+        201,
+        json=note(
+            "Timed screenshot",
+            position=[0, 0, 0],
+            elapsed_seconds=12.3,
+            annotation=annotation,
+        ),
+    ).json()
+    image_url = root["message"]["annotation"]["image_url"]
+    thread = pin_thread(root["pin"]["id"])
+    reply = project.mutate(
+        "POST", thread, 201, json=note("Original", file_attachments=[upload("plan.pdf", PDF)])
+    ).json()["message"]
+    original_url = reply["file_attachments"][0]["download_url"]
+    editor.stop()
+    subprocess.run(
+        [*editor.bootstrap[:-2], "downgrade", "20261228_0084_project_timeline"],
+        cwd=editor.directory,
+        env=editor.env,
+        check=True,
+        stdout=editor.log,
+        stderr=editor.log,
+        timeout=30,
+    )
+    with closing(sqlite3.connect(editor.directory / "db.sqlite3")) as db:
+        assert db.execute(
+            "SELECT name FROM sqlite_master WHERE name='revoke_originals_on_comment_message_delete'"
+        ).fetchone()
+        assert "elapsed_seconds" not in {
+            row[1] for row in db.execute("PRAGMA table_info(comment_pins)")
+        }
+    subprocess.run(
+        editor.bootstrap,
+        cwd=editor.directory,
+        env=editor.env,
+        check=True,
+        stdout=editor.log,
+        stderr=editor.log,
+        timeout=30,
+    )
+    editor.start()
+    pin_url = f"{PINS}/{root['pin']['id']}"
+    assert "elapsed_seconds" not in project.get(pin_url + "/thread").json()["pin"]
+    assert editor.request("GET", image_url).content == screenshot
+    assert editor.request("GET", original_url).content == PDF
+    project.mutate("DELETE", f"{thread}/messages/{reply['id']}", 204)
+    editor.request("GET", original_url, 404)

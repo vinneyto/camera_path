@@ -117,6 +117,9 @@ try {
   await assetRequested;
   assert.equal(live.green, 0);
   let emulatedViewport;
+  const readRasterSize = () =>
+    viewport.evaluate((canvas) => [canvas.width, canvas.height]);
+  const placementSize = mobile ? await readRasterSize() : undefined;
   if (mobile) {
     // Let Fiber raycast a real contact on the rendered model, not an already
     // saved pin or a placement injected through a bridge.
@@ -168,10 +171,8 @@ try {
         requestAnimationFrame(() => requestAnimationFrame(resolve)),
       ),
   );
-  const displayedSize = await viewport.evaluate((canvas) => [
-    canvas.width,
-    canvas.height,
-  ]);
+  const displayedSize = await readRasterSize();
+  if (mobile) assert.notDeepEqual(displayedSize, placementSize);
   console.log(
     JSON.stringify({
       layout,
@@ -214,7 +215,10 @@ try {
     pixels.width > 0 && pixels.height > 0 && pixels.red > 100,
     JSON.stringify(pixels),
   );
-  assert.deepEqual([pixels.width, pixels.height], displayedSize);
+  assert.deepEqual(
+    [pixels.width, pixels.height],
+    placementSize ?? displayedSize,
+  );
   assert.equal(pixels.green, 0, "The still-held GLB must not be in the photo");
   const original = await image.evaluate((canvas) => canvas.toDataURL());
   const assetLoaded = page.waitForResponse(

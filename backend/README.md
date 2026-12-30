@@ -13,13 +13,31 @@ Projects, anchors, scene points, trajectory segments, timelines, and chat messag
 separate SQLAlchemy tables. Small polymorphic resource values remain JSON payloads inside their
 own rows, while ownership, order, and references are relational. Development uses SQLite at
 `~/.camera-path/camera_path.sqlite3` by default, preserving the previous backend location. Set
-`CAMERA_PATH_DATABASE_URL` to another async SQLAlchemy URL.
+`CAMERA_PATH_DATABASE_URL` to another async SQLAlchemy URL. Writable file-backed SQLite
+uses write-ahead logging (WAL) so revision-consistent read snapshots do not block unrelated
+writes. Keep the database on a writable local volume and use SQLite's backup API (as the
+release script does), not a live copy of just the `.sqlite3` file. In-memory databases keep
+SQLite's memory journal.
 
 The HTTP routers depend on domain-specific services. Each resource repository combines its
 contract and SQLAlchemy implementation in one class. The compatibility `ProjectRepository`
 assembles the legacy aggregate while the frontend migrates to resource requests.
 Declarative ORM records live separately from the Pydantic domain/API models. Tests inject a
 repository backed by a temporary database through `create_app()`.
+
+
+## Source layout
+
+The public resource API is composed in `src/camera_path/routers/resources/__init__.py`.
+Each domain owns its request handlers (projects, anchors, scene points, trajectory,
+seconds timeline, individual camera tracks, chat and events). Keep new handlers
+in the relevant router rather than in the composition entrypoint.
+
+Model definitions live in `src/camera_path/models/` (scene, camera, timeline
+tracks, timeline envelope, trajectory, project, chat and common primitives).
+Existing `from camera_path.models import ...` consumers remain compatible; new
+implementations should import types from the owning domain module. Changes in
+module layout alone must leave the published OpenAPI schema unchanged.
 
 ## Run
 

@@ -94,10 +94,8 @@ export function createEditorActions(store: EditorStoreApi) {
         return state;
       if (
         target?.kind === "comment" &&
-        ((state.tool.activeTool !== null &&
-          state.tool.activeTool !== "comment") ||
-          state.camera.cameraMode !== "orbit" ||
-          state.playback.playing)
+        state.tool.activeTool !== null &&
+        state.tool.activeTool !== "comment"
       )
         return state;
       const same = current?.kind === target?.kind && current?.id === target?.id;
@@ -675,9 +673,9 @@ export function createEditorActions(store: EditorStoreApi) {
       store.setState((state) => {
         if (
           state.tool.activeTool !== null ||
-          state.playback.playing ||
           (selection.kind === "surface" &&
-            (state.sceneReview ||
+            (state.playback.playing ||
+              state.sceneReview ||
               (state.mobilePointSelection &&
                 (state.camera.cameraMode === "orbit" ||
                   state.mobilePointPresentedInCameraView)) ||
@@ -688,10 +686,13 @@ export function createEditorActions(store: EditorStoreApi) {
               )))
         )
           return state;
+        const cameraView = state.camera.cameraMode === "trajectory";
         return {
           mobilePointSelection: selection,
-          mobilePointPresentedInCameraView:
-            state.camera.cameraMode === "trajectory",
+          mobilePointPresentedInCameraView: cameraView,
+          ...(cameraView && state.playback.playing
+            ? { playback: { ...state.playback, playing: false } }
+            : {}),
         };
       }),
     captureCommentSurface,

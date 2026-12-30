@@ -45,6 +45,7 @@ from camera_path.services.comment_files import (
     ready_comment_files,
 )
 from camera_path.services.comment_pins import (
+    CommentElapsedSeconds,
     CommentPin,
     CommentPinCreate,
     CommentPreviewHit,
@@ -104,6 +105,7 @@ class CommentThreadMessageCreate(BaseModel):
 
 class CommentThreadCreate(CommentThreadMessageCreate):
     position: tuple[FiniteFloat, FiniteFloat, FiniteFloat]
+    elapsed_seconds: CommentElapsedSeconds | None = None
     scene_object_id: CommentSceneObjectId = None
     preview_hit: CommentPreviewHit | None = Field(
         default=None,
@@ -382,7 +384,13 @@ class CommentThreads:
             mode="json", exclude={"annotation", "attachments", "file_attachments"}
         )
         # Omitted and explicit null both use the digest from before these optional fields.
-        for optional in ("scene_object_id", "scene_view", "linked_project_id", "preview_hit"):
+        for optional in (
+            "scene_object_id",
+            "scene_view",
+            "linked_project_id",
+            "preview_hit",
+            "elapsed_seconds",
+        ):
             if fields.get(optional) is None:
                 fields.pop(optional, None)
         annotation = data.screenshot
@@ -522,7 +530,10 @@ class CommentThreads:
                     session,
                     project_id,
                     CommentPinCreate(
-                        text=data.text, position=data.position, scene_object_id=data.scene_object_id
+                        text=data.text,
+                        position=data.position,
+                        scene_object_id=data.scene_object_id,
+                        elapsed_seconds=data.elapsed_seconds,
                     ),
                     author_id=actor.user_id,
                     preview_hit=data.preview_hit,
