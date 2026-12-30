@@ -132,6 +132,14 @@ it("drills into one mobile section, restores row focus on Back, and resets on re
   expect(menu.queryByRole("textbox")).toBeNull();
   fireEvent.click(getRow("Profile"));
   const back = menu.getByRole("button", { name: "Back to settings sections" });
+  const header = menu.getByRole("heading", {
+    name: "Profile & settings",
+  }).parentElement!;
+  expect(header.contains(back)).toBe(true);
+  expect(header.firstElementChild?.contains(back)).toBe(true);
+  expect(
+    menu.getAllByRole("button", { name: "Back to settings sections" }),
+  ).toEqual([back]);
   expect(document.activeElement).toBe(back);
   expect(menu.queryByRole("button", { name: "Editor" })).toBeNull();
   expect(menu.getByRole("heading", { name: "Profile" })).toBeTruthy();
