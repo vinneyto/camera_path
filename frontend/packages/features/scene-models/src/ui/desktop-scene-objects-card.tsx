@@ -4,6 +4,7 @@ import {
   useEditorActions,
   useSceneObjectActionMutation,
 } from "@camera-path/actions";
+import { useOnSceneWriteRetirement } from "@camera-path/actions/use-on-scene-write-retirement";
 import { useAuth } from "@camera-path/api/identity/auth-provider";
 import { useSceneModels } from "@camera-path/api/resources";
 import {
@@ -15,12 +16,8 @@ import {
 } from "@camera-path/store";
 import type { SceneObject } from "@camera-path/types/api";
 import { createSceneGroupScope } from "@camera-path/types/create-scene-group-scope";
-import {
-  Button,
-  ContextMenu,
-  Input,
-  type ContextMenuPosition,
-} from "@camera-path/ui-kit";
+import { Button, Input } from "@camera-path/ui-kit";
+import { useContextMenuManager } from "@camera-path/ui-kit/context-menu-provider";
 import { Layers, X } from "lucide-react";
 import { useId, useRef, useState } from "react";
 import { filterSceneObjectHierarchy } from "./filter-scene-object-hierarchy";
@@ -44,10 +41,12 @@ export function DesktopSceneObjectsCard({ menuName }: { menuName: string }) {
   const trigger = useRef<HTMLElement>(null);
   const titleId = useId();
   const [query, setQuery] = useState("");
-  const [menu, setMenu] = useState<{
-    id: string;
-    position: ContextMenuPosition;
-  } | null>(null);
+  const manager = useContextMenuManager();
+  const [menuScope] = useState(() => Symbol());
+  function closeMenu() {
+    manager?.dismissScope(menuScope);
+  }
+  useOnSceneWriteRetirement(closeMenu);
   const objects = models.data?.data ?? [];
   const byId = new Map(objects.map((object) => [object.id, object]));
   const byParent = sceneObjectsByParent(objects);
@@ -58,8 +57,6 @@ export function DesktopSceneObjectsCard({ menuName }: { menuName: string }) {
     : byParent;
   const selectedIds = new Set(additionalObjectIds);
   if (selectedObjectId !== null) selectedIds.add(selectedObjectId);
-  const menuObject = menu && canEdit && !review ? byId.get(menu.id) : undefined;
-  const hasChildren = menuObject ? byParent.has(menuObject.id) : false;
 
   function selectRow(object: SceneObject, additive: boolean) {
     if (scope.selectionId(object.id) === object.id) {
@@ -89,7 +86,7 @@ export function DesktopSceneObjectsCard({ menuName }: { menuName: string }) {
       ref={details}
       name={menuName}
       onToggle={(event) => {
-        if (!event.currentTarget.open) setMenu(null);
+        if (!event.currentTarget.open) closeMenu();
       }}
     >
       <summary
@@ -116,7 +113,7 @@ export function DesktopSceneObjectsCard({ menuName }: { menuName: string }) {
             aria-label="Close scene objects"
             onClick={() => {
               if (details.current) details.current.open = false;
-              setMenu(null);
+              closeMenu();
               trigger.current?.focus({ preventScroll: true });
             }}
           >
@@ -130,7 +127,7 @@ export function DesktopSceneObjectsCard({ menuName }: { menuName: string }) {
             placeholder="Search scene objects…"
             value={query}
             onChange={(event) => {
-              setMenu(null);
+              closeMenu();
               setQuery(event.currentTarget.value);
             }}
             onKeyDown={(event) => {
@@ -141,7 +138,7 @@ export function DesktopSceneObjectsCard({ menuName }: { menuName: string }) {
               )
                 return;
               event.preventDefault();
-              setMenu(null);
+              closeMenu();
               setQuery("");
             }}
           />
@@ -173,9 +170,14 @@ export function DesktopSceneObjectsCard({ menuName }: { menuName: string }) {
             onEnter={(object) => {
               if (canFocus) enterSceneGroup(object.id, objects);
             }}
-            onOpenMenu={
+            deletion={
               canEdit && !review
-                ? (object, position) => setMenu({ id: object.id, position })
+                ? {
+                    scope: menuScope,
+                    disabled: (id) => byParent.has(id) || deletion.isPending,
+                    remove: (id) =>
+                      deletion.mutate({ type: "remove", cloudId: id }),
+                  }
                 : undefined
             }
           />
@@ -185,28 +187,6 @@ export function DesktopSceneObjectsCard({ menuName }: { menuName: string }) {
             </p>
           )}
         </div>
-        <ContextMenu
-          position={menuObject ? (menu?.position ?? null) : null}
-          onClose={() => setMenu(null)}
-          items={
-            menuObject
-              ? [
-                  {
-                    label: "Delete",
-                    destructive: true,
-                    disabled: hasChildren || deletion.isPending,
-                    onSelect: () => {
-                      if (hasChildren || deletion.isPending) return;
-                      deletion.mutate({
-                        type: "remove",
-                        cloudId: menuObject.id,
-                      });
-                    },
-                  },
-                ]
-              : []
-          }
-        />
       </aside>
     </details>
   );

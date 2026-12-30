@@ -7,11 +7,13 @@
  */
 import type { CameraProgressTrack } from './cameraProgressTrack';
 import type { FadeInTrack } from './fadeInTrack';
+import type { SecondsAimTrack } from './secondsAimTrack';
 import type { SecondsDepthOfFieldTrack } from './secondsDepthOfFieldTrack';
 import type { SecondsOrientationTrack } from './secondsOrientationTrack';
 import type { VisibilityTrack } from './visibilityTrack';
 
 export interface ProjectTimelinePatch {
+  aim?: SecondsAimTrack | 'legacy';
   camera_progress?: CameraProgressTrack | 'legacy' | null;
   depth_of_field?: SecondsDepthOfFieldTrack | 'legacy';
   /** @exclusiveMinimum 0 */

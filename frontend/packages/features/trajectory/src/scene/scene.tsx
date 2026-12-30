@@ -11,6 +11,7 @@ import {
 
 import { useSceneServices } from "@camera-path/scene-runtime/viewport/scene-services-provider";
 import { useViewportServices } from "@camera-path/scene-runtime/viewport/viewport-provider";
+import { useSceneContextMenu } from "@camera-path/scene-runtime/viewport/use-scene-context-menu";
 import { trajectoryObjectId } from "@camera-path/types/trajectory-object-id";
 import { useEffect } from "react";
 import { TrajectoryLine } from "./trajectory-line";
@@ -21,6 +22,19 @@ export function TrajectoryScene() {
   const tool = useEditorTool().activeTool;
   const canEdit = useAuth().canEdit;
   const deletion = useClearTrajectoryMutation();
+  const menu = useSceneContextMenu({
+    enabled:
+      canEdit && !readOnly && mode === "orbit" && tool === null && !!trajectory,
+    items: [
+      {
+        id: "delete",
+        label: "Delete trajectory",
+        destructive: true,
+        disabled: deletion.isPending,
+      },
+    ],
+    onSelect: () => deletion.mutate(undefined),
+  });
   const services = useSceneServices();
   const viewport = useViewportServices();
   useEffect(() => {
@@ -44,23 +58,7 @@ export function TrajectoryScene() {
       dark={services.dark}
       interactive={tool === null}
       previewSelected={readOnly ? selected : undefined}
-      onOpenMenu={
-        canEdit && !readOnly
-          ? (position) => {
-              viewport.openMenu(
-                [
-                  {
-                    destructive: true,
-                    disabled: deletion.isPending,
-                    label: "Delete trajectory",
-                    onSelect: () => deletion.mutate(undefined),
-                  },
-                ],
-                position,
-              );
-            }
-          : undefined
-      }
+      onOpenMenu={canEdit && !readOnly ? menu.openAt : undefined}
     />
   );
 }

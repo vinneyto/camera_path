@@ -7,6 +7,7 @@ export function getTimelineTrackPresence(trajectory?: CompiledTrajectory) {
   const clock = trajectory?.timeline;
   const progress = clock?.camera_progress;
   const authoredProgress = progress != null && progress !== "legacy";
+  const authoredAim = !!clock?.aim && clock.aim !== "legacy";
   const authoredOrientation =
     !!clock?.orientation && clock.orientation !== "legacy";
   const authoredFocus =
@@ -20,6 +21,7 @@ export function getTimelineTrackPresence(trajectory?: CompiledTrajectory) {
   const speed =
     !!motion && (motion.keyframes.length > 0 || motion.default_speed !== 1);
   const aim =
+    !authoredAim &&
     !!camera &&
     (camera.keyframes.length > 0 ||
       camera.default_aim.kind === "look_at_point" ||
@@ -42,6 +44,7 @@ export function getTimelineTrackPresence(trajectory?: CompiledTrajectory) {
     hasTracks:
       legacyCameraProgress ||
       authoredProgress ||
+      authoredAim ||
       authoredOrientation ||
       authoredFocus ||
       authoredVisibility ||

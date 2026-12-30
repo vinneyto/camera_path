@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { ContextMenuProvider } from "@camera-path/ui-kit/context-menu-provider";
 import { readDesktopCommentSelection } from "@camera-path/store";
 import {
   createEditorActions,
@@ -712,18 +713,20 @@ function setup({
       <EditorStoreProvider store={store}>
         <EditorActionsProvider actions={actions}>
           <QueryClientProvider client={client}>
-            <ViewportProvider>
-              <Scene
-                observePins={observePins}
-                observeProject={observeProject}
-                capture={capture}
-                captureGate={captureGate}
-                capturedMarkerX={capturedMarkerX}
-                alwaysReframe={alwaysReframe}
-                captureMetadata={captureMetadata}
-                poseX={poseX}
-              />
-            </ViewportProvider>
+            <ContextMenuProvider>
+              <ViewportProvider>
+                <Scene
+                  observePins={observePins}
+                  observeProject={observeProject}
+                  capture={capture}
+                  captureGate={captureGate}
+                  capturedMarkerX={capturedMarkerX}
+                  alwaysReframe={alwaysReframe}
+                  captureMetadata={captureMetadata}
+                  poseX={poseX}
+                />
+              </ViewportProvider>
+            </ContextMenuProvider>
           </QueryClientProvider>
         </EditorActionsProvider>
       </EditorStoreProvider>

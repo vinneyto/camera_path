@@ -8,6 +8,7 @@ import { evaluateCameraOrientation } from "./evaluate-camera-orientation";
 import { evaluateDepthOfFieldKeyframe } from "./evaluate-depth-of-field-keyframe";
 import { evaluateSpeed } from "./evaluate-speed";
 import { evaluateTrajectoryCameraPose } from "./evaluate-trajectory-camera-pose";
+import { createSecondsAimSampler } from "./create-seconds-aim-sampler";
 import { getProjectClock } from "./get-project-clock";
 import { sampleSecondsTrack } from "./sample-seconds-track";
 
@@ -42,6 +43,11 @@ function presentFocus(key: CompiledSecondsDepthOfFieldKeyframe) {
 
 export function createProjectTimeline(trajectory: CompiledTrajectory | null) {
   const clock = getProjectClock(trajectory);
+  const aimTrack = trajectory?.timeline?.aim;
+  const sampleAim =
+    trajectory && aimTrack && aimTrack !== "legacy" && aimTrack.keys.length > 0
+      ? createSecondsAimSampler(trajectory, aimTrack, clock)
+      : undefined;
   const orientationTrack = trajectory?.timeline?.orientation;
   const dofTrack = trajectory?.timeline?.depth_of_field;
   const keyedOrientation =
@@ -82,15 +88,19 @@ export function createProjectTimeline(trajectory: CompiledTrajectory | null) {
   const poseAt = (
     frame: ReturnType<typeof clock.frameAt>,
     orientation = orientationAt(frame),
-  ) =>
-    trajectory?.position_segments.length &&
-    frame.cameraProgress !== null &&
-    orientation
-      ? evaluateTrajectoryCameraPose(trajectory, frame.cameraProgress, {
+  ) => {
+    // Seconds Aim can rotate in place at the saved route's start.
+    const progress = frame.cameraProgress ?? (sampleAim ? 0 : null);
+    return trajectory?.position_segments.length &&
+      progress !== null &&
+      orientation
+      ? evaluateTrajectoryCameraPose(trajectory, progress, {
           channelPathPosition: frame.pathPosition,
+          aimBasis: sampleAim?.(frame.elapsed),
           orientation,
         })
       : null;
+  };
   return {
     ...clock,
     poseAt: (seconds: number) => poseAt(clock.frameAt(seconds)),

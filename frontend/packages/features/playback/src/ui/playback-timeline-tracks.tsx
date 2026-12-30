@@ -32,7 +32,7 @@ export function PlaybackTimelineTracks({
   const { timeline } = trajectory;
   const { duration, seekableSecondsAtLegacyProgress } =
     getProjectClock(trajectory);
-  const { camera_progress, orientation, depth_of_field } = timeline ?? {};
+  const { camera_progress, aim, orientation, depth_of_field } = timeline ?? {};
   const visibilityTracks = timeline?.visibility_tracks ?? [];
   const tracks = [
     camera_progress &&
@@ -44,6 +44,24 @@ export function PlaybackTimelineTracks({
         keys: camera_progress.keys.map((key) => ({
           ...key,
           label: `${key.progress}`,
+        })),
+      },
+    aim &&
+      aim !== "legacy" && {
+        id: "seconds-camera-aim",
+        title: "Camera Aim",
+        color: "var(--chart-orientation)",
+        disabled: false,
+        keys: aim.keys.map((key) => ({
+          ...key,
+          label:
+            key.aim.kind === "follow_path"
+              ? key.aim.direction === "backward"
+                ? "Follow backward"
+                : "Follow forward"
+              : key.target_position
+                ? "Look at scene point"
+                : "Missing scene point",
         })),
       },
     orientation &&

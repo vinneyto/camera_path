@@ -25,6 +25,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import { ContextMenuProvider } from "@camera-path/ui-kit/context-menu-provider";
 import { afterEach, expect, it, vi } from "vitest";
 import { SceneObjectsPanel } from "./scene-objects-panel";
 import { SceneObjectsToolbar } from "./scene-objects-toolbar";
@@ -186,7 +187,9 @@ async function mount({ desktop = false, guest = false } = {}) {
         <EditorStoreProvider store={store}>
           <EditorActionsProvider actions={actions}>
             <AuthProvider>
-              {desktop ? <SceneObjectsToolbar /> : <SceneObjectsPanel />}
+              <ContextMenuProvider>
+                {desktop ? <SceneObjectsToolbar /> : <SceneObjectsPanel />}
+              </ContextMenuProvider>
             </AuthProvider>
           </EditorActionsProvider>
         </EditorStoreProvider>
@@ -269,14 +272,13 @@ it("offers only Delete and protects parents even when search hides their childre
   });
   fireEvent.change(search, { target: { value: outer.name } });
   fireEvent.contextMenu(button(outer.name));
-  const deleteItem = () =>
-    screen.getByRole("menuitem", { name: "Delete" }) as HTMLButtonElement;
+  const deleteItem = () => screen.getByRole("menuitem", { name: "Delete" });
   expect(screen.getAllByRole("menuitem")).toEqual([deleteItem()]);
-  expect(deleteItem().disabled).toBe(true);
+  expect(deleteItem().getAttribute("aria-disabled")).toBe("true");
   fireEvent.change(search, { target: { value: "" } });
   fireEvent.click(button(member.name));
   fireEvent.contextMenu(button(member.name));
-  expect(deleteItem().disabled).toBe(false);
+  expect(deleteItem().getAttribute("aria-disabled")).toBeNull();
   fireEvent.click(deleteItem());
   await waitFor(() =>
     expect(screen.queryByRole("button", { name: member.name })).toBeNull(),

@@ -1,7 +1,7 @@
 "use client";
 import type { SceneObject } from "@camera-path/types/api";
 import { Folder } from "lucide-react";
-import type { ContextMenuPosition } from "@camera-path/ui-kit";
+import { ContextMenu } from "@camera-path/ui-kit";
 
 type SceneObjectTreeProps = {
   byParent: ReadonlyMap<string | null, readonly SceneObject[]>;
@@ -10,7 +10,11 @@ type SceneObjectTreeProps = {
   inScope: (id: string) => boolean;
   onSelect: (object: SceneObject, additive: boolean) => void;
   onEnter?: (object: SceneObject) => void;
-  onOpenMenu?: (object: SceneObject, position: ContextMenuPosition) => void;
+  deletion?: {
+    scope: symbol;
+    disabled: (id: string) => boolean;
+    remove: (id: string) => void;
+  };
 };
 
 export function SceneObjectTree({
@@ -20,7 +24,7 @@ export function SceneObjectTree({
   inScope,
   onSelect,
   onEnter,
-  onOpenMenu,
+  deletion,
 }: SceneObjectTreeProps) {
   const children = byParent.get(parentId);
   if (!children?.length) return null;
@@ -30,8 +34,8 @@ export function SceneObjectTree({
         parentId === null ? "space-y-1" : "ml-3 space-y-1 border-l pl-2"
       }
     >
-      {children.map((object) => (
-        <li key={object.id}>
+      {children.map((object) => {
+        const row = (
           <button
             type="button"
             aria-pressed={selectedIds.has(object.id)}
@@ -50,13 +54,6 @@ export function SceneObjectTree({
               )
                 onEnter?.(object);
             }}
-            onContextMenu={
-              onOpenMenu &&
-              ((event) => {
-                event.preventDefault();
-                onOpenMenu(object, { x: event.clientX, y: event.clientY });
-              })
-            }
           >
             {object.group && (
               <Folder aria-hidden className="mr-1 inline size-3.5" />
@@ -66,17 +63,39 @@ export function SceneObjectTree({
               <span className="ml-2 text-muted-foreground"> Hidden</span>
             )}
           </button>
-          <SceneObjectTree
-            byParent={byParent}
-            parentId={object.id}
-            selectedIds={selectedIds}
-            inScope={inScope}
-            onSelect={onSelect}
-            onEnter={onEnter}
-            onOpenMenu={onOpenMenu}
-          />
-        </li>
-      ))}
+        );
+        return (
+          <li key={object.id}>
+            {deletion ? (
+              <ContextMenu
+                activation="contextmenu"
+                scope={deletion.scope}
+                trigger={row}
+                items={[
+                  {
+                    id: "delete",
+                    label: "Delete",
+                    destructive: true,
+                    disabled: deletion.disabled(object.id),
+                  },
+                ]}
+                onSelect={() => deletion.remove(object.id)}
+              />
+            ) : (
+              row
+            )}
+            <SceneObjectTree
+              byParent={byParent}
+              parentId={object.id}
+              selectedIds={selectedIds}
+              inScope={inScope}
+              onSelect={onSelect}
+              onEnter={onEnter}
+              deletion={deletion}
+            />
+          </li>
+        );
+      })}
     </ul>
   );
 }

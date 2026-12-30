@@ -6,12 +6,14 @@
  * OpenAPI spec version: 1.0.0
  */
 import type { CameraProgressTrack } from './cameraProgressTrack';
+import type { CompiledSecondsAimTrack } from './compiledSecondsAimTrack';
 import type { CompiledSecondsDepthOfFieldTrack } from './compiledSecondsDepthOfFieldTrack';
 import type { FadeInTrack } from './fadeInTrack';
 import type { SecondsOrientationTrack } from './secondsOrientationTrack';
 import type { VisibilityTrack } from './visibilityTrack';
 
 export interface CompiledProjectTimeline {
+  aim?: CompiledSecondsAimTrack | 'legacy';
   camera_progress?: CameraProgressTrack | 'legacy' | null;
   depth_of_field?: CompiledSecondsDepthOfFieldTrack | 'legacy';
   /** @exclusiveMinimum 0 */

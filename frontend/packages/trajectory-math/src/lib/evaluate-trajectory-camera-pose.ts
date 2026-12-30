@@ -20,13 +20,27 @@ export function evaluateTrajectoryCameraPose(
   pathPosition: number,
   {
     channelPathPosition = pathPosition,
+    aimBasis: suppliedBasis,
     orientation = evaluateCameraOrientation(trajectory, channelPathPosition),
   }: {
     channelPathPosition?: number;
+    aimBasis?: Quaternion;
     orientation?: CameraOrientation;
   } = {},
 ): TrajectoryCameraPose {
   const sample = locateOnPath(trajectory, pathPosition);
+  if (suppliedBasis) {
+    const quaternion = applyCameraOrientation(
+      suppliedBasis.clone(),
+      orientation,
+    );
+    return {
+      position: sample.position,
+      aimBasis: suppliedBasis,
+      quaternion,
+      up: new Vector3(0, 1, 0).applyQuaternion(quaternion),
+    };
+  }
   const direction = evaluateAim(trajectory, channelPathPosition, pathPosition);
   if (direction.lengthSq() === 0) direction.copy(sample.tangent);
   if (direction.lengthSq() === 0) direction.set(0, 0, -1);
