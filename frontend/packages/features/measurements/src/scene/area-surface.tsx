@@ -78,6 +78,7 @@ export function AreaSurface({
         viewportTimelineVisibilityDependents.set(object, {
           id: timelineTargetId,
           authoredVisible: true,
+          opacityMaterial: object.material,
         });
     }
     scene.add(fill, outline);

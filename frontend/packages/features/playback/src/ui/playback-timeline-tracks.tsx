@@ -92,6 +92,16 @@ export function PlaybackTimelineTracks({
               : "Center-weighted",
         })),
       },
+    ...(timeline?.explode_tracks ?? []).map((track) => ({
+      id: `explode-${track.target.id}`,
+      title: "Explode",
+      color: "var(--chart-orientation)",
+      disabled: track.enabled === false,
+      keys: track.keys.map((key) => ({
+        ...key,
+        label: `${key.spread_metres} m spread`,
+      })),
+    })),
     ...(timeline?.drop_in_tracks ?? []).map((track) => ({
       id: `drop-in-${track.target.id}`,
       title: "Drop-in",
@@ -131,6 +141,27 @@ export function PlaybackTimelineTracks({
             track.start_seconds + track.duration_seconds,
           ),
           label: "Authored opacity",
+        },
+      ],
+    })),
+    ...(timeline?.fade_out_tracks ?? []).map((track) => ({
+      id: `fade-out-${track.target.kind}-${track.target.id}`,
+      title: "Fade-out",
+      color: "var(--app-accent)",
+      disabled: track.enabled === false,
+      keys: [
+        {
+          id: "start",
+          time_seconds: track.start_seconds,
+          label: "Authored opacity",
+        },
+        {
+          id: "end",
+          time_seconds: Math.min(
+            duration,
+            track.start_seconds + track.duration_seconds,
+          ),
+          label: "Transparent",
         },
       ],
     })),

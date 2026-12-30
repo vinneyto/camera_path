@@ -32,6 +32,33 @@ try {
         ([mode, glass]) => window.probe(mode, glass),
         [mode, glass],
       );
+    const annotations = await page.evaluate(() => window.measureAnnotations());
+    const factors = [0, 0.5, 1, 0.5, 0, 0.5];
+    for (const [index, { geometry, badges }] of annotations.entries()) {
+      const factor = factors[index];
+      assert.deepEqual(badges, Array(3).fill([factor === 0, factor]));
+      for (const [channel, sum] of geometry.entries()) {
+        const opaque = annotations[2].geometry[channel];
+        assert.ok(opaque > 500, JSON.stringify({ renderer, annotations }));
+        if (factor === 0)
+          assert.equal(sum, 0, JSON.stringify({ renderer, annotations }));
+        else if (factor < 1)
+          assert.ok(
+            sum > 0 && sum < opaque,
+            JSON.stringify({ renderer, annotations }),
+          );
+      }
+    }
+    assert.deepEqual(
+      annotations[1],
+      annotations[3],
+      `${renderer}: same envelope on fade-in and fade-out`,
+    );
+    assert.deepEqual(
+      annotations[1],
+      annotations[5],
+      `${renderer}: same envelope after backward seek`,
+    );
     const opaque = await run("OPAQUE");
     const mask = await run("MASK");
     const blend = await run("BLEND");
@@ -43,7 +70,9 @@ try {
     );
     const glass = renderer === "webgl" ? await run("OPAQUE", true) : undefined;
     if (glass) assert.ok(glass[1][0] > 25 && glass[1][0] < glass[0][0] - 15);
-    console.log({ renderer, opaque, mask, blend, glass });
+    console.log(
+      JSON.stringify({ renderer, annotations, opaque, mask, blend, glass }),
+    );
     await page.close();
   }
 } finally {

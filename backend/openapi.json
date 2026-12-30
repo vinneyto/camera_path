@@ -363,6 +363,32 @@
         "title": "AnchorUpdate",
         "type": "object"
       },
+      "AnnotationFadeTarget": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "text_label",
+              "distance_measurement",
+              "area_measurement"
+            ],
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "id"
+        ],
+        "title": "AnnotationFadeTarget",
+        "type": "object"
+      },
       "ApiKeyCreate": {
         "additionalProperties": false,
         "properties": {
@@ -3438,12 +3464,28 @@
             "title": "Duration Seconds",
             "type": "number"
           },
+          "explode_tracks": {
+            "items": {
+              "$ref": "#/components/schemas/ExplodeTrack"
+            },
+            "maxItems": 512,
+            "title": "Explode Tracks",
+            "type": "array"
+          },
           "fade_in_tracks": {
             "items": {
               "$ref": "#/components/schemas/FadeInTrack"
             },
             "maxItems": 512,
             "title": "Fade In Tracks",
+            "type": "array"
+          },
+          "fade_out_tracks": {
+            "items": {
+              "$ref": "#/components/schemas/FadeOutTrack"
+            },
+            "maxItems": 512,
+            "title": "Fade Out Tracks",
             "type": "array"
           },
           "orientation": {
@@ -3468,6 +3510,15 @@
             "title": "Stale Drop In Tracks",
             "type": "array"
           },
+          "stale_explode_tracks": {
+            "items": {
+              "$ref": "#/components/schemas/ExplodeTrack"
+            },
+            "maxItems": 512,
+            "readOnly": true,
+            "title": "Stale Explode Tracks",
+            "type": "array"
+          },
           "stale_fade_in_tracks": {
             "items": {
               "$ref": "#/components/schemas/FadeInTrack"
@@ -3475,6 +3526,15 @@
             "maxItems": 512,
             "readOnly": true,
             "title": "Stale Fade In Tracks",
+            "type": "array"
+          },
+          "stale_fade_out_tracks": {
+            "items": {
+              "$ref": "#/components/schemas/FadeOutTrack"
+            },
+            "maxItems": 512,
+            "readOnly": true,
+            "title": "Stale Fade Out Tracks",
             "type": "array"
           },
           "stale_visibility_tracks": {
@@ -4848,6 +4908,106 @@
         "title": "ErrorResponse",
         "type": "object"
       },
+      "ExplodeKeyframe": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Id",
+            "type": "string"
+          },
+          "interpolation_to_next": {
+            "default": "linear",
+            "enum": [
+              "smoothstep",
+              "linear",
+              "hold"
+            ],
+            "title": "Interpolation To Next",
+            "type": "string"
+          },
+          "spread_metres": {
+            "minimum": 0.0,
+            "title": "Spread Metres",
+            "type": "number"
+          },
+          "time_seconds": {
+            "minimum": 0.0,
+            "title": "Time Seconds",
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "time_seconds",
+          "spread_metres"
+        ],
+        "title": "ExplodeKeyframe",
+        "type": "object"
+      },
+      "ExplodeTrack": {
+        "additionalProperties": false,
+        "description": "Animate the world-space radial spread of a saved scene group.",
+        "properties": {
+          "enabled": {
+            "default": true,
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "keys": {
+            "items": {
+              "$ref": "#/components/schemas/ExplodeKeyframe"
+            },
+            "maxItems": 4096,
+            "title": "Keys",
+            "type": "array"
+          },
+          "kind": {
+            "const": "explode",
+            "title": "Kind",
+            "type": "string"
+          },
+          "target": {
+            "$ref": "#/components/schemas/GroupEffectTarget"
+          }
+        },
+        "required": [
+          "target",
+          "kind",
+          "keys"
+        ],
+        "title": "ExplodeTrack",
+        "type": "object"
+      },
+      "FadeInTarget": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "placement",
+              "group",
+              "text_label",
+              "distance_measurement",
+              "area_measurement"
+            ],
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "id"
+        ],
+        "title": "FadeInTarget",
+        "type": "object"
+      },
       "FadeInTrack": {
         "additionalProperties": false,
         "description": "Fade from transparent to each mesh material's authored opacity.",
@@ -4873,7 +5033,7 @@
             "type": "number"
           },
           "target": {
-            "$ref": "#/components/schemas/ObjectEffectTarget"
+            "$ref": "#/components/schemas/FadeInTarget"
           }
         },
         "required": [
@@ -4883,6 +5043,43 @@
           "kind"
         ],
         "title": "FadeInTrack",
+        "type": "object"
+      },
+      "FadeOutTrack": {
+        "additionalProperties": false,
+        "description": "Fade a native annotation from its authored opacity to transparent.",
+        "properties": {
+          "duration_seconds": {
+            "exclusiveMinimum": 0.0,
+            "title": "Duration Seconds",
+            "type": "number"
+          },
+          "enabled": {
+            "default": true,
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "kind": {
+            "const": "fade_out",
+            "title": "Kind",
+            "type": "string"
+          },
+          "start_seconds": {
+            "minimum": 0.0,
+            "title": "Start Seconds",
+            "type": "number"
+          },
+          "target": {
+            "$ref": "#/components/schemas/AnnotationFadeTarget"
+          }
+        },
+        "required": [
+          "target",
+          "start_seconds",
+          "duration_seconds",
+          "kind"
+        ],
+        "title": "FadeOutTrack",
         "type": "object"
       },
       "Failure": {
@@ -5108,6 +5305,28 @@
             "$ref": "#/components/schemas/ImageAssetRef"
           }
         }
+      },
+      "GroupEffectTarget": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "const": "group",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "id"
+        ],
+        "title": "GroupEffectTarget",
+        "type": "object"
       },
       "HTTPValidationError": {
         "properties": {
@@ -7109,9 +7328,19 @@
       },
       "ProjectTimelineCapability": {
         "properties": {
+          "annotation_fade_tracks": {
+            "const": true,
+            "title": "Annotation Fade Tracks",
+            "type": "boolean"
+          },
           "drop_in_tracks": {
             "const": true,
             "title": "Drop In Tracks",
+            "type": "boolean"
+          },
+          "explode_tracks": {
+            "const": true,
+            "title": "Explode Tracks",
             "type": "boolean"
           },
           "fade_in_tracks": {
@@ -7145,8 +7374,10 @@
           "version",
           "visibility_tracks",
           "native_visibility_tracks",
+          "annotation_fade_tracks",
           "fade_in_tracks",
           "drop_in_tracks",
+          "explode_tracks",
           "seconds_camera_aim"
         ],
         "title": "ProjectTimelineCapability",
@@ -7209,6 +7440,15 @@
             "title": "Duration Seconds",
             "type": "number"
           },
+          "explode_tracks": {
+            "description": "Replace Explode tracks; omit to keep them or send [] to clear.",
+            "items": {
+              "$ref": "#/components/schemas/ExplodeTrack"
+            },
+            "maxItems": 512,
+            "title": "Explode Tracks",
+            "type": "array"
+          },
           "fade_in_tracks": {
             "description": "Replace all fade-in tracks; omit to keep them or send [] to clear.",
             "items": {
@@ -7216,6 +7456,15 @@
             },
             "maxItems": 512,
             "title": "Fade In Tracks",
+            "type": "array"
+          },
+          "fade_out_tracks": {
+            "description": "Replace all annotation fade-out tracks; omit to retain them.",
+            "items": {
+              "$ref": "#/components/schemas/FadeOutTrack"
+            },
+            "maxItems": 512,
+            "title": "Fade Out Tracks",
             "type": "array"
           },
           "orientation": {

@@ -1,5 +1,9 @@
+import { ViewportTimelineFrame } from "@camera-path/scene-runtime/viewport/viewport-timeline-frame";
+import { viewportTimelinePlacements } from "@camera-path/scene-runtime/viewport/viewport-timeline-placements";
+import { Group, PerspectiveCamera, Scene } from "three";
 import { describe, expect, it, vi } from "vitest";
 import type { SceneObject, VisibilityTrack } from "@camera-path/types/api";
+import { readExplodeVisibleMembers } from "./read-explode-visible-members";
 import { readViewportTimelineVisibility } from "./read-viewport-timeline-visibility";
 
 const placement: SceneObject = {
@@ -166,3 +170,174 @@ describe("revision-paired viewport visibility", () => {
     }
   });
 });
+
+it("keeps only branches with overlapping authored visibility, including the endpoint", () => {
+  const branch = { ...group, parent_id: null };
+  const part = { ...placement, parent_id: branch.id, visible: false };
+  const hiddenAtStart = { ...part, id: "hide-at-zero", visible: true };
+  const objects = [part, hiddenAtStart, branch];
+  const hideAtZero = {
+    ...track,
+    enabled: true,
+    target: { kind: "placement" as const, id: hiddenAtStart.id },
+    keys: [{ id: "zero", time_seconds: 0, value: false }],
+  };
+  const revealPart = {
+    ...track,
+    enabled: true,
+    keys: [{ id: "reveal", time_seconds: 3, value: true }],
+  };
+  const closeBranch = {
+    ...groupTrack,
+    enabled: true,
+    keys: [{ id: "close", time_seconds: 3, value: false }],
+  };
+  expect(
+    readExplodeVisibleMembers(objects, [revealPart, hideAtZero], 3),
+  ).toEqual(new Set([branch.id, part.id]));
+  expect(
+    readExplodeVisibleMembers(
+      objects,
+      [revealPart, hideAtZero, closeBranch],
+      3,
+    ),
+  ).toEqual(new Set([branch.id]));
+});
+
+it.each([true, false])(
+  "centers Explode without hidden bounds (group authored visible: %s)",
+  (visible) => {
+    const authoredGroup = { ...group, visible };
+    const subgroup = { ...group, id: "subgroup", parent_id: group.id };
+    const left = { ...placement, id: "left", parent_id: group.id };
+    const right = { ...placement, id: "right", parent_id: subgroup.id };
+    const hidden = {
+      ...placement,
+      id: "hidden",
+      parent_id: group.id,
+      visible: false,
+    };
+    const objects = [authoredGroup, subgroup, left, right, hidden];
+    const input: Parameters<typeof readViewportTimelineVisibility>[0] = {
+      ...scope,
+      saved: objects,
+      displayed: objects,
+      trajectory: {
+        ...scope.trajectory,
+        timeline: {
+          duration_seconds: 3,
+          visibility_tracks: [
+            ...(visible
+              ? []
+              : [
+                  {
+                    ...groupTrack,
+                    keys: [{ id: "show", time_seconds: 1, value: true }],
+                  },
+                ]),
+            {
+              ...groupTrack,
+              target: { kind: "group", id: subgroup.id },
+              keys: [
+                { id: "hide-subgroup", time_seconds: 2, value: false },
+                { id: "show-subgroup", time_seconds: 3, value: true },
+              ],
+            },
+          ],
+          explode_tracks: [
+            {
+              kind: "explode",
+              target: { kind: "group", id: group.id },
+              keys: [
+                { id: "assembled", time_seconds: 0, spread_metres: 0 },
+                { id: "spread", time_seconds: 1, spread_metres: 2 },
+              ],
+            },
+          ],
+        },
+      },
+      bounds: {
+        left: { center: [-1, 0, 0], radius: 0.5 },
+        right: { center: [1, 0, 0], radius: 0.5 },
+        hidden: { center: [100, 0, 0], radius: 0.5 },
+      },
+    };
+    let source = readViewportTimelineVisibility(input);
+
+    const scene = new Scene();
+    const camera = new PerspectiveCamera();
+    const mount = (id: string, x: number, visible: boolean) => {
+      const object = new Group();
+      object.position.x = x;
+      object.visible = visible;
+      viewportTimelinePlacements.set(object, id);
+      scene.add(object);
+      return object;
+    };
+    const a = mount(left.id, -1, visible);
+    const b = mount(right.id, 1, visible);
+    const control = mount(hidden.id, 100, false);
+    scene.updateMatrixWorld(true);
+    const owner = new ViewportTimelineFrame(scene, {
+      container: null,
+      createCloud: () => {
+        throw new Error("No cloud in this test");
+      },
+      createHighlightVolume: () => {
+        throw new Error("No highlight in this test");
+      },
+      dispose: vi.fn(),
+      invalidate: vi.fn(),
+    });
+    const seek = (elapsedSeconds: number, draw: () => void) => {
+      const render = vi.fn(draw);
+      expect(
+        owner.submit({
+          source,
+          elapsedSeconds,
+          camera,
+          draw: render,
+          canDraw: () => true,
+          capture: false,
+        }),
+      ).toBe(true);
+      expect(render).toHaveBeenCalledOnce();
+    };
+    const assertAssembled = () => {
+      expect([a.visible, b.visible, control.visible]).toEqual([
+        visible,
+        visible,
+        false,
+      ]);
+      expect([a.matrixWorld.elements[12], b.matrixWorld.elements[12]]).toEqual([
+        -1, 1,
+      ]);
+    };
+    seek(0, assertAssembled);
+    const assertSpread = () => {
+      expect([a.visible, b.visible, control.visible]).toEqual([
+        true,
+        true,
+        false,
+      ]);
+      expect([a.matrixWorld.elements[12], b.matrixWorld.elements[12]]).toEqual([
+        -3, 3,
+      ]);
+    };
+    seek(1, assertSpread);
+    seek(2, () => {
+      expect([a.visible, b.visible]).toEqual([true, false]);
+      expect(a.matrixWorld.elements[12]).toBe(-3);
+    });
+    seek(3, assertSpread);
+    seek(1, assertSpread);
+    // A stale bound for an unshowable placement can arrive or disappear without recentering.
+    source = readViewportTimelineVisibility({
+      ...input,
+      bounds: { left: input.bounds!.left, right: input.bounds!.right },
+    });
+    seek(1, assertSpread);
+    seek(0, assertAssembled);
+    owner.reset();
+  },
+);
