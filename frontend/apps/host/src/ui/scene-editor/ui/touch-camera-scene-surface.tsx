@@ -10,10 +10,12 @@ import {
   useMobilePointSelection,
   usePlaybackState,
   useSceneReviewActive,
+  useTouchCameraLook,
 } from "@camera-path/store";
 import { getProjectClock } from "@camera-path/trajectory-math";
-import type { ReactNode } from "react";
+import { useLayoutEffect, type ReactNode } from "react";
 import { SceneInputSurface } from "./scene-input-surface";
+import { useTouchCameraGestures } from "./use-touch-camera-gestures";
 import { useTouchCameraScroll } from "./use-touch-camera-scroll";
 
 const PIXELS_PER_SECOND = 72;
@@ -34,20 +36,27 @@ export function TouchCameraSceneSurface({
   const review = useSceneReviewActive();
   const { trajectory } = useDisplayedTrajectory();
   const { elapsed, playing, touchRoute } = usePlaybackState();
-  const { getTouchScrollEpoch, scrollTouchCamera, setPlaying } =
-    useEditorActions();
+  const looking = useTouchCameraLook() !== null;
+  const {
+    getTouchScrollEpoch,
+    scrollTouchCamera,
+    setPlaying,
+    toggleTouchCameraLook,
+    endTouchCameraLook,
+    moveTouchCameraLook,
+  } = useEditorActions();
   const allowed = useSceneWriteGuard();
   const clock = getProjectClock(trajectory ?? null);
-  const enabled =
+  const eligible =
     mobile &&
     cameraMode === "trajectory" &&
     !recording &&
     !review &&
     activeTool === null &&
-    !mobilePoint &&
     !!trajectory?.position_segments.length &&
     clock.duration > 0 &&
     clock.frameAt(0).cameraProgress !== null;
+  const enabled = eligible && !mobilePoint && !looking;
   const range = Math.ceil(clock.duration * PIXELS_PER_SECOND);
   const progress =
     touchRoute &&
@@ -73,26 +82,37 @@ export function TouchCameraSceneSurface({
     },
   });
 
+  useTouchCameraGestures({
+    scroller: scroll.ref,
+    scope: clock,
+    eligible: eligible && !mobilePoint,
+    looking,
+    onContact: retire,
+    onTouchStart: () => {
+      if (playing && allowed()) setPlaying(false);
+    },
+    onToggle: () => {
+      if (allowed()) toggleTouchCameraLook();
+    },
+    onLook: (yaw, pitch) => {
+      if (allowed()) moveTouchCameraLook(yaw, pitch);
+    },
+  });
+
+  useLayoutEffect(() => {
+    if (looking && !eligible) endTouchCameraLook();
+  }, [eligible, endTouchCameraLook, looking]);
+
   return (
     <div
       {...scroll}
+      data-touch-camera-look={looking || undefined}
       data-touch-camera-scroll={enabled || undefined}
       className={
         enabled
           ? "h-full w-full overscroll-contain overflow-y-auto touch-pan-y [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
           : "h-full w-full"
       }
-      onPointerDownCapture={(event) => {
-        retire();
-        if (
-          enabled &&
-          playing &&
-          event.pointerType === "touch" &&
-          event.target instanceof HTMLCanvasElement &&
-          allowed()
-        )
-          setPlaying(false);
-      }}
     >
       <div className={enabled ? "sticky top-0 h-full w-full" : "h-full w-full"}>
         <SceneInputSurface recording={recording} panY={enabled}>

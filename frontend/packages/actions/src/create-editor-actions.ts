@@ -22,6 +22,7 @@ import { createSceneReviewActions } from "./create-scene-review-actions";
 import { readPreviewTrajectory } from "@camera-path/store/read-preview-trajectory";
 import { hasProjectCameraView } from "@camera-path/trajectory-math";
 import { trajectoryObjectId } from "@camera-path/types/trajectory-object-id";
+const TOUCH_LOOK_PITCH_LIMIT = Math.PI / 2 - 0.001;
 /** Stable, ordinary Zustand actions, owned by the same project lifetime as the store. */
 export function createEditorActions(store: EditorStoreApi) {
   let touchScrollEpoch = 0;
@@ -470,7 +471,8 @@ export function createEditorActions(store: EditorStoreApi) {
     setCameraMode: (cameraMode: CameraMode) =>
       store.setState((state) => {
         if (state.sceneReview) return state;
-        if (cameraMode === "orbit") return { camera: { cameraMode } };
+        if (cameraMode === "orbit")
+          return { camera: { cameraMode }, touchCameraLook: null };
         const preview = readPreviewTrajectory(state);
         if (preview && !hasProjectCameraView(preview)) return state;
         const selection = enteringTrajectorySelection(state);
@@ -481,6 +483,54 @@ export function createEditorActions(store: EditorStoreApi) {
           sceneInteraction: {
             ...selection.sceneInteraction,
             hoveredObjectId: null,
+          },
+        };
+      }),
+    toggleTouchCameraLook: () =>
+      store.setState((state) => {
+        if (
+          state.camera.cameraMode !== "trajectory" ||
+          state.sceneReview ||
+          state.tool.activeTool ||
+          state.mobilePointSelection
+        )
+          return state;
+        touchScrollEpoch++;
+        return {
+          touchCameraLook: state.touchCameraLook
+            ? null
+            : { entry: {}, originPitch: null, yaw: 0, pitch: 0 },
+          playback: { ...state.playback, playing: false },
+        };
+      }),
+    endTouchCameraLook: () => store.setState({ touchCameraLook: null }),
+    setTouchCameraLookOrigin: (entry: object, originPitch: number) =>
+      store.setState((state) => {
+        const look = state.touchCameraLook;
+        return look?.entry === entry
+          ? { touchCameraLook: { ...look, originPitch } }
+          : state;
+      }),
+    moveTouchCameraLook: (yaw: number, pitch: number) =>
+      store.setState((state) => {
+        const look = state.touchCameraLook;
+        if (
+          !look ||
+          look.originPitch === null ||
+          state.mobilePointSelection ||
+          state.sceneReview ||
+          state.tool.activeTool ||
+          state.camera.cameraMode !== "trajectory"
+        )
+          return state;
+        const origin = look.originPitch;
+        const min = Math.min(0, -TOUCH_LOOK_PITCH_LIMIT - origin);
+        const max = Math.max(0, TOUCH_LOOK_PITCH_LIMIT - origin);
+        return {
+          touchCameraLook: {
+            ...look,
+            yaw: look.yaw + yaw,
+            pitch: Math.max(min, Math.min(max, look.pitch + pitch)),
           },
         };
       }),
@@ -740,6 +790,7 @@ export function createEditorActions(store: EditorStoreApi) {
     resetPlayback: () => {
       touchScrollEpoch++;
       store.setState({
+        touchCameraLook: null,
         playback: { elapsed: 0, pathPosition: 0, playing: false },
       });
     },
@@ -748,9 +799,15 @@ export function createEditorActions(store: EditorStoreApi) {
       source: "seek" | "sync" = "seek",
     ) =>
       store.setState((state) => {
-        if (source === "sync" && state.playback.touchRoute) return state;
+        if (
+          state.sceneReview ||
+          (source === "sync" &&
+            (state.playback.touchRoute || state.touchCameraLook))
+        )
+          return state;
         touchScrollEpoch++;
         return {
+          touchCameraLook: null,
           playback: { playing: state.playback.playing, pathPosition, elapsed },
         };
       }),
@@ -765,6 +822,7 @@ export function createEditorActions(store: EditorStoreApi) {
         epoch !== touchScrollEpoch ||
         state.camera.cameraMode !== "trajectory" ||
         state.sceneReview ||
+        state.touchCameraLook ||
         state.tool.activeTool ||
         state.mobilePointSelection
       )
@@ -795,15 +853,19 @@ export function createEditorActions(store: EditorStoreApi) {
       });
       return store.getState().playback.playing;
     },
-    setPlaying: (playing: boolean) =>
+    setPlaying: (
+      playing: boolean,
+      restartAt?: { pathPosition: number; elapsed: number },
+    ) =>
       store.setState((state) => {
         if (state.sceneReview) return state;
         if (!playing) return { playback: { ...state.playback, playing } };
         touchScrollEpoch++;
-        const { elapsed, pathPosition } = state.playback;
+        const { elapsed, pathPosition } = restartAt ?? state.playback;
         return {
           ...enteringTrajectorySelection(state),
           playback: { elapsed, pathPosition, playing },
+          touchCameraLook: null,
           ...(state.tool.activeTool === "comment"
             ? { tool: { ...state.tool, activeTool: null } }
             : {}),
