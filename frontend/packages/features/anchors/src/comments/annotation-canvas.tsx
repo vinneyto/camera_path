@@ -29,7 +29,14 @@ export function AnnotationCanvas({
 }: AnnotationCanvasProps) {
   const backdrop = useRef<HTMLDivElement>(null);
   const marks = useRef<HTMLCanvasElement>(null);
-  const pointer = useRef<{ id: number; rect: DOMRect } | null>(null);
+  const pointer = useRef<{
+    id: number;
+    rect: DOMRect;
+    x: number;
+    y: number;
+    time: number;
+    width: number;
+  } | null>(null);
   useLayoutEffect(() => {
     const host = backdrop.current;
     host?.appendChild(frame.pixels);
@@ -83,9 +90,20 @@ export function AnnotationCanvas({
       return;
     const rect = event.currentTarget.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return;
-    pointer.current = { id: event.pointerId, rect };
+    const width =
+      event.pointerType === "pen" && event.pressure > 0
+        ? 0.25 + 0.75 * Math.sqrt(event.pressure)
+        : 0.8;
+    pointer.current = {
+      id: event.pointerId,
+      rect,
+      x: event.clientX,
+      y: event.clientY,
+      time: event.timeStamp,
+      width,
+    };
     event.currentTarget.setPointerCapture(event.pointerId);
-    startStroke(location(event, rect));
+    startStroke(location(event, rect), width);
   }
 
   function move(event: PointerEvent<HTMLCanvasElement>) {
@@ -106,7 +124,28 @@ export function AnnotationCanvas({
       finishStroke();
       return;
     }
-    extendStroke(location(event, rect));
+    const distance = Math.hypot(
+      event.clientX - active.x,
+      event.clientY - active.y,
+    );
+    if (!distance) return;
+    const stylus = event.pointerType === "pen" && event.pressure > 0;
+    const elapsed = Math.max(1, event.timeStamp - active.time);
+    const target = stylus
+      ? 0.25 + 0.75 * Math.sqrt(event.pressure)
+      : 0.25 + 0.75 / (1 + distance / elapsed);
+    const weight = 1 - Math.exp(-Math.max(distance, elapsed / 4) / 8);
+    const width =
+      Math.round((active.width + (target - active.width) * weight) * 1000) /
+      1000;
+    pointer.current = {
+      ...active,
+      x: event.clientX,
+      y: event.clientY,
+      time: event.timeStamp,
+      width,
+    };
+    extendStroke(location(event, rect), width);
   }
 
   function finish(event: PointerEvent<HTMLCanvasElement>) {

@@ -1799,6 +1799,8 @@ function mockScreenshot() {
         beginPath: noop,
         arc: noop,
         fill: noop,
+        moveTo: noop,
+        lineTo: noop,
       } as unknown as CanvasRenderingContext2D;
     });
   const png = vi
@@ -4624,7 +4626,7 @@ it("switches independent histories and drafts and never displays cached editor r
 });
 
 function stubScreenshotRaster() {
-  const lineTo = vi.fn();
+  const arc = vi.fn();
   const clearRect = vi.fn();
   const noop = () => undefined;
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(
@@ -4637,10 +4639,10 @@ function stubScreenshotRaster() {
         restore: noop,
         setTransform: noop,
         beginPath: noop,
-        arc: noop,
+        arc,
         fill: noop,
         moveTo: noop,
-        lineTo,
+        lineTo: noop,
         stroke: noop,
       } as unknown as CanvasRenderingContext2D;
     },
@@ -4648,7 +4650,7 @@ function stubScreenshotRaster() {
   vi.spyOn(HTMLCanvasElement.prototype, "toDataURL").mockReturnValue(
     "data:image/png;base64,AAAA",
   );
-  return { lineTo, clearRect };
+  return { arc, clearRect };
 }
 
 it("sends an unmarked screenshot only after entering a nonblank comment", async () => {
@@ -4678,7 +4680,7 @@ it("sends an unmarked screenshot only after entering a nonblank comment", async 
 });
 
 it("undoes and redoes whole strokes, then exports only the new drawing branch", async () => {
-  const { lineTo, clearRect } = stubScreenshotRaster();
+  const { arc, clearRect } = stubScreenshotRaster();
   const test = setup({ capture: true });
   test.create();
   type("Screenshot with drawing");
@@ -4718,19 +4720,22 @@ it("undoes and redoes whole strokes, then exports only the new drawing branch", 
   expect(undo.disabled).toBe(false);
   expect(redo.disabled).toBe(true);
 
-  lineTo.mockClear();
+  arc.mockClear();
   clearRect.mockClear();
   fireEvent.click(undo);
   expect(clearRect).toHaveBeenCalled();
-  expect(lineTo.mock.calls).toEqual([
+  expect(arc.mock.calls.map(([x, y]) => [x, y])).toEqual([
+    [50, 30],
     [75, 60],
     [100, 90],
   ]);
-  lineTo.mockClear();
+  arc.mockClear();
   fireEvent.click(redo);
-  expect(lineTo.mock.calls).toEqual([
+  expect(arc.mock.calls.map(([x, y]) => [x, y])).toEqual([
+    [50, 30],
     [75, 60],
     [100, 90],
+    [150, 30],
     [175, 60],
     [200, 90],
   ]);
@@ -4741,17 +4746,24 @@ it("undoes and redoes whole strokes, then exports only the new drawing branch", 
   finish(300);
   expect(redo.disabled).toBe(true);
 
-  lineTo.mockClear();
+  arc.mockClear();
   fireEvent.click(send());
-  expect(lineTo.mock.calls).toEqual([
+  expect(arc.mock.calls.map(([x, y]) => [x, y])).toEqual([
+    [50, 30],
     [75, 60],
     [100, 90],
+    [250, 30],
     [275, 60],
     [300, 90],
   ]);
   await waitFor(() => expect(test.writes).toHaveLength(1));
   expect(test.writes[0].body.annotation?.strokes).toMatchObject([
     {
+      width_factors: [
+        expect.any(Number),
+        expect.any(Number),
+        expect.any(Number),
+      ],
       points: [
         [0.1, 0.1],
         [0.15, 0.2],
@@ -4759,6 +4771,11 @@ it("undoes and redoes whole strokes, then exports only the new drawing branch", 
       ],
     },
     {
+      width_factors: [
+        expect.any(Number),
+        expect.any(Number),
+        expect.any(Number),
+      ],
       points: [
         [0.5, 0.1],
         [0.55, 0.2],
@@ -4859,6 +4876,8 @@ it.each(["network", "stale"] as const)(
           beginPath: noop,
           arc: noop,
           fill: noop,
+          moveTo: noop,
+          lineTo: noop,
         } as unknown as CanvasRenderingContext2D;
       },
     );
@@ -5242,6 +5261,8 @@ it.each([false, true])(
               beginPath: noop,
               arc: noop,
               fill: noop,
+              moveTo: noop,
+              lineTo: noop,
             } as unknown as CanvasRenderingContext2D;
           },
         );

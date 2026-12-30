@@ -53,6 +53,20 @@ class CommentStroke(BaseModel):
     width_css_px: FiniteFloat = Field(gt=0, le=64, strict=True)
     points: list[tuple[Unit, Unit]] = Field(min_length=1, max_length=2048)
 
+    width_factors: list[Unit] | None = Field(
+        default=None,
+        min_length=1,
+        max_length=2048,
+        exclude_if=lambda value: value is None,
+        description="Optional brush width multipliers, one per point in draw order.",
+    )
+
+    @model_validator(mode="after")
+    def check_width_factors(self):
+        if self.width_factors is not None and len(self.width_factors) != len(self.points):
+            raise ValueError("Annotation brush widths must match the number of points")
+        return self
+
 
 class CommentAnnotationReplay(BaseModel):
     model_config = ConfigDict(extra="forbid")

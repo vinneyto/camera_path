@@ -62,15 +62,20 @@ export function useCommentAnnotation(selection: object, onEdit: () => void) {
     8192 - strokes.reduce((count, stroke) => count + stroke.points.length, 0);
   const canStartStroke = !draft && strokes.length < 128 && remainingPoints > 0;
 
-  function startStroke(point: [number, number]) {
+  function startStroke(point: [number, number], width: number) {
     edit();
     setHistory((previous) => ({
       ...previous,
-      draft: { color: "#ff3e86", width_css_px: 4, points: [point] },
+      draft: {
+        color: "#ff3e86",
+        width_css_px: 4,
+        points: [point],
+        width_factors: [width],
+      },
     }));
   }
 
-  function extendStroke(point: [number, number]) {
+  function extendStroke(point: [number, number], width: number) {
     setHistory((previous) => {
       const current = previous.draft;
       const last = current?.points.at(-1);
@@ -83,7 +88,11 @@ export function useCommentAnnotation(selection: object, onEdit: () => void) {
         return previous;
       return {
         ...previous,
-        draft: { ...current, points: [...current.points, point] },
+        draft: {
+          ...current,
+          points: [...current.points, point],
+          width_factors: [...(current.width_factors ?? []), width],
+        },
       };
     });
   }
