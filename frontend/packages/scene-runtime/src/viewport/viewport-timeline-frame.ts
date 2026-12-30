@@ -7,9 +7,12 @@ import { createTimelineFrameRuntime } from "@camera-path/trajectory-math";
 import { evaluateTimelineVisibility } from "@camera-path/trajectory-math/lib/evaluate-timeline-visibility";
 import { sampleMeshGroupFadeIn } from "@camera-path/trajectory-math/lib/sample-mesh-group-fade-in";
 import { sampleDirectionalDrop } from "@camera-path/trajectory-math/lib/sample-directional-drop";
+import { evaluateGroupExplode } from "@camera-path/trajectory-math/lib/evaluate-group-explode";
 import type {
   DropInTrack,
+  ExplodeTrack,
   FadeInTrack,
+  FadeOutTrack,
   SceneObject,
 } from "@camera-path/types/api";
 import type { TimelinePresentationSource } from "@camera-path/types/timeline-presentation";
@@ -29,16 +32,31 @@ import { publishTimelineBadges } from "./publish-timeline-badges";
 import { withViewportTimelineVisibilityDependents } from "./with-viewport-timeline-visibility-dependents";
 import { resolveViewportTimelineVisibility } from "./resolve-viewport-timeline-visibility";
 
+import { resolveAnnotationOpacity } from "./resolve-annotation-opacity";
 import { resolveViewportOpacity } from "./resolve-viewport-opacity";
 import {
   resolveViewportOffsets,
   type ViewportOffsets,
+  type RadialDirections,
 } from "./resolve-viewport-offsets";
 import { ViewportObjectOffsets } from "./viewport-object-offsets";
 import { ViewportMeshFade } from "./viewport-mesh-fade";
 
 const evaluators = {
   visible: evaluateTimelineVisibility,
+  radialSpreadMetres: (source: ViewportTimelineSource, seconds: number) =>
+    source.explodeTracks?.flatMap((track) => {
+      const sample = evaluateGroupExplode(track, seconds);
+      return sample
+        ? [
+            {
+              target: track.target,
+              property: "radialSpreadMetres" as const,
+              value: sample.spreadMetres,
+            },
+          ]
+        : [];
+    }),
   worldOffset: (source: ViewportTimelineSource, seconds: number) =>
     source.dropTracks?.flatMap((track) => {
       const sample = sampleDirectionalDrop(
@@ -63,6 +81,9 @@ export type ViewportTimelineSource = TimelinePresentationSource &
   Readonly<{
     fadeTracks?: readonly FadeInTrack[];
     dropTracks?: readonly DropInTrack[];
+    explodeTracks?: readonly ExplodeTrack[];
+    radialDirections?: RadialDirections;
+    annotationFades?: readonly (FadeInTrack | FadeOutTrack)[];
     durationSeconds?: number;
     objects: readonly Readonly<
       Pick<SceneObject, "id" | "parent_id" | "visible" | "group"> & {
@@ -196,7 +217,18 @@ export class ViewportTimelineFrame {
       source && resolveViewportTimelineVisibility(source.objects, frame);
     const opacity =
       source && frame && resolveViewportOpacity(source.objects, frame);
-    for (const [id, factor] of opacity ?? []) {
+    const annotationOpacity =
+      source && frame
+        ? resolveAnnotationOpacity(
+            source.annotationFades,
+            frame.elapsedSeconds,
+            source.durationSeconds,
+          )
+        : undefined;
+    for (const [id, factor] of [
+      ...(opacity ?? []),
+      ...(annotationOpacity ?? []),
+    ]) {
       if (factor === 0) visibility?.set(id, false);
     }
     if (!canDraw(visibility)) return false;
@@ -213,7 +245,7 @@ export class ViewportTimelineFrame {
     const original = new Map<Object3D, boolean>();
     const offsets =
       source && frame
-        ? resolveViewportOffsets(source.objects, frame)
+        ? resolveViewportOffsets(source.objects, frame, source.radialDirections)
         : undefined;
     const motion = this.objectOffsets.prepare(offsets);
     let retainMotion = false;
@@ -312,8 +344,11 @@ export class ViewportTimelineFrame {
       )
         this.backend.invalidate();
       const drawWithDependents = () =>
-        withViewportTimelineVisibilityDependents(this.scene, visibility, () =>
-          this.meshFade.draw(this.scene, camera, opacity, draw),
+        withViewportTimelineVisibilityDependents(
+          this.scene,
+          visibility,
+          () => this.meshFade.draw(this.scene, camera, opacity, draw),
+          annotationOpacity,
         );
       if (this.native) this.native.draw(drawWithDependents);
       else drawWithDependents();
@@ -339,7 +374,7 @@ export class ViewportTimelineFrame {
         this.presentedOffsets = offsets?.size ? offsets : undefined;
         this.onPresentedOffsets?.(this.presentedOffsets);
       }
-      publishTimelineBadges(this.scene, visibility);
+      publishTimelineBadges(this.scene, visibility, annotationOpacity);
       const preserveGestures =
         source === this.hitSource &&
         sameGeometry &&

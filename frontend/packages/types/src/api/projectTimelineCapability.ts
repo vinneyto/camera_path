@@ -7,7 +7,9 @@
  */
 
 export const ProjectTimelineCapabilityValue = {
+  annotation_fade_tracks: true,
   drop_in_tracks: true,
+  explode_tracks: true,
   fade_in_tracks: true,
   native_visibility_tracks: true,
   seconds_camera_aim: true,
