@@ -8,6 +8,8 @@ import {
   type ReactNode,
 } from "react";
 import type { Group } from "three";
+import { useThree } from "@react-three/fiber";
+import { readTimelineBadgeVisibility } from "./publish-timeline-badges";
 import { viewportTimelineVisibilityDependents } from "./with-viewport-timeline-visibility-dependents";
 
 const TimelineBadgeContext = createContext<
@@ -27,6 +29,7 @@ export function TimelineVisibilityGroup({
   authoredVisible?: boolean;
   children: ReactNode;
 }) {
+  const scene = useThree((state) => state.scene);
   const group = useRef<Group>(null);
   const badge = useRef<HTMLElement | null>(null);
   const lastVisible = useRef(authoredVisible);
@@ -37,18 +40,20 @@ export function TimelineVisibilityGroup({
   useLayoutEffect(() => {
     const object = group.current;
     if (!object) return;
+    const publishBadge = (visible: boolean) => {
+      lastVisible.current = visible;
+      if (badge.current) badge.current.hidden = !visible;
+    };
     viewportTimelineVisibilityDependents.set(object, {
       id,
       authoredVisible,
-      badge(visible) {
-        lastVisible.current = visible;
-        if (badge.current) badge.current.hidden = !visible;
-      },
+      badge: publishBadge,
     });
+    publishBadge(readTimelineBadgeVisibility(scene, id, authoredVisible));
     return () => {
       viewportTimelineVisibilityDependents.delete(object);
     };
-  }, [id, authoredVisible]);
+  }, [scene, id, authoredVisible]);
   return (
     <group ref={group} visible={authoredVisible}>
       <TimelineBadgeContext.Provider value={setBadge}>

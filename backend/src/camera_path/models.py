@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from math import isfinite, ulp
 from sys import float_info
-from typing import Annotated, Literal, Self
+from typing import Annotated, Any, ClassVar, Literal, Self
 from uuid import UUID, uuid4
 
 from pydantic import (
@@ -406,6 +406,37 @@ class StoredProjectTimeline(ProjectTimeline):
     retired_effect_target_ids: dict[str, list[str]] = Field(
         default_factory=dict, exclude_if=lambda ids: not ids
     )
+
+    # Older readers validate target kinds inside the original arrays. Keep
+    # their compatible subset there and retain the full ordered list in an
+    # extension field that older builds already fence against overwriting.
+    _extended_storage_tracks: ClassVar[dict[str, str]] = {
+        "visibility_tracks": "native_visibility_tracks",
+    }
+
+    @classmethod
+    def from_storage(cls, data: dict[str, Any]) -> Self:
+        decoded = data.copy()
+        for field, extension in cls._extended_storage_tracks.items():
+            if extension in decoded:
+                decoded[field] = decoded.pop(extension)
+        return cls.model_validate(decoded)
+
+    def to_storage(self) -> dict[str, Any]:
+        encoded = self.model_dump(mode="json")
+        for field, extension in self._extended_storage_tracks.items():
+            tracks = encoded.get(field, [])
+            legacy = [
+                track for track in tracks if track["target"]["kind"] in {"placement", "group"}
+            ]
+            if len(legacy) == len(tracks):
+                continue
+            encoded[extension] = tracks
+            if legacy:
+                encoded[field] = legacy
+            else:
+                encoded.pop(field)
+        return encoded
 
     def stale_effect_targets(self, field: str, target_kinds: dict[str, str]) -> set[str]:
         stale = set(self.retired_effect_target_ids.get(field, []))

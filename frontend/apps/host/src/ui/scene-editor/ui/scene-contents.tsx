@@ -189,9 +189,6 @@ export function SceneContents({
   const [panoramas, setPanoramas] = useState(
     new Map<ScenePresentation, { owner: string }>(),
   );
-  const successorPanorama = successor
-    ? readScenePanorama(replacementObjects, successor, canonicalObjects)
-    : undefined;
   const {
     source: successorVisibilitySource,
     malformed: malformedSuccessorVisibility,
@@ -243,19 +240,33 @@ export function SceneContents({
       ),
     );
   }
+  function readSuccessorPanorama(visibility?: ReadonlyMap<string, boolean>) {
+    return successor
+      ? readScenePanorama(
+          replacementObjects,
+          successor,
+          canonicalObjects,
+          undefined,
+          visibility,
+        )
+      : undefined;
+  }
+  const stagedVisibility = sampleStagedVisibility(stagedElapsed);
+  const successorPanorama = readSuccessorPanorama(stagedVisibility);
   function successorAssetsReady(visibility?: ReadonlyMap<string, boolean>) {
+    const required = readSuccessorPanorama(visibility);
     return (
       !!successor &&
       areSceneAssetsReady(
         successor,
         assetBounds.get(successor) ?? EMPTY_BOUNDS,
-        !!successorPanorama &&
-          panoramas.get(successor)?.owner === successorPanorama.owner,
+        !!required &&
+          required.owner === successorPanorama?.owner &&
+          panoramas.get(successor)?.owner === required.owner,
         visibility,
       )
     );
   }
-  const stagedVisibility = sampleStagedVisibility(stagedElapsed);
   const successorReady =
     successorCurrent && successorAssetsReady(stagedVisibility);
   useLayoutEffect(() => {
@@ -404,14 +415,18 @@ export function SceneContents({
     handoff ||
     pixelRequest
   );
-  const panorama = readScenePanorama(
-    renderObjects,
-    presented,
-    (review?.snapshot?.base ?? (showingSuccessor ? undefined : handoff?.base))
-      ?.objects ?? canonicalObjects,
-    visibilitySource?.tracks.find(({ target }) => target.kind === "skybox")
-      ?.target.id,
-  );
+  const panorama = showingSuccessor
+    ? successorPanorama
+    : readScenePanorama(
+        renderObjects,
+        presented,
+        (
+          review?.snapshot?.base ??
+          (showingSuccessor ? undefined : handoff?.base)
+        )?.objects ?? canonicalObjects,
+        visibilitySource?.tracks.find(({ target }) => target.kind === "skybox")
+          ?.target.id,
+      );
   const hasCustomLighting = hasVisibleSceneLights(renderObjects);
   const { gaussianDpr } = useUserSettings();
   useSceneReviewLifetime(canEdit, userId, loading, depthSupported);
@@ -737,7 +752,7 @@ export function SceneContents({
                     owner: timelineOwner,
                     source: visibilitySource,
                     retainPresentedVisibility: !!heldDisplay,
-                    canSubmit: () => {
+                    canSubmit: (visibility) => {
                       const live = store.getState();
                       if (holding)
                         return live.sceneApplyHandoff?.held === presented;
@@ -750,6 +765,13 @@ export function SceneContents({
                           !live.sceneReview &&
                           !frameCapture.readPixelRequest()
                         );
+                      if (
+                        presented &&
+                        panorama &&
+                        visibility?.get(panorama.object.id) === true &&
+                        panoramas.get(presented)?.owner !== panorama.owner
+                      )
+                        return false;
                       return (
                         evidenceCurrent() &&
                         (!presented || ownsPresentation(presented))
