@@ -3,11 +3,12 @@
 import { useEditorActions } from "@camera-path/actions";
 import { useSceneWriteGuard } from "@camera-path/actions/use-scene-write-guard";
 import { useDisplayedTrajectory } from "@camera-path/api/resources";
+import { useViewportServices } from "@camera-path/scene-runtime/viewport/viewport-provider";
 import { useMobileScene } from "@camera-path/scene-runtime/viewport/use-mobile-scene";
 import {
   useCameraState,
   useEditorTool,
-  useMobilePointSelection,
+  usePresentedMobilePoint,
   usePlaybackState,
   useSceneReviewActive,
   useTouchCameraLook,
@@ -30,9 +31,10 @@ export function TouchCameraSceneSurface({
   inverted?: boolean;
 }) {
   const mobile = useMobileScene();
+  const { events } = useViewportServices();
   const { cameraMode } = useCameraState();
   const { activeTool } = useEditorTool();
-  const mobilePoint = useMobilePointSelection();
+  const mobilePoint = usePresentedMobilePoint();
   const review = useSceneReviewActive();
   const { trajectory } = useDisplayedTrajectory();
   const { elapsed, playing, touchRoute } = usePlaybackState();
@@ -74,11 +76,13 @@ export function TouchCameraSceneSurface({
       if (!trajectory || !allowed()) return false;
       const ratio = Math.max(0, Math.min(1, top / range));
       const progress = inverted ? 1 - ratio : ratio;
-      return scrollTouchCamera(epoch, clock.duration * progress, {
+      const changed = scrollTouchCamera(epoch, clock.duration * progress, {
         projectId: trajectory.project_id,
         revision: trajectory.revision,
         progress,
       });
+      if (changed) events.emit("controlsChange", undefined);
+      return changed;
     },
   });
 

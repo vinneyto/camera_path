@@ -119,7 +119,7 @@ it("does not switch capture modes or queue a newer side when freezing mobile com
   expect(capture.readPixelRequest()).toBeUndefined();
 });
 
-it("arms the editable surface before a composer mounts, but not during mobile playback or another tool", () => {
+it("retains pixels for a mobile Camera View contact during Play, but not in Orbit or on a held After", () => {
   const store = createEditorStore();
   const start = store.getState();
   expect(start.mobilePointSelection).toBeNull();
@@ -127,6 +127,18 @@ it("arms the editable surface before a composer mounts, but not during mobile pl
   expect(
     hasOrdinaryCommentSurface(
       { ...start, playback: { ...start.playback, playing: true } },
+      true,
+    ),
+  ).toBe(false);
+  const cameraView = {
+    ...start,
+    camera: { cameraMode: "trajectory" as const },
+    playback: { ...start.playback, playing: true },
+  };
+  expect(hasOrdinaryCommentSurface(cameraView, true)).toBe(true);
+  expect(
+    hasOrdinaryCommentSurface(
+      { ...cameraView, heldCommentAfter: { objects: [] } },
       true,
     ),
   ).toBe(false);

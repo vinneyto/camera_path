@@ -184,6 +184,45 @@ function placementReview() {
   };
 }
 
+it("admits hits only on the drawn live Camera View preview, without granting Apply or a Send hold", () => {
+  const { store, actions, ids, selections, presentation, publish } =
+    placementReview();
+  const after = presentation();
+  let rendererCurrent = true;
+  const renderer = () => rendererCurrent;
+  actions.recordPendingSceneFrame(after, true, null, renderer);
+  const orbitHit = actions.readCommentPreviewHit(after, ids[0])!;
+  expect(orbitHit).toBeDefined();
+
+  actions.setCameraMode("trajectory");
+  actions.setPlaying(true);
+  expect(actions.isCommentPreviewHitCurrent(orbitHit)).toBe(false);
+  actions.recordPendingSceneFrame(after, false, null, renderer);
+  expect(actions.readCommentPreviewHit(after, ids[0])).toBeUndefined();
+  actions.recordPendingSceneFrame(after, true, null, renderer);
+  const hit = actions.readCommentPreviewHit(after, ids[0])!;
+  expect(hit?.surface).toEqual({ proposalId: "a", revision: 1 });
+  actions.setPlaying(false);
+  expect(actions.isCommentPreviewHitCurrent(hit)).toBe(true);
+  expect(store.getState().pendingScenePreview?.rendered).toBe(false);
+  expect(actions.captureCommentAfterRefresh()).toBeUndefined();
+  expect(actions.beginCommentAfterRefresh("p", 7, {})).toBeUndefined();
+
+  actions.selectMobilePoint(selections[0]);
+  expect(actions.getPendingReviewedPair(after, selections[0])).toBeNull();
+  actions.recordPendingSceneFrame(after, true, null, renderer);
+  rendererCurrent = false;
+  expect(actions.readCommentPreviewHit(after, ids[0])).toBeUndefined();
+  rendererCurrent = true;
+  store.setState({ heldCommentAfter: after });
+  actions.recordPendingSceneFrame(after, true, null, renderer);
+  expect(actions.readCommentPreviewHit(after, ids[0])).toBeUndefined();
+  store.setState({ heldCommentAfter: null });
+  publish(2);
+  expect(actions.readCommentPreviewHit(after, ids[0])).toBeUndefined();
+  expect(actions.readCommentPreviewHit(presentation(), ids[0])).toBeUndefined();
+});
+
 it("keeps A's Before frame for the actual B placement draft, without adopting A or C", () => {
   const {
     store,

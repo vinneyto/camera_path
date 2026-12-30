@@ -27,7 +27,11 @@ import { editorSessionQueryKey } from "@camera-path/api/identity/editor-session-
 import { useSceneServices } from "@camera-path/scene-runtime/viewport/scene-services-provider";
 import type { SceneFrameCapture } from "@camera-path/scene-runtime/viewport/scene-frame-capture";
 import type { SceneSurfaceBounds } from "@camera-path/scene-runtime/surface";
-import { ViewportProvider } from "@camera-path/scene-runtime/viewport/viewport-provider";
+import {
+  useViewportServices,
+  ViewportProvider,
+} from "@camera-path/scene-runtime/viewport/viewport-provider";
+import type { ViewportFrameCapture } from "@camera-path/scene-runtime/viewport/viewport-frame-capture";
 import { readViewportPickPresentation } from "@camera-path/render-pipeline";
 import { SlotProvider } from "@camera-path/slots";
 import { ResourceScopeProvider, createEditorStore } from "@camera-path/store";
@@ -52,7 +56,12 @@ import { afterEach, expect, it, vi } from "vitest";
 import { SceneContents } from "./scene-contents";
 import { readOrdinaryCommentScope } from "./read-ordinary-comment-scope";
 import { FrameTrajectoryContext } from "@camera-path/api/resources/use-displayed-trajectory";
-import { useContext, useMemo, type ComponentProps } from "react";
+import {
+  useContext,
+  useLayoutEffect,
+  useMemo,
+  type ComponentProps,
+} from "react";
 import { Matrix4 } from "three";
 import { useSceneModelSources } from "@camera-path/scene-runtime/surface/ui/scene-surface-provider";
 import { sceneModelSourceKey } from "@camera-path/types/scene-model-source-key";
@@ -63,6 +72,13 @@ const graphics = vi.hoisted(() => ({
   pick: vi.fn<() => ReturnType<typeof readViewportPickPresentation>>(),
   ready: true,
   mountCapture: false,
+  mobile: false,
+  cameraX: 0,
+  capture: undefined as ViewportFrameCapture | undefined,
+}));
+
+vi.mock("@camera-path/scene-runtime/viewport/use-mobile-scene", () => ({
+  useMobileScene: () => graphics.mobile,
 }));
 
 // For visibility, mount the real submitter and observe the native scene's
@@ -104,7 +120,12 @@ vi.mock("@react-three/fiber", async (load) => {
     ...(await load<typeof import("@react-three/fiber")>()),
     useThree: (select: (s: typeof state) => unknown) => select(state),
     useFrame: (frame: (s: typeof state) => void, priority: number) => {
-      if (priority === 1) graphics.frames(() => frame(state));
+      if (priority === 1)
+        graphics.frames(() => {
+          state.camera.position.x = graphics.cameraX;
+          state.camera.updateMatrixWorld();
+          frame(state);
+        });
     },
   };
 });
@@ -223,6 +244,14 @@ function RenderProbe() {
   );
 }
 
+function CaptureProbe() {
+  const { frameCapture } = useViewportServices();
+  useLayoutEffect(() => {
+    graphics.capture = frameCapture;
+  }, [frameCapture]);
+  return null;
+}
+
 const localMeshBounds: SceneSurfaceBounds = {
   center: [0, 0, 0],
   min: [-1, -1, -1],
@@ -294,6 +323,9 @@ afterEach(() => {
   graphics.draw.mockClear();
   graphics.ready = true;
   graphics.mountCapture = false;
+  graphics.mobile = false;
+  graphics.cameraX = 0;
+  graphics.capture = undefined;
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   forgetProjectRevision(id);
@@ -310,6 +342,7 @@ it.each([
   ["custom", "held-restamp", { background: { dark: "#39302b" } }],
   ["mesh bounds", "held-restamp", undefined],
   ["mesh bounds", "held-visibility", undefined],
+  ["mesh bounds", "playing-visibility", undefined],
   ["custom", "held-camera-missing", { background: { dark: "#39302b" } }],
   ["custom", "held-camera-foreign", { background: { dark: "#39302b" } }],
   ["custom", "held-camera-old", { background: { dark: "#39302b" } }],
@@ -341,8 +374,10 @@ it.each([
       defaultOptions: { queries: { retry: false, staleTime: Infinity } },
     });
     const withBounds = mode === "mesh bounds";
-    const withVisibility = ending === "held-visibility";
+    const playing = ending === "playing-visibility";
+    const withVisibility = playing || ending === "held-visibility";
     graphics.mountCapture = withVisibility;
+    graphics.mobile = playing;
     const renderVisibility = () =>
       act(() => graphics.frames.mock.lastCall![0]());
     const restamped = ending === "held-restamp" || withVisibility;
@@ -354,7 +389,7 @@ it.each([
                 RenderProbe,
                 ReplyProbe,
                 MeshBoundsProbe,
-                ...(withVisibility ? [PlaybackControls] : []),
+                ...(withVisibility ? [CaptureProbe, PlaybackControls] : []),
               ]
             : [RenderProbe, ReplyProbe],
         },
@@ -534,7 +569,8 @@ it.each([
     putProject(id, appearance);
     putScene(shape);
     const route =
-      ending.startsWith("held-") && ending !== "held-matrix-loading"
+      (playing || ending.startsWith("held-")) &&
+      ending !== "held-matrix-loading"
         ? putRoute(7, ending === "held-matrix-empty" ? 0 : 14)
         : null;
     const mounted = render(tree(id));
@@ -562,6 +598,36 @@ it.each([
       expect(output.dataset.file).toBe("file");
 
       holdReviewSync = false;
+      if (playing) {
+        // A newer Play tick can change the live camera/clock without making
+        // it onto the canvas. A hold owns the last submitted one.
+        graphics.cameraX = 2;
+        act(() => {
+          actions.setCameraMode("trajectory");
+          actions.setPlaybackFrame({ elapsed: 1, pathPosition: 0 });
+          actions.setPlaying(true);
+        });
+        renderVisibility();
+        const pick = graphics.pick()!;
+        expect(pick.camera.matrixWorldInverse.elements[12]).toBe(-2);
+        graphics.ready = false;
+        graphics.cameraX = 9;
+        act(() =>
+          actions.advancePlayback(2, 14, (elapsed) => ({
+            elapsed,
+            pathPosition: 0,
+          })),
+        );
+        renderVisibility();
+        expect(graphics.pick()).toBe(pick);
+        expect(pick.isCurrent()).toBe(true);
+        expect(graphics.capture?.createCommentPlacementFrame()).toMatchObject({
+          elapsedSeconds: 1,
+          sceneView: { view_matrix: pick.camera.matrixWorldInverse.toArray() },
+        });
+        expect(store.getState().playback.elapsed).toBe(3);
+        return;
+      }
       if (ending.startsWith("held-")) {
         const preHoldEpoch = store.getState().commentSurfaceEpoch;
         const selected = { kind: "comment", id: "pin" } as const;

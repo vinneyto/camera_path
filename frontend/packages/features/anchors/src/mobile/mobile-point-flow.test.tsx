@@ -177,6 +177,9 @@ const recoveryCases = [
   "saved attachments preview",
   "saved attachments grouped GET with a replacement screenshot",
   "saved attachments different composer",
+  "saved attachments unchanged in Camera View",
+  "saved attachments newer draft in Camera View",
+  "saved attachments unchanged in Orbit",
 ];
 it.each(recoveryCases)("native touch draft recovery: %s", async (draftCase) => {
   const store = createEditorStore();
@@ -224,9 +227,11 @@ it.each(recoveryCases)("native touch draft recovery: %s", async (draftCase) => {
       bubbles: true,
     });
     canvas.dispatchEvent(event);
+    const placementFrame = scene.capture!.createCommentPlacementFrame();
     scene.events!.emit("surfacePointerDown", {
       hit: {
         ...point.hit,
+        ...(placementFrame && { placementFrame }),
         sceneObjectId: modelId ?? undefined,
         commentPreview,
         resolveSurfaceNormal: () => [0, 0, 1],
@@ -614,7 +619,49 @@ it.each(recoveryCases)("native touch draft recovery: %s", async (draftCase) => {
     const retry = draftCase.endsWith("retry");
     const grouped = draftCase.includes("grouped GET");
     const different = draftCase.endsWith("different composer");
+    const cameraView = draftCase.endsWith("Camera View");
+    const unchanged = draftCase.includes("unchanged");
     try {
+      const matrix = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+      const pixels = document.createElement("canvas");
+      const drawnView = {
+        version: 1,
+        raster_width: 1,
+        raster_height: 1,
+        css_width: 1,
+        css_height: 1,
+        view_matrix: matrix,
+        projection_matrix: matrix,
+        ndc_depth: "minus_one_to_one",
+      } as const;
+      const capture = scene.capture!;
+      const disconnect = capture.connect(
+        () => {},
+        undefined,
+        undefined,
+        () => () => true,
+      );
+      const screenshot = { ...drawnView, pixels };
+      if (cameraView) {
+        act(() => {
+          actions.setCameraMode("trajectory");
+          actions.setPlaybackFrame({ elapsed: 3, pathPosition: 0.4 });
+          actions.setPlaying(true);
+        });
+        hold(); // No admitted playback frame yet: do not fall back to a later pose.
+        release();
+        expect(store.getState().mobilePointSelection).toBeNull();
+        expect(store.getState().playback.playing).toBe(true);
+        capture.recordView(drawnView, 1);
+        capture.recordDisplayed(() => screenshot);
+        hold();
+        release();
+        expect(store.getState().playback.playing).toBe(false);
+        expect(store.getState().mobilePointSelection).toMatchObject({
+          placementFrame: { elapsedSeconds: 1, sceneView: drawnView },
+        });
+        capture.recordView({ ...drawnView, view_matrix: [] }, 3);
+      }
       if (preview) {
         fireEvent.click(screen.getByRole("button", { name: "Close" }));
         act(() =>
@@ -645,24 +692,7 @@ it.each(recoveryCases)("native touch draft recovery: %s", async (draftCase) => {
         await chooseFile("remove.pdf");
         await chooseFile("re-add.pdf");
       }
-      const matrix = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
-      const pixels = document.createElement("canvas");
-      const screenshot = {
-        pixels,
-        css_width: 1,
-        css_height: 1,
-        view_matrix: matrix,
-        projection_matrix: matrix,
-        ndc_depth: "minus_one_to_one",
-      } as const;
-      const capture = scene.capture!;
-      const disconnect = capture.connect(
-        () => {},
-        undefined,
-        undefined,
-        () => () => true,
-      );
-      capture.recordDisplayed(() => ({ ...screenshot }));
+      if (!cameraView) capture.recordDisplayed(() => screenshot);
       vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(
         function (this: HTMLCanvasElement) {
           return {
@@ -695,9 +725,14 @@ it.each(recoveryCases)("native touch draft recovery: %s", async (draftCase) => {
       await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
       const submitted = JSON.parse(String(save.mock.lastCall?.[1]?.body));
       expect(submitted.annotation.png_base64).toBe("c3ludGhldGlj");
+      if (cameraView) {
+        expect(submitted.elapsed_seconds).toBe(1);
+        expect(submitted.position).toEqual(point.hit.position);
+        expect(submitted.annotation.view_matrix).toEqual(drawnView.view_matrix);
+      }
       expect(submitted.file_attachments[0].filename).toBe("sent.pdf");
       expect(Boolean(submitted.preview_hit)).toBe(preview);
-      if (!different)
+      if (!different && !unchanged)
         fireEvent.change(field, { target: { value: "Unsent follow-up only" } });
       if (changes) {
         fireEvent.click(
@@ -770,6 +805,28 @@ it.each(recoveryCases)("native touch draft recovery: %s", async (draftCase) => {
           );
         }
       } else await act(async () => heldSave.resolve(accepted));
+      if (unchanged) {
+        if (cameraView) {
+          expect(screen.queryByRole("dialog")).toBeNull();
+          expect(store.getState().mobilePointSelection).toBeNull();
+          act(() =>
+            actions.setPlaybackFrame({ elapsed: 2, pathPosition: 0.3 }),
+          );
+          act(() => actions.toggleTouchCameraLook());
+          expect(store.getState().playback.elapsed).toBe(2);
+          expect(store.getState().touchCameraLook).not.toBeNull();
+        } else {
+          expect(
+            screen.getByRole("dialog", { name: "Comment pin" }),
+          ).toBeTruthy();
+          expect(store.getState().mobilePointSelection).toEqual({
+            kind: "comment",
+            id: "original-pin",
+          });
+        }
+        expect(save).toHaveBeenCalledTimes(2);
+        return;
+      }
       if (different) {
         expect(screen.getByRole<HTMLTextAreaElement>("textbox").value).toBe(
           "Other composer",

@@ -62,6 +62,7 @@ export function createEditorActions(store: EditorStoreApi) {
     const mobile = state.mobilePointSelection;
     const desktop = state.sceneInteraction.selectedTarget;
     return {
+      mobilePointPresentedInCameraView: false,
       mobilePointSelection:
         mobile?.kind === "comment" && owner?.pinIds.includes(mobile.id)
           ? mobile
@@ -492,7 +493,7 @@ export function createEditorActions(store: EditorStoreApi) {
           state.camera.cameraMode !== "trajectory" ||
           state.sceneReview ||
           state.tool.activeTool ||
-          state.mobilePointSelection
+          (state.mobilePointSelection && state.mobilePointPresentedInCameraView)
         )
           return state;
         touchScrollEpoch++;
@@ -517,7 +518,8 @@ export function createEditorActions(store: EditorStoreApi) {
         if (
           !look ||
           look.originPitch === null ||
-          state.mobilePointSelection ||
+          (state.mobilePointSelection &&
+            state.mobilePointPresentedInCameraView) ||
           state.sceneReview ||
           state.tool.activeTool ||
           state.camera.cameraMode !== "trajectory"
@@ -719,10 +721,11 @@ export function createEditorActions(store: EditorStoreApi) {
         if (
           state.tool.activeTool !== null ||
           (selection.kind === "surface" &&
-            (state.camera.cameraMode !== "orbit" ||
-              state.playback.playing ||
+            (state.playback.playing ||
               state.sceneReview ||
-              state.mobilePointSelection ||
+              (state.mobilePointSelection &&
+                (state.camera.cameraMode === "orbit" ||
+                  state.mobilePointPresentedInCameraView)) ||
               !admitCommentSurface(
                 selection.hit,
                 restoreDraft,
@@ -730,7 +733,14 @@ export function createEditorActions(store: EditorStoreApi) {
               )))
         )
           return state;
-        return { mobilePointSelection: selection };
+        const cameraView = state.camera.cameraMode === "trajectory";
+        return {
+          mobilePointSelection: selection,
+          mobilePointPresentedInCameraView: cameraView,
+          ...(cameraView && state.playback.playing
+            ? { playback: { ...state.playback, playing: false } }
+            : {}),
+        };
       }),
     captureCommentSurface,
     closeMobilePoint: (selection: MobilePointSelection) =>
@@ -742,11 +752,17 @@ export function createEditorActions(store: EditorStoreApi) {
     completeMobileComment: (
       draft: Extract<MobilePointSelection, { kind: "surface" }>,
       id: string,
+      { preserveDraft = false } = {},
     ) => {
       const saved = { kind: "comment", id } as const;
       store.setState((state) =>
         state.mobilePointSelection === draft
-          ? { mobilePointSelection: saved }
+          ? state.camera.cameraMode === "orbit" || preserveDraft
+            ? { mobilePointSelection: saved }
+            : {
+                mobilePointSelection: null,
+                mobilePointPresentedInCameraView: false,
+              }
           : state,
       );
       if (store.getState().mobilePointSelection === saved) return saved;
@@ -801,6 +817,9 @@ export function createEditorActions(store: EditorStoreApi) {
       store.setState((state) => {
         if (
           state.sceneReview ||
+          (state.camera.cameraMode === "trajectory" &&
+            state.mobilePointSelection &&
+            state.mobilePointPresentedInCameraView) ||
           (source === "sync" &&
             (state.playback.touchRoute || state.touchCameraLook))
         )
@@ -824,7 +843,7 @@ export function createEditorActions(store: EditorStoreApi) {
         state.sceneReview ||
         state.touchCameraLook ||
         state.tool.activeTool ||
-        state.mobilePointSelection
+        (state.mobilePointSelection && state.mobilePointPresentedInCameraView)
       )
         return false;
       store.setState({
@@ -860,6 +879,12 @@ export function createEditorActions(store: EditorStoreApi) {
       store.setState((state) => {
         if (state.sceneReview) return state;
         if (!playing) return { playback: { ...state.playback, playing } };
+        if (
+          state.camera.cameraMode === "trajectory" &&
+          state.mobilePointSelection &&
+          state.mobilePointPresentedInCameraView
+        )
+          return state;
         touchScrollEpoch++;
         const { elapsed, pathPosition } = restartAt ?? state.playback;
         return {

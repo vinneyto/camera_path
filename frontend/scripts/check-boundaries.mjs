@@ -57,6 +57,7 @@ export function inspectSource(
         "usePlaybackState",
         "useEditorTool",
         "useMobilePointSelection",
+        "usePresentedMobilePoint",
         "useDesktopCommentSelection",
         "useDesktopCommentPanelSide",
         "useSceneInteraction",

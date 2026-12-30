@@ -46,7 +46,12 @@ export function createPointLongPress(
       if (pointers.size !== 1) cancel();
       else if (onScene && event.isPrimary) beforePick?.();
     },
-    hit(event: Pointer, selection: SurfaceSelection, retainFrame?: () => void) {
+    hit(
+      event: Pointer,
+      selection: SurfaceSelection,
+      retainFrame?: () => void,
+      isPlacementCurrent?: () => boolean,
+    ) {
       if (
         origin ||
         recognized ||
@@ -60,7 +65,8 @@ export function createPointLongPress(
       retainFrame?.();
       timer = setTimeout(() => {
         origin = null;
-        if (selection.placementCurrent && !selection.placementCurrent()) return;
+        // A draft's write contact can outlive the hit that may open it.
+        if (isPlacementCurrent?.() === false) return;
         recognized = { pointerId: event.pointerId, selection };
         onHold(selection);
       }, MOBILE_LONG_PRESS_MS);

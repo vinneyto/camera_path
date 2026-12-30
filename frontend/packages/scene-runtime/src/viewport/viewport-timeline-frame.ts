@@ -386,14 +386,19 @@ export class ViewportTimelineFrame {
       if (!preserveGestures) this.pickEpoch = {};
       const leases = new WeakMap<Object3D, object>();
       for (const [object, visible] of applied) {
-        if (visible)
-          leases.set(
-            object,
-            (!motion.changed &&
-              source === this.hitSource &&
-              this.hitLeases.get(object)) ||
-              {},
-          );
+        if (!visible) continue;
+        const lease = this.hitLeases.get(object);
+        // A Drop-in anywhere retires the shared pick epoch, but a contact
+        // already admitted on unchanged geometry still owns its original hit.
+        // Compare with the last submission so motion cannot revive an old lease.
+        leases.set(
+          object,
+          lease &&
+            source === this.hitSource &&
+            (!motion.changed || this.pickGeometry?.matches(object))
+            ? lease
+            : {},
+        );
       }
       this.hitLeases = leases;
       this.hitSource = source;

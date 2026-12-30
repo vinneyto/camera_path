@@ -5,8 +5,11 @@ import {
 } from "@camera-path/actions";
 import { createEditorStore, EditorStoreProvider } from "@camera-path/store";
 import { getProjectClock } from "@camera-path/trajectory-math";
+import { ViewportProvider } from "@camera-path/scene-runtime/viewport/viewport-provider";
+import { useSceneEvent } from "@camera-path/scene-runtime/viewport/use-scene-event";
 import { legacyFixture } from "@camera-path/trajectory-math/lib/project-timeline-legacy-fixture";
 import type { CompiledTrajectory } from "@camera-path/types/trajectory";
+import type { MobilePointSelection } from "@camera-path/types/editor-state";
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { TouchCameraSceneSurface } from "./touch-camera-scene-surface";
@@ -42,12 +45,20 @@ function mount({ inverted = false, held = false } = {}) {
   const store = createEditorStore();
   const actions = createEditorActions(store);
   actions.setCameraMode("trajectory");
+  const controlsChange = vi.fn();
+  function ObserveControls() {
+    useSceneEvent("controlsChange", controlsChange);
+    return null;
+  }
   const view = () => (
     <EditorStoreProvider store={store}>
       <EditorActionsProvider actions={actions}>
-        <TouchCameraSceneSurface inverted={inverted}>
-          <canvas data-testid="canvas" />
-        </TouchCameraSceneSurface>
+        <ViewportProvider>
+          <ObserveControls />
+          <TouchCameraSceneSurface inverted={inverted}>
+            <canvas data-testid="canvas" />
+          </TouchCameraSceneSurface>
+        </ViewportProvider>
         <button data-testid="sibling">Timeline control</button>
       </EditorActionsProvider>
     </EditorStoreProvider>
@@ -96,6 +107,7 @@ function mount({ inverted = false, held = false } = {}) {
     primary,
     tap,
     loseRouteDriver,
+    controlsChange,
   };
 }
 
@@ -128,7 +140,7 @@ it("uses authored progress for the scroll thumb and reverses the manual travel w
 });
 
 it("ignores mouse wheel and arbitrary scroll, without pausing playback", () => {
-  const { actions, store, canvas, scroll } = mount();
+  const { actions, store, canvas, pan, scroll, controlsChange } = mount();
   act(() => actions.setPlaying(true));
   fireEvent.wheel(canvas, { deltaY: 72 });
   scroll(648);
@@ -137,6 +149,35 @@ it("ignores mouse wheel and arbitrary scroll, without pausing playback", () => {
     pathPosition: 0,
     playing: true,
   });
+  expect(controlsChange).not.toHaveBeenCalled();
+  pan();
+  scroll(648);
+  expect(controlsChange).toHaveBeenCalledTimes(1);
+});
+
+it("blocks touch travel and look while a Camera View comment owns the frame", () => {
+  const { actions, store, canvas, scroller, tap, pan, scroll, controlsChange } =
+    mount();
+  const draft: MobilePointSelection = {
+    kind: "surface",
+    modelId: null,
+    hit: { position: [0, 0, 0], normal: [0, 1, 0] },
+  };
+  act(() => actions.selectMobilePoint(draft));
+  expect(scroller.hasAttribute("data-touch-camera-scroll")).toBe(false);
+  expect(scroller.querySelector("canvas")).toBe(canvas);
+  tap();
+  tap();
+  pan();
+  scroll(648);
+  expect(controlsChange).not.toHaveBeenCalled();
+  expect(store.getState().touchCameraLook).toBeNull();
+  expect(store.getState().playback.touchRoute).toBeUndefined();
+  act(() => actions.closeMobilePoint(draft));
+  expect(scroller.hasAttribute("data-touch-camera-scroll")).toBe(true);
+  pan();
+  scroll(648);
+  expect(store.getState().playback.touchRoute?.progress).toBe(0.9);
 });
 
 it.each(["Play", "seek"])(

@@ -58,6 +58,7 @@ vi.mock("@camera-path/store", () => ({
   usePlaybackState: () => ({ playing: false }),
   useEditorTool: () => ({ activeTool: null }),
   useDesktopCommentSelection: () => null,
+  usePresentedMobilePoint: () => null,
   useMobilePointSelection: () => null,
   usePendingScenePreview: () => null,
   useSceneInteraction: () => ({ hoveredObjectId: null }),
