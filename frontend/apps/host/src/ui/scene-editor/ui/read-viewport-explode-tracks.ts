@@ -4,6 +4,8 @@ import type { SceneSurfaceBounds } from "@camera-path/scene-runtime/surface";
 import { resolveGroupRadialLayout } from "@camera-path/scene-runtime/viewport/resolve-group-radial-layout";
 import type { ViewportOffsets } from "@camera-path/scene-runtime/viewport/resolve-viewport-offsets";
 import type { TimelinePresentationProperties } from "@camera-path/types/timeline-presentation";
+import type { TimelineVisibilityTrack } from "@camera-path/trajectory-math/lib/sample-visibility-track";
+import { readExplodeVisibleMembers } from "./read-explode-visible-members";
 
 export function readViewportExplodeTracks(
   authored: readonly ExplodeTrack[],
@@ -11,6 +13,7 @@ export function readViewportExplodeTracks(
   displayed: ReadonlyMap<string, SceneObject>,
   projectId: string,
   duration: number,
+  visibilityTracks: readonly TimelineVisibilityTrack[],
   bounds?: Readonly<Record<string, SceneSurfaceBounds>>,
   presentation?: ScenePresentation,
 ) {
@@ -18,6 +21,7 @@ export function readViewportExplodeTracks(
   const radialDirections = new Map<string, ViewportOffsets>();
   if (!authored.length) return { tracks, radialDirections };
   const objects = [...displayed.values()];
+  let visibleMembers: ReadonlySet<string> | undefined;
   const seen = new Set<string>();
   for (const track of authored) {
     const { target, keys } = track;
@@ -64,8 +68,14 @@ export function readViewportExplodeTracks(
       }),
     );
 
-    // Use assembled geometry even when a visibility key is needed to show it.
     if (!bounds) continue;
+    // Include geometry a Show can reveal, but never let unshowable bounds
+    // or the live playhead change the assembled layout membership.
+    const members = (visibleMembers ??= readExplodeVisibleMembers(
+      objects,
+      visibilityTracks,
+      duration,
+    ));
     const layout = resolveGroupRadialLayout(
       objects,
       (id) => {
@@ -79,7 +89,7 @@ export function readViewportExplodeTracks(
         return null;
       },
       bounds,
-      () => true,
+      (id) => members.has(id),
     );
     if (!layout.center) continue;
     const directions = new Map<

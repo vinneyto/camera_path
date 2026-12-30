@@ -162,6 +162,7 @@ export function readViewportTimelineVisibility({
     displayedById,
     projectId,
     timeline.duration_seconds,
+    tracks,
     bounds,
     presentation,
   );

@@ -16879,6 +16879,7 @@
         "apps/host/src/ui/scene-editor/ui/has-ordinary-comment-surface.ts",
         "apps/host/src/ui/scene-editor/ui/read-canonical-viewport-frame.ts",
         "apps/host/src/ui/scene-editor/ui/read-comment-frame-scope.ts",
+        "apps/host/src/ui/scene-editor/ui/read-explode-visible-members.ts",
         "apps/host/src/ui/scene-editor/ui/read-ordinary-comment-scope.ts",
         "apps/host/src/ui/scene-editor/ui/read-viewport-drop-tracks.ts",
         "apps/host/src/ui/scene-editor/ui/read-viewport-explode-tracks.ts",
