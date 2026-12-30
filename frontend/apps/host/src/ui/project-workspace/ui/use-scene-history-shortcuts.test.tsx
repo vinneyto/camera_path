@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { createEditorActions } from "@camera-path/actions";
 import {
   forgetProjectRevision,
   getLatestObservedProjectRevision,
@@ -164,6 +165,57 @@ it("uses live scene and pending-write state before dispatching the shortcut", as
   await act(async () => {
     post.resolve(history(4));
   });
+});
+
+it("yields only a modifier-armed placement preview, not a tool, contact or draft", async () => {
+  const post = Promise.withResolvers<Response>();
+  const fetcher = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(history())
+    .mockReturnValueOnce(post.promise)
+    .mockImplementation(async () => history(4));
+  vi.stubGlobal("fetch", fetcher);
+  const { store, client } = renderHistory();
+  const actions = createEditorActions(store);
+  await waitFor(() =>
+    expect(
+      client.getQueryData([path, session.current.sessionId, 3]),
+    ).toBeTruthy(),
+  );
+
+  actions.setActiveTool("anchor-height");
+  actions.setActiveTool("comment", { commentPlacementModifier: "Control" });
+  expect(store.getState().tool.activeTool).toBe("anchor-height");
+  expect(undo()).toBe(true);
+  actions.setActiveTool("comment");
+  expect(undo()).toBe(true);
+  actions.setActiveTool(null);
+  actions.setActiveTool("comment", { commentPlacementModifier: "Control" });
+  expect(fireEvent.keyDown(window, { key: "z", metaKey: true })).toBe(true);
+  fireEvent.pointerDown(window, { pointerId: 1, buttons: 1 });
+  expect(undo()).toBe(true);
+  fireEvent.pointerCancel(window, { pointerId: 1 });
+  const draft: EditorState["desktopCommentDraft"] = {
+    kind: "surface",
+    hit: { position: [0, 0, 0], normal: [0, 1, 0], sceneObjectId: null },
+  };
+  store.setState({ desktopCommentDraft: draft });
+  expect(undo()).toBe(true);
+  expect(store.getState().desktopCommentDraft).toBe(draft);
+  store.setState({ desktopCommentDraft: null });
+  const drawing = document.body.appendChild(document.createElement("canvas"));
+  drawing.dataset.sceneAnnotation = "";
+  try {
+    expect(fireEvent.keyDown(drawing, { key: "z", ctrlKey: true })).toBe(true);
+  } finally {
+    drawing.remove();
+  }
+  expect(fetcher).toHaveBeenCalledOnce();
+  expect(undo()).toBe(false);
+  expect(store.getState().tool.activeTool).toBe("comment");
+  expect(undo()).toBe(true); // The pending replay still owns the chord.
+  expect(fetcher).toHaveBeenCalledTimes(2);
+  await act(async () => post.resolve(history(4)));
 });
 
 it("does not give a new same-editor session an old history result or replay side effect", async () => {

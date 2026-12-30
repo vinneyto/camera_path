@@ -73,6 +73,15 @@ export function useSceneHistoryShortcuts(projectId: string, active: boolean) {
     if (!enabled || !sessionId) return;
     const initiatingSession = sessionId;
     let mounted = true;
+    const listeners = new AbortController();
+    const contacts = new Set<number>();
+    const pointerOptions = { capture: true, signal: listeners.signal };
+    function pointerDown(event: PointerEvent) {
+      contacts.add(event.pointerId);
+    }
+    function pointerEnd(event: PointerEvent) {
+      contacts.delete(event.pointerId);
+    }
     function current() {
       return mounted && editorSettingsAuth.read() === authority;
     }
@@ -96,12 +105,20 @@ export function useSceneHistoryShortcuts(projectId: string, active: boolean) {
       )
         return;
       const state = store.getState();
+      const { activeTool, commentPlacementModifier } = state.tool;
+      // Holding Ctrl/Cmd only shows a placement preview. A live pointer
+      // contact, an opened draft, or an explicitly active tool still owns input.
+      const idlePlacement =
+        activeTool === "comment" &&
+        contacts.size === 0 &&
+        ((commentPlacementModifier === "Control" && event.ctrlKey) ||
+          (commentPlacementModifier === "Meta" && event.metaKey));
       if (
         !current() ||
         !allowed() ||
         busy.current ||
         client.isMutating() ||
-        state.tool.activeTool ||
+        (activeTool && !idlePlacement) ||
         readDesktopCommentSelection(state) ||
         state.heldCommentAfter ||
         state.sceneApplyHandoff ||
@@ -157,10 +174,16 @@ export function useSceneHistoryShortcuts(projectId: string, active: boolean) {
           busy.current = false;
         });
     }
-    window.addEventListener("keydown", onKey);
+    window.addEventListener("pointerdown", pointerDown, pointerOptions);
+    window.addEventListener("pointerup", pointerEnd, pointerOptions);
+    window.addEventListener("pointercancel", pointerEnd, pointerOptions);
+    window.addEventListener("blur", () => contacts.clear(), {
+      signal: listeners.signal,
+    });
+    window.addEventListener("keydown", onKey, { signal: listeners.signal });
     return () => {
       mounted = false;
-      window.removeEventListener("keydown", onKey);
+      listeners.abort();
     };
   }, [
     allowed,

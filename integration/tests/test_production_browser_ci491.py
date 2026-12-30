@@ -59,3 +59,53 @@ def test_production_live_scene(production_browser_session):
     print(output.strip())
     actual = project.get("/scene-objects").json()
     assert {obj["library_asset_id"] for obj in actual} == {red["id"], blue["id"]}
+
+
+def test_desktop_history_shortcuts(production_browser_session):
+    backend, origin, artifacts = production_browser_session
+    artifacts = artifacts / "desktop-history"
+    artifacts.mkdir(parents=True, exist_ok=True)
+    name = "Desktop keyboard history"
+    project = backend.project(name)
+    model = project.mutate(
+        "POST",
+        "/scene-objects",
+        201,
+        json={"primitive": '{"type":"cube","color":"#fa12f1"}', "scale": [2, 2, 2]},
+    ).json()["id"]
+    project.mutate("PATCH", f"/scene-objects/{model}", 200, json={"visible": False})
+    history = project.get("/scene-history").json()
+    wait_for_project(origin, project)
+    config = {
+        "url": f"{origin}/projects/{project.id}",
+        "backend": backend.url,
+        "project": project.id,
+        "name": name,
+        "model": model,
+        "revision": history["revision"],
+        "entry": history["undo"][0]["id"],
+        "artifacts": str(artifacts),
+    }
+    with (artifacts / "browser.log").open("w") as log:
+        result = subprocess.run(
+            ["node", "scripts/scene-history-shortcuts-browser.mjs"],
+            cwd=ROOT / "frontend",
+            env={
+                **os.environ,
+                "CP491_FIXTURE": json.dumps(config),
+                "CP491_EDITOR_TOKEN": backend.token,
+            },
+            check=False,
+            timeout=120,
+            stdout=log,
+            stderr=subprocess.STDOUT,
+        )
+    output = (artifacts / "browser.log").read_text()
+    assert result.returncode == 0, output
+    print(output.strip())
+    final = project.get("/scene-history")
+    assert final.json()["revision"] == history["revision"] + 8
+    assert final.json()["undo"] == history["undo"] and not final.json()["redo"]
+    actual = project.get("/scene-objects")
+    assert actual.headers["etag"] == final.headers["etag"]
+    assert next(obj for obj in actual.json() if obj["id"] == model)["visible"] is False

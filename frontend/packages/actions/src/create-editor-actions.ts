@@ -11,6 +11,7 @@ import type {
   MobilePointSelection,
   SceneWidgetMode,
   SceneSelectionTarget,
+  ToolState,
 } from "@camera-path/types/editor-state";
 import type { SceneObjectUpdate } from "@camera-path/types/scene-object-update";
 import { createSceneGroupScope } from "@camera-path/types/create-scene-group-scope";
@@ -459,9 +460,17 @@ export function createEditorActions(store: EditorStoreApi) {
           },
         };
       }),
-    setActiveTool: (activeTool: EditorTool | null) =>
+    setActiveTool: (
+      activeTool: EditorTool | null,
+      {
+        commentPlacementModifier,
+      }: Pick<ToolState, "commentPlacementModifier"> = {},
+    ) =>
       store.setState((state) =>
-        state.sceneReview
+        state.sceneReview ||
+        (activeTool === "comment" &&
+          commentPlacementModifier &&
+          state.tool.activeTool !== null)
           ? state
           : {
               tool: {
@@ -471,6 +480,9 @@ export function createEditorActions(store: EditorStoreApi) {
                 ...(activeTool === "cloud" &&
                 state.tool.explicitPlacementConfirmation
                   ? { explicitPlacementConfirmation: true as const }
+                  : {}),
+                ...(activeTool === "comment" && commentPlacementModifier
+                  ? { commentPlacementModifier }
                   : {}),
               },
               mobilePointSelection: null,

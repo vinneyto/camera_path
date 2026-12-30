@@ -52,6 +52,8 @@ export interface ToolState {
   readonly activeTool: EditorTool | null;
   readonly pendingCloud: LibraryAsset | null;
   readonly explicitPlacementConfirmation?: true;
+  /** A placement preview armed by a held native modifier, not by an edit. */
+  readonly commentPlacementModifier?: "Control" | "Meta";
 }
 export interface PlaybackState {
   /** @minimum 0 */
