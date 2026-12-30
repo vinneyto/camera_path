@@ -4,6 +4,10 @@ import { useEditorActions } from "@camera-path/actions";
 import { useAuth } from "@camera-path/api/identity/auth-provider";
 import { useCommentPins } from "@camera-path/api/resources/use-comment-pins";
 import { mapGroupPresentationPoint } from "@camera-path/scene-runtime/interaction/map-group-presentation-point";
+import {
+  mapTimelineCommentPoint,
+  useTimelineCommentOffsets,
+} from "@camera-path/scene-runtime/viewport/timeline-comment-offsets";
 import { useMobileScene } from "@camera-path/scene-runtime/viewport/use-mobile-scene";
 import { useGroupPresentationOffsets } from "@camera-path/scene-runtime/viewport/viewport-provider";
 import {
@@ -34,6 +38,15 @@ export function DesktopCommentsScene({
   const { activeTool } = useEditorTool();
   const selection = useDesktopCommentSelection();
   const offsets = useGroupPresentationOffsets();
+  const dropOffsets = useTimelineCommentOffsets();
+  const display = (
+    point: Parameters<typeof mapTimelineCommentPoint>[0],
+    id: string,
+  ) =>
+    mapTimelineCommentPoint(
+      mapGroupPresentationPoint(point, offsets?.get(id)),
+      dropOffsets?.get(id),
+    );
   const { selectDesktopComment, selectSceneTarget } = useEditorActions();
   const show = !mobile && cameraMode === "orbit" && !playing;
   const query = useCommentPins(show);
@@ -61,10 +74,14 @@ export function DesktopCommentsScene({
         (!selection.hit.preview ||
           selection.hit.preview.presentation === previewPresentation) && (
           <MobilePointMarker
-            position={mapGroupPresentationPoint(
-              selection.hit.position,
-              offsets?.get(selection.hit.sceneObjectId ?? ""),
-            )}
+            position={
+              selection.hit.preview
+                ? selection.hit.position
+                : display(
+                    selection.hit.position,
+                    selection.hit.sceneObjectId ?? "",
+                  )
+            }
           />
         )}
       {pins
@@ -84,10 +101,7 @@ export function DesktopCommentsScene({
                 ? drag.preview.position
                 : pin.preview_proposal_id
                   ? pin.position
-                  : mapGroupPresentationPoint(
-                      pin.position,
-                      offsets?.get(pin.scene_object_id ?? ""),
-                    )
+                  : display(pin.position, pin.scene_object_id ?? "")
             }
             previewAnchor={
               drag?.preview?.id === pin.id && drag.preview.icon === "anchor"
@@ -97,7 +111,8 @@ export function DesktopCommentsScene({
               // remains openable but isn't a drag handle until reassembled.
               canEdit &&
               (pin.preview_proposal_id ||
-                !offsets?.get(pin.scene_object_id ?? "")?.lengthSq())
+                (!offsets?.get(pin.scene_object_id ?? "")?.lengthSq() &&
+                  !dropOffsets?.has(pin.scene_object_id ?? "")))
                 ? drag?.interaction(
                     pin.id,
                     query.data?.headers.get("ETag") ?? null,

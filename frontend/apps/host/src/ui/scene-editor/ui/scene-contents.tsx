@@ -76,7 +76,8 @@ export function SceneContents({
   const camera = useThree((s) => s.camera);
   const scene = useThree((s) => s.scene);
   const invalidate = useThree((s) => s.invalidate);
-  const { orbitCamera, frameCapture, setMessage } = useViewportServices();
+  const { orbitCamera, frameCapture, setMessage, setTimelineCommentOffsets } =
+    useViewportServices();
   const store = useEditorStoreApi();
   const projectId = useProjectId();
   const lighting = selectSceneLighting(dark);
@@ -559,8 +560,8 @@ export function SceneContents({
     PICK_LAYERS,
   );
   const timelineOwner = useMemo(
-    () => new ViewportTimelineFrame(scene, backend),
-    [scene, backend],
+    () => new ViewportTimelineFrame(scene, backend, setTimelineCommentOffsets),
+    [scene, backend, setTimelineCommentOffsets],
   );
   const [timelineEnabled, setTimelineEnabled] = useState(!!visibilitySource);
   // Retain the submitter after disable/removal until it can restore authored
