@@ -211,6 +211,30 @@ function FrameProbe() {
   const sharedPresentation = shared ? reviewAfter : null;
   const placementParent = surfaceBackend.container ?? scene;
   useLayoutEffect(() => {
+    if (!timelineReview) return;
+    let mounted = true;
+    const canvas = gl.domElement;
+    Object.assign(window, {
+      timelineOrbitMount: {
+        project: activeProject,
+        isMounted: () =>
+          mounted &&
+          canvas.isConnected &&
+          get().gl === gl &&
+          !!orbitCamera.current,
+        captureRenderer: () => frameCapture.capturePresentedRenderer(),
+        frameSequence: () => frameCapture.readFrame()?.sequence,
+        isSubmissionIdle: () => {
+          const { frameloop, internal } = get();
+          return frameloop === "never" && internal.frames === 0;
+        },
+      },
+    });
+    return () => {
+      mounted = false;
+    };
+  }, [activeProject, frameCapture, get, gl, orbitCamera]);
+  useLayoutEffect(() => {
     if (!modelCache) return;
     Object.assign(window, {
       refreshModelCacheScene: () =>
