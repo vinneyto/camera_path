@@ -16778,6 +16778,7 @@
         "apps/host/src/ui/scene-editor/selectors/select-scene-lighting.ts",
         "apps/host/src/ui/scene-editor/ui/are-scene-assets-ready.ts",
         "apps/host/src/ui/scene-editor/ui/configure-webgl-viewport.ts",
+        "apps/host/src/ui/scene-editor/ui/create-scene-presentation-authority.ts",
         "apps/host/src/ui/scene-editor/ui/editor-window.tsx",
         "apps/host/src/ui/scene-editor/ui/frame-surface.ts",
         "apps/host/src/ui/scene-editor/ui/has-ordinary-comment-surface.ts",
@@ -16789,11 +16790,13 @@
         "apps/host/src/ui/scene-editor/ui/read-viewport-project.ts",
         "apps/host/src/ui/scene-editor/ui/read-viewport-timeline-visibility.ts",
         "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
+        "apps/host/src/ui/scene-editor/ui/scene-default-lighting.tsx",
         "apps/host/src/ui/scene-editor/ui/scene-hover-effect.tsx",
         "apps/host/src/ui/scene-editor/ui/scene-input-surface.tsx",
         "apps/host/src/ui/scene-editor/ui/scene-message.tsx",
         "apps/host/src/ui/scene-editor/ui/scene-review-controls.tsx",
         "apps/host/src/ui/scene-editor/ui/scene-select-effect.tsx",
+        "apps/host/src/ui/scene-editor/ui/scene-viewport-capture.tsx",
         "apps/host/src/ui/scene-editor/ui/scene-viewport-frame.tsx",
         "apps/host/src/ui/scene-editor/ui/scene-viewport-types.ts",
         "apps/host/src/ui/scene-editor/ui/scene-viewport.tsx",
@@ -16801,7 +16804,10 @@
         "apps/host/src/ui/scene-editor/ui/select-canonical-viewport-frame.ts",
         "apps/host/src/ui/scene-editor/ui/use-canonical-viewport-frame.ts",
         "apps/host/src/ui/scene-editor/ui/use-project-model-sources.ts",
+        "apps/host/src/ui/scene-editor/ui/use-scene-render-backend.ts",
         "apps/host/src/ui/scene-editor/ui/use-scene-review-lifetime.ts",
+        "apps/host/src/ui/scene-editor/ui/use-scene-successor-readiness.ts",
+        "apps/host/src/ui/scene-editor/ui/use-scene-timeline-owner.ts",
         "apps/host/src/ui/scene-editor/ui/use-viewport-query-state.ts",
         "apps/host/src/ui/scene-editor/ui/use-webgpu-availability.ts",
         "apps/host/src/ui/scene-editor/validate-editor-camera.ts",
@@ -17082,9 +17088,9 @@
           },
           "usages": [
             {
-              "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 887,
-              "column": 19,
+              "file": "apps/host/src/ui/scene-editor/ui/scene-viewport-capture.tsx",
+              "line": 284,
+              "column": 13,
               "expression": "completeSceneApplyHandoff"
             }
           ]
@@ -17101,7 +17107,7 @@
           "usages": [
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 721,
+              "line": 541,
               "column": 30,
               "expression": "failPendingSceneAsset"
             }
@@ -17119,7 +17125,7 @@
           "usages": [
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 713,
+              "line": 533,
               "column": 15,
               "expression": "failSceneApplyAsset"
             }
@@ -17137,7 +17143,7 @@
           "usages": [
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 675,
+              "line": 495,
               "column": 26,
               "expression": "publicSceneAssetAuthorization"
             }
@@ -17155,7 +17161,7 @@
           "usages": [
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 680,
+              "line": 500,
               "column": 19,
               "expression": "readPendingSceneAsset"
             }
@@ -17173,31 +17179,31 @@
           "usages": [
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 184,
+              "line": 161,
               "column": 22,
               "expression": "readPendingSceneRenderObjects"
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 185,
+              "line": 162,
               "column": 19,
               "expression": "readPendingSceneRenderObjects"
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 292,
+              "line": 198,
               "column": 24,
               "expression": "readPendingSceneRenderObjects"
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 293,
+              "line": 199,
               "column": 17,
               "expression": "readPendingSceneRenderObjects"
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 297,
+              "line": 203,
               "column": 9,
               "expression": "readPendingSceneRenderObjects"
             }
@@ -17251,13 +17257,13 @@
           "usages": [
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 439,
+              "line": 343,
               "column": 20,
               "expression": "suspendPendingSceneFrameForCapture"
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 445,
+              "line": 349,
               "column": 28,
               "expression": "suspendPendingSceneFrameForCapture"
             }
@@ -17359,26 +17365,26 @@
           "usages": [
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 693,
+              "line": 513,
               "column": 15,
               "expression": "invalidateSceneReviewFrame"
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 718,
+              "line": 538,
               "column": 15,
               "expression": "invalidateSceneReviewFrame"
             },
             {
-              "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 907,
-              "column": 17,
+              "file": "apps/host/src/ui/scene-editor/ui/scene-viewport-capture.tsx",
+              "line": 304,
+              "column": 11,
               "expression": "invalidateSceneReviewFrame"
             },
             {
-              "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 944,
-              "column": 19,
+              "file": "apps/host/src/ui/scene-editor/ui/scene-viewport-capture.tsx",
+              "line": 341,
+              "column": 13,
               "expression": "invalidateSceneReviewFrame"
             }
           ]
@@ -17394,9 +17400,9 @@
           },
           "usages": [
             {
-              "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 945,
-              "column": 17,
+              "file": "apps/host/src/ui/scene-editor/ui/scene-viewport-capture.tsx",
+              "line": 342,
+              "column": 11,
               "expression": "recordSceneReviewFrame"
             }
           ]
@@ -17431,7 +17437,7 @@
           "usages": [
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 720,
+              "line": 540,
               "column": 15,
               "expression": "setSceneReviewNotice"
             }
@@ -17731,7 +17737,7 @@
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 148,
+              "line": 125,
               "column": 7,
               "expression": "useEditorActions"
             },
@@ -17751,6 +17757,12 @@
               "file": "apps/host/src/ui/scene-editor/ui/scene-select-effect.tsx",
               "line": 19,
               "column": 5,
+              "expression": "useEditorActions"
+            },
+            {
+              "file": "apps/host/src/ui/scene-editor/ui/scene-viewport-capture.tsx",
+              "line": 150,
+              "column": 7,
               "expression": "useEditorActions"
             },
             {
@@ -17817,7 +17829,7 @@
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 112,
+              "line": 91,
               "column": 40,
               "expression": "useAuth()"
             },
@@ -18064,7 +18076,7 @@
           "usages": [
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 116,
+              "line": 95,
               "column": 23,
               "expression": "useCameraState()"
             },
@@ -18142,7 +18154,19 @@
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 83,
+              "line": 63,
+              "column": 17,
+              "expression": "useEditorStoreApi()"
+            },
+            {
+              "file": "apps/host/src/ui/scene-editor/ui/scene-viewport-capture.tsx",
+              "line": 143,
+              "column": 17,
+              "expression": "useEditorStoreApi()"
+            },
+            {
+              "file": "apps/host/src/ui/scene-editor/ui/use-scene-successor-readiness.ts",
+              "line": 53,
               "column": 17,
               "expression": "useEditorStoreApi()"
             }
@@ -18167,7 +18191,7 @@
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 105,
+              "line": 84,
               "column": 26,
               "expression": "useEditorTool()"
             },
@@ -18254,7 +18278,7 @@
           "usages": [
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 88,
+              "line": 67,
               "column": 19,
               "expression": "usePendingScenePreview()"
             },
@@ -18304,13 +18328,19 @@
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 84,
+              "line": 64,
               "column": 21,
               "expression": "useProjectId()"
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-review-controls.tsx",
               "line": 38,
+              "column": 21,
+              "expression": "useProjectId()"
+            },
+            {
+              "file": "apps/host/src/ui/scene-editor/ui/scene-viewport-capture.tsx",
+              "line": 144,
               "column": 21,
               "expression": "useProjectId()"
             },
@@ -18341,7 +18371,7 @@
           "usages": [
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 104,
+              "line": 83,
               "column": 24,
               "expression": "useSceneApplyHandoff()"
             },
@@ -18397,7 +18427,7 @@
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 87,
+              "line": 66,
               "column": 23,
               "expression": "useSceneReview()"
             },
@@ -18490,8 +18520,8 @@
               "expression": "useUserSettings()"
             },
             {
-              "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 433,
+              "file": "apps/host/src/ui/scene-editor/ui/use-scene-render-backend.ts",
+              "line": 17,
               "column": 27,
               "expression": "useUserSettings()"
             }
@@ -18585,6 +18615,144 @@
               "line": 25,
               "column": 74,
               "expression": "epoch"
+            },
+            {
+              "file": "apps/host/src/ui/scene-editor/ui/create-scene-presentation-authority.ts",
+              "line": 46,
+              "column": 9,
+              "expression": "state.sceneApplyHandoff"
+            },
+            {
+              "file": "apps/host/src/ui/scene-editor/ui/create-scene-presentation-authority.ts",
+              "line": 48,
+              "column": 9,
+              "expression": "state.sceneApplyHandoff.held"
+            },
+            {
+              "file": "apps/host/src/ui/scene-editor/ui/create-scene-presentation-authority.ts",
+              "line": 49,
+              "column": 9,
+              "expression": "state.sceneApplyHandoff.successor"
+            },
+            {
+              "file": "apps/host/src/ui/scene-editor/ui/create-scene-presentation-authority.ts",
+              "line": 53,
+              "column": 12,
+              "expression": "state.sceneReview"
+            },
+            {
+              "file": "apps/host/src/ui/scene-editor/ui/create-scene-presentation-authority.ts",
+              "line": 55,
+              "column": 10,
+              "expression": "state.sceneReview?.after"
+            },
+            {
+              "file": "apps/host/src/ui/scene-editor/ui/create-scene-presentation-authority.ts",
+              "line": 56,
+              "column": 11,
+              "expression": "state.pendingScenePreview?.presentation"
+            },
+            {
+              "file": "apps/host/src/ui/scene-editor/ui/create-scene-presentation-authority.ts",
+              "line": 57,
+              "column": 13,
+              "expression": "state.heldCommentAfterCameraOnly"
+            },
+            {
+              "file": "apps/host/src/ui/scene-editor/ui/create-scene-presentation-authority.ts",
+              "line": 57,
+              "column": 49,
+              "expression": "state.heldCommentAfter"
+            },
+            {
+              "file": "apps/host/src/ui/scene-editor/ui/create-scene-presentation-authority.ts",
+              "line": 62,
+              "column": 21,
+              "expression": "state.sceneApplyHandoff"
+            },
+            {
+              "file": "apps/host/src/ui/scene-editor/ui/create-scene-presentation-authority.ts",
+              "line": 65,
+              "column": 7,
+              "expression": "current?.successor"
+            },
+            {
+              "file": "apps/host/src/ui/scene-editor/ui/create-scene-presentation-authority.ts",
+              "line": 66,
+              "column": 7,
+              "expression": "current.held"
+            },
+            {
+              "file": "apps/host/src/ui/scene-editor/ui/create-scene-presentation-authority.ts",
+              "line": 67,
+              "column": 7,
+              "expression": "current.assetRetry"
+            },
+            {
+              "file": "apps/host/src/ui/scene-editor/ui/create-scene-presentation-authority.ts",
+              "line": 68,
+              "column": 7,
+              "expression": "state.pendingScenePreview?.presentation"
+            },
+            {
+              "file": "apps/host/src/ui/scene-editor/ui/create-scene-presentation-authority.ts",
+              "line": 76,
+              "column": 21,
+              "expression": "state.pendingScenePreview?.publishedApply"
+            },
+            {
+              "file": "apps/host/src/ui/scene-editor/ui/create-scene-presentation-authority.ts",
+              "line": 77,
+              "column": 13,
+              "expression": "state.sceneApplyHandoff"
+            },
+            {
+              "file": "apps/host/src/ui/scene-editor/ui/create-scene-presentation-authority.ts",
+              "line": 78,
+              "column": 9,
+              "expression": "receipt"
+            },
+            {
+              "file": "apps/host/src/ui/scene-editor/ui/create-scene-presentation-authority.ts",
+              "line": 79,
+              "column": 7,
+              "expression": "receipt.successor"
+            },
+            {
+              "file": "apps/host/src/ui/scene-editor/ui/create-scene-presentation-authority.ts",
+              "line": 80,
+              "column": 7,
+              "expression": "receipt.retry"
+            },
+            {
+              "file": "apps/host/src/ui/scene-editor/ui/create-scene-presentation-authority.ts",
+              "line": 81,
+              "column": 9,
+              "expression": "receipt"
+            },
+            {
+              "file": "apps/host/src/ui/scene-editor/ui/create-scene-presentation-authority.ts",
+              "line": 104,
+              "column": 21,
+              "expression": "store.getState().playback.elapsed"
+            },
+            {
+              "file": "apps/host/src/ui/scene-editor/ui/create-scene-presentation-authority.ts",
+              "line": 106,
+              "column": 23,
+              "expression": "elapsed"
+            },
+            {
+              "file": "apps/host/src/ui/scene-editor/ui/create-scene-presentation-authority.ts",
+              "line": 107,
+              "column": 7,
+              "expression": "elapsed"
+            },
+            {
+              "file": "apps/host/src/ui/scene-editor/ui/create-scene-presentation-authority.ts",
+              "line": 108,
+              "column": 30,
+              "expression": "elapsed"
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/editor-window.tsx",
@@ -19014,327 +19182,189 @@
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 91,
+              "line": 70,
               "column": 11,
               "expression": "store.getState().heldCommentAfter"
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 96,
+              "line": 75,
               "column": 11,
               "expression": "store.getState().heldCommentAfterTrajectory"
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 101,
+              "line": 80,
               "column": 11,
               "expression": "store.getState().heldCommentAfterCameraOnly"
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 232,
-              "column": 37,
-              "expression": "store.getState().playback.elapsed"
-            },
-            {
-              "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 438,
+              "line": 342,
               "column": 23,
               "expression": "store.getState().pendingScenePreview?.presentation"
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 439,
+              "line": 343,
               "column": 11,
               "expression": "current"
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 439,
+              "line": 343,
               "column": 55,
               "expression": "current"
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 491,
-              "column": 9,
-              "expression": "state.sceneApplyHandoff"
-            },
-            {
-              "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 493,
-              "column": 9,
-              "expression": "state.sceneApplyHandoff.held"
-            },
-            {
-              "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 494,
-              "column": 9,
-              "expression": "state.sceneApplyHandoff.successor"
-            },
-            {
-              "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 498,
-              "column": 12,
-              "expression": "state.sceneReview"
-            },
-            {
-              "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 500,
-              "column": 10,
-              "expression": "state.sceneReview?.after"
-            },
-            {
-              "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 501,
-              "column": 11,
-              "expression": "state.pendingScenePreview?.presentation"
-            },
-            {
-              "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 502,
-              "column": 13,
-              "expression": "state.heldCommentAfterCameraOnly"
-            },
-            {
-              "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 502,
-              "column": 49,
-              "expression": "state.heldCommentAfter"
-            },
-            {
-              "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 507,
-              "column": 21,
-              "expression": "state.sceneApplyHandoff"
-            },
-            {
-              "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 510,
-              "column": 7,
-              "expression": "current?.successor"
-            },
-            {
-              "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 511,
-              "column": 7,
-              "expression": "current.held"
-            },
-            {
-              "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 512,
-              "column": 7,
-              "expression": "current.assetRetry"
-            },
-            {
-              "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 513,
-              "column": 7,
-              "expression": "state.pendingScenePreview?.presentation"
-            },
-            {
-              "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 521,
-              "column": 21,
-              "expression": "state.pendingScenePreview?.publishedApply"
-            },
-            {
-              "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 522,
-              "column": 13,
-              "expression": "state.sceneApplyHandoff"
-            },
-            {
-              "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 523,
-              "column": 9,
-              "expression": "receipt"
-            },
-            {
-              "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 524,
-              "column": 7,
-              "expression": "receipt.successor"
-            },
-            {
-              "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 525,
-              "column": 7,
-              "expression": "receipt.retry"
-            },
-            {
-              "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 526,
-              "column": 9,
-              "expression": "receipt"
-            },
-            {
-              "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 549,
-              "column": 21,
-              "expression": "store.getState().playback.elapsed"
-            },
-            {
-              "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 551,
-              "column": 23,
-              "expression": "elapsed"
-            },
-            {
-              "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 552,
-              "column": 7,
-              "expression": "elapsed"
-            },
-            {
-              "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 553,
-              "column": 30,
-              "expression": "elapsed"
-            },
-            {
-              "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 636,
+              "line": 456,
               "column": 22,
               "expression": "live.sceneApplyHandoff"
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 637,
+              "line": 457,
               "column": 21,
               "expression": "live.pendingScenePreview?.publishedApply"
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 712,
+              "line": 532,
               "column": 15,
               "expression": "state.sceneApplyHandoff?.successor"
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 716,
+              "line": 536,
               "column": 28,
               "expression": "state.sceneReview?.after"
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 719,
+              "line": 539,
               "column": 17,
               "expression": "active"
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 719,
+              "line": 539,
               "column": 27,
               "expression": "active"
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 720,
+              "line": 540,
               "column": 36,
               "expression": "active.intent"
             },
             {
-              "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 755,
-              "column": 18,
+              "file": "apps/host/src/ui/scene-editor/ui/scene-viewport-capture.tsx",
+              "line": 157,
+              "column": 12,
               "expression": "playback.playing"
             },
             {
-              "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 758,
-              "column": 19,
+              "file": "apps/host/src/ui/scene-editor/ui/scene-viewport-capture.tsx",
+              "line": 160,
+              "column": 13,
               "expression": "playback.elapsed"
             },
             {
-              "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 774,
-              "column": 32,
+              "file": "apps/host/src/ui/scene-editor/ui/scene-viewport-capture.tsx",
+              "line": 173,
+              "column": 37,
               "expression": "live.sceneApplyHandoff?.held"
             },
             {
-              "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 777,
-              "column": 27,
+              "file": "apps/host/src/ui/scene-editor/ui/scene-viewport-capture.tsx",
+              "line": 176,
+              "column": 21,
               "expression": "live.heldCommentAfter"
             },
             {
-              "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 778,
-              "column": 28,
+              "file": "apps/host/src/ui/scene-editor/ui/scene-viewport-capture.tsx",
+              "line": 177,
+              "column": 22,
               "expression": "live.heldCommentAfterCameraOnly"
             },
             {
-              "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 779,
-              "column": 28,
+              "file": "apps/host/src/ui/scene-editor/ui/scene-viewport-capture.tsx",
+              "line": 178,
+              "column": 22,
               "expression": "live.pendingScenePreview"
             },
             {
-              "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 780,
-              "column": 28,
+              "file": "apps/host/src/ui/scene-editor/ui/scene-viewport-capture.tsx",
+              "line": 179,
+              "column": 22,
               "expression": "live.sceneApplyHandoff"
             },
             {
-              "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 781,
-              "column": 28,
+              "file": "apps/host/src/ui/scene-editor/ui/scene-viewport-capture.tsx",
+              "line": 180,
+              "column": 22,
               "expression": "live.sceneReview"
             },
             {
-              "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 802,
-              "column": 28,
+              "file": "apps/host/src/ui/scene-editor/ui/scene-viewport-capture.tsx",
+              "line": 201,
+              "column": 22,
               "expression": "live.heldCommentAfter"
             },
             {
-              "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 803,
-              "column": 27,
+              "file": "apps/host/src/ui/scene-editor/ui/scene-viewport-capture.tsx",
+              "line": 202,
+              "column": 21,
               "expression": "live.commentSurfaceEpoch"
             },
             {
-              "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 803,
-              "column": 56,
+              "file": "apps/host/src/ui/scene-editor/ui/scene-viewport-capture.tsx",
+              "line": 202,
+              "column": 50,
               "expression": "commentSurfaceEpoch"
             },
             {
-              "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 807,
-              "column": 47,
+              "file": "apps/host/src/ui/scene-editor/ui/scene-viewport-capture.tsx",
+              "line": 206,
+              "column": 41,
               "expression": "store.getState().playback.elapsed"
             },
             {
-              "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 837,
-              "column": 52,
+              "file": "apps/host/src/ui/scene-editor/ui/scene-viewport-capture.tsx",
+              "line": 234,
+              "column": 46,
               "expression": "store.getState()"
             },
             {
-              "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 846,
-              "column": 16,
+              "file": "apps/host/src/ui/scene-editor/ui/scene-viewport-capture.tsx",
+              "line": 243,
+              "column": 10,
               "expression": "store.getState().heldCommentAfter"
             },
             {
-              "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 891,
-              "column": 42,
+              "file": "apps/host/src/ui/scene-editor/ui/scene-viewport-capture.tsx",
+              "line": 288,
+              "column": 36,
               "expression": "store.getState().playback.elapsed"
             },
             {
-              "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 903,
-              "column": 18,
+              "file": "apps/host/src/ui/scene-editor/ui/scene-viewport-capture.tsx",
+              "line": 300,
+              "column": 12,
               "expression": "store.getState().heldCommentAfter"
             },
             {
-              "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 921,
-              "column": 18,
+              "file": "apps/host/src/ui/scene-editor/ui/scene-viewport-capture.tsx",
+              "line": 318,
+              "column": 12,
               "expression": "store.getState().heldCommentAfter"
+            },
+            {
+              "file": "apps/host/src/ui/scene-editor/ui/use-scene-successor-readiness.ts",
+              "line": 93,
+              "column": 37,
+              "expression": "store.getState().playback.elapsed"
             }
           ]
         },
