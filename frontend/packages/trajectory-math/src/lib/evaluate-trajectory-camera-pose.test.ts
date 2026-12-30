@@ -221,3 +221,75 @@ it("holds a roll-free frame through opposed seconds Aim, vertical and coincident
     timeline.poseAt(4)!.quaternion.angleTo(timeline.poseAt(3.99)!.quaternion),
   ).toBeGreaterThan(1);
 });
+
+it.each([null, { kind: "camera_progress", enabled: false, keys: [] } as const])(
+  "samples seconds Aim at a fixed route start with inactive Progress (%j)",
+  (progress) => {
+    const route = createTrajectory({
+      kind: "follow_path",
+      direction: "forward",
+    });
+    route.timeline = {
+      duration_seconds: 4,
+      camera_progress: progress === null ? null : { ...progress, keys: [] },
+      aim: {
+        kind: "camera_aim",
+        keys: [
+          {
+            id: "forward",
+            time_seconds: 0,
+            aim: { kind: "follow_path", direction: "forward" },
+          },
+          {
+            id: "backward",
+            time_seconds: 4,
+            aim: { kind: "follow_path", direction: "backward" },
+          },
+        ],
+      },
+    };
+    const timeline = createProjectTimeline(route);
+    const first = timeline.poseAt(0)!;
+    const last = timeline.poseAt(4)!;
+    expect(first.position.equals(last.position)).toBe(true);
+    expect(first.quaternion.angleTo(last.quaternion)).toBeCloseTo(Math.PI);
+    route.timeline = {
+      duration_seconds: 4,
+      camera_progress: route.timeline.camera_progress,
+    };
+    expect(createProjectTimeline({ ...route }).poseAt(2)).toBeNull();
+  },
+);
+
+it("keeps the complete orientation continuous across the former pole threshold", () => {
+  const pose = (horizontal: number) => {
+    const route = createTrajectory({
+      kind: "follow_path",
+      direction: "forward",
+    });
+    route.timeline = {
+      duration_seconds: 4,
+      camera_progress: null,
+      aim: {
+        kind: "camera_aim",
+        keys: [
+          {
+            id: "ahead",
+            time_seconds: 0,
+            aim: { kind: "look_at_point", scene_point_id: "ahead" },
+            target_position: [0, 0, -1],
+          },
+          {
+            id: "above",
+            time_seconds: 4,
+            aim: { kind: "look_at_point", scene_point_id: "above" },
+            target_position: [horizontal, 1, 0],
+          },
+        ],
+      },
+    };
+    return createProjectTimeline(route).poseAt(4)!.quaternion;
+  };
+  expect(pose(0.0000999).angleTo(pose(0.0001001))).toBeLessThan(0.001);
+  expect(pose(0).angleTo(pose(0.0000001))).toBeLessThan(0.001);
+});

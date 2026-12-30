@@ -19,8 +19,7 @@ export function createSecondsAimSampler(
   );
   const fromWorld = basis.clone().invert();
   const directions = track.keys.map((key) => {
-    const progress = clock.frameAt(key.time_seconds).cameraProgress;
-    if (progress === null) return;
+    const progress = clock.frameAt(key.time_seconds).cameraProgress ?? 0;
     const { position, tangent } = locateOnPath(trajectory, progress);
     const direction =
       key.aim.kind === "follow_path"
@@ -38,19 +37,23 @@ export function createSecondsAimSampler(
     directions.find((value) => value !== undefined) ?? new Vector3(0, 0, -1);
   const horizontal = (vector: Vector3) => Math.hypot(vector.x, vector.z);
   const heading = (vector: Vector3) => Math.atan2(-vector.x, -vector.z);
-  const nonVertical = directions.find(
-    (value) => value && horizontal(value) > 1e-4,
-  );
-  let yaw = nonVertical ? heading(nonVertical) : 0;
+  const poleBand = 1e-3;
+  const headingWeight = (length: number) => {
+    const weight = Math.min(1, length / poleBand);
+    return weight * weight * (3 - 2 * weight);
+  };
+  let yaw = 0;
   const controls = track.keys.map((key, index) => {
     direction = directions[index] ?? direction;
     const length = horizontal(direction);
-    if (length > 1e-4) {
+    if (length > 0 && directions[index]) {
       const delta = heading(direction) - yaw;
       let turn = Math.atan2(Math.sin(delta), Math.cos(delta));
       // Resolve a half turn in the positive direction, including -π ties.
       if (Math.abs(Math.abs(turn) - Math.PI) < 1e-7) turn = Math.PI;
-      yaw += turn;
+      // Horizontal azimuth loses meaning at the pole. Blend its influence
+      // continuously so tiny target changes cannot flip the camera's up vector.
+      yaw += turn * headingWeight(length);
     }
     return {
       ...key,
