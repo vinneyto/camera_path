@@ -417,11 +417,21 @@ export function useCommentSubmission<T extends Target>(
   ) {
     if (!allowed() || !ownsScope()) return "blocked";
     const { selection, draftVersion } = draft;
+    const previous = current.current;
+    if (
+      selection.kind === "surface" &&
+      selection.placementRevision !== undefined &&
+      selection.placementRevision !==
+        getLatestObservedProjectRevision(projectId)
+    ) {
+      if (replay && previous && !previous.retired)
+        track({ ...previous, retired: true });
+      return "surface-changed";
+    }
     const currentSurface =
       submission.kind === "create" && selection.kind === "surface"
         ? (draft.surfaceCurrent ?? captureCommentSurface(selection.hit))
         : undefined;
-    const previous = current.current;
     const preview =
       selection.kind === "surface" ? selection.hit.preview : undefined;
     if (preview && !isCommentPreviewHitCurrent(preview)) {
@@ -589,7 +599,14 @@ export function useCommentSubmission<T extends Target>(
         if (ownsSurfaceComposer?.() === false) throw retiredSurface;
         if (groupContact?.() === false) throw retiredGroup;
         assertDispatch?.();
-        if (currentSurface?.() === false) throw retiredSurface;
+        if (
+          currentSurface?.() === false ||
+          (selection.kind === "surface" &&
+            selection.placementRevision !== undefined &&
+            selection.placementRevision !==
+              getLatestObservedProjectRevision(projectId))
+        )
+          throw retiredSurface;
         assertRepairOpen?.();
         if (nativeSession && !ownsNativeSession(nativeSession))
           throw retiredNativeSession;
@@ -856,6 +873,9 @@ export function useCommentSubmission<T extends Target>(
       selection.kind === "surface"
         ? {
             kind: "create",
+            ...(selection.placementRevision !== undefined && {
+              placementRevision: selection.placementRevision,
+            }),
             body: {
               ...body,
               position: [...selection.hit.position],

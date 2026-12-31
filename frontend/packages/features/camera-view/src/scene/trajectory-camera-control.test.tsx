@@ -779,3 +779,31 @@ it("keeps the looked-around heading while a modifier-owned desktop comment is co
   drag(canvas);
   expect(frame().orientation).not.toEqual(looked.orientation);
 });
+
+it("does not reset or restart a wheel-return merely by pressing and releasing the placement modifier", () => {
+  const { actions, canvas, frame, seek, events } = mountCamera(route, true);
+  const now = vi.spyOn(performance, "now").mockReturnValue(0);
+  seek(2);
+  drag(canvas);
+  const looked = frame();
+  act(() =>
+    actions.scrollTouchCamera(actions.getTouchScrollEpoch(), {
+      elapsed: 3,
+      pathPosition: 0.5,
+    }),
+  );
+  events.emit("cameraWheelTravelAccepted", { canvas });
+  expect(frame().orientation).toEqual(looked.orientation);
+  now.mockReturnValue(50);
+  const midway = frame();
+  act(() =>
+    actions.setActiveTool("comment", { commentPlacementModifier: "Control" }),
+  );
+  act(() => actions.setActiveTool(null));
+  now.mockReturnValue(200);
+  const final = frame();
+  expect(final.orientation).not.toEqual(midway.orientation);
+  expect(final.orientation).toEqual(
+    createProjectTimeline(route).poseAt(3)!.quaternion.toArray(),
+  );
+});

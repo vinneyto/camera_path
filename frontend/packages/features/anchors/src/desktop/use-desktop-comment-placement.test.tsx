@@ -85,6 +85,7 @@ function mount(enabled = true) {
       preview: useDesktopCommentPlacement(armed, select),
       events: useSurfaceEvents(),
       sceneEvents: useViewportServices().events,
+      capture: useViewportServices().frameCapture,
     }),
     { initialProps: { armed: enabled }, wrapper: Wrapper },
   );
@@ -113,6 +114,8 @@ function mount(enabled = true) {
   }
   return {
     result,
+    actions,
+    store,
     camera,
     canvas,
     surface,
@@ -306,4 +309,47 @@ it("does not refresh or sample while dragging or off the scene", () => {
   frame();
   expect(update).not.toHaveBeenCalled();
   expect(result.current.preview).toBeNull();
+});
+
+it("admits Camera View taps only from one presented view and one clock contact", () => {
+  const { actions, result, select, surface } = mount();
+  const capture = result.current.capture;
+  const disconnect = capture.connect(() => {});
+  const view = {
+    version: 1,
+    raster_width: 800,
+    raster_height: 400,
+    css_width: 800,
+    css_height: 400,
+    view_matrix: Array(16).fill(0),
+    projection_matrix: Array(16).fill(0),
+    ndc_depth: "minus_one_to_one" as const,
+  } as const;
+  const hit = { ...meshHit, sceneObjectId: "model", placementRevision: 5 };
+  act(() => {
+    actions.setCameraMode("trajectory");
+    actions.setPlaybackFrame({ elapsed: 2, pathPosition: 0.5 });
+    capture.recordView(view, 1); // pointer arrives before the seek is drawn
+  });
+  surface("pointerdown", hit, { buttons: 1 });
+  capture.recordView(view, 2);
+  surface("pointerup", hit);
+  expect(select).not.toHaveBeenCalled();
+  surface("pointerdown", hit, { buttons: 1 });
+  capture.recordView({ ...view, view_matrix: Array(16).fill(1) }, 2);
+  surface("pointerup", hit);
+  expect(select).not.toHaveBeenCalled();
+  capture.recordView(view, 2);
+  surface("pointerdown", hit, { buttons: 1 });
+  act(() => actions.setPlaybackFrame({ elapsed: 3, pathPosition: 0.75 }));
+  act(() => actions.setPlaybackFrame({ elapsed: 2, pathPosition: 0.5 }));
+  capture.recordView(view, 2);
+  surface("pointerup", hit);
+  expect(select).not.toHaveBeenCalled();
+  surface("pointerdown", hit, { buttons: 1 });
+  capture.recordView(view, 2); // equivalent redraw is safe
+  surface("pointerup", hit);
+  expect(select).toHaveBeenCalledTimes(1);
+  expect(select.mock.calls[0]![0]).toMatchObject({ placementRevision: 5 });
+  disconnect();
 });

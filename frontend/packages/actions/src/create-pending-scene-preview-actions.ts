@@ -606,7 +606,12 @@ export function createPendingScenePreviewActions(
         ? state.playback.playing ||
           (state.tool.activeTool !== null &&
             state.tool.activeTool !== "comment")
-        : state.tool.activeTool !== null)
+        : state.tool.activeTool !== null &&
+          !(
+            state.tool.activeTool === "comment" &&
+            state.tool.commentPlacementModifier &&
+            !state.playback.playing
+          ))
     )
       return;
     return state.pendingScenePreview?.presentation;

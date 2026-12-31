@@ -187,7 +187,8 @@ export function useDesktopCameraLook(enabled: boolean) {
       else if (!cameraInput.canStartLook()) {
         finish();
         // Placement owns the displayed heading, including a partially returned look.
-        look.begin(elapsed, camera.quaternion);
+        if (cameraInput.hasDesktopCommentDraft())
+          look.begin(elapsed, camera.quaternion);
       } else if (playing && !previous.playing) returnToTimeline();
       else if (elapsed !== previous.elapsed) finish();
     });

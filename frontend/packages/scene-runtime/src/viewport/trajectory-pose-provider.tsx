@@ -31,6 +31,7 @@ interface TrajectoryCameraDrive {
 interface TrajectoryCameraInput {
   isAllowed: () => boolean;
   canStartLook: () => boolean;
+  hasDesktopCommentDraft: () => boolean;
   observe: (
     listener: (
       next: PlaybackState,
@@ -74,6 +75,7 @@ export function TrajectoryPoseProvider({
     return {
       isAllowed: () => admitsLook(store.getState()),
       canStartLook: () => canStartLook(store.getState()),
+      hasDesktopCommentDraft: () => !!store.getState().desktopCommentDraft,
       observe(listener) {
         const current = store.getState();
         listener(current.playback, current.playback, admitsLook(current));
@@ -82,7 +84,8 @@ export function TrajectoryPoseProvider({
           if (
             state.playback !== previous.playback ||
             allowed !== admitsLook(previous) ||
-            canStartLook(state) !== canStartLook(previous)
+            canStartLook(state) !== canStartLook(previous) ||
+            state.desktopCommentDraft !== previous.desktopCommentDraft
           )
             listener(state.playback, previous.playback, allowed);
         });

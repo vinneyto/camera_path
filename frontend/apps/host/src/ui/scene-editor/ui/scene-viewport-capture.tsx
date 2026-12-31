@@ -150,6 +150,7 @@ export function SceneViewportCapture({
   } = useEditorActions();
   return (
     <SceneFrameCapture
+      readCommentPlayback={() => store.getState().playback}
       readCommentElapsed={() => {
         const { camera, playback } = store.getState();
         return getTimelineTrackPresence(frameTrajectory ?? undefined)
@@ -162,7 +163,7 @@ export function SceneViewportCapture({
           : undefined;
       }}
       retainComparisonPlacementPhoto={() =>
-        mobile && store.getState().camera.cameraMode === "trajectory"
+        store.getState().camera.cameraMode === "trajectory"
       }
       webGlFxaa
       canonicalVisibilityMayAffectCapture={canonicalVisibilityMayAffectCapture}
