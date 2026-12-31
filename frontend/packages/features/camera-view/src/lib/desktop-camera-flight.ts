@@ -47,6 +47,13 @@ export class DesktopCameraFlight {
     this.mode = "idle";
   }
 
+  hold(position: Vector3, now: number) {
+    this.clearKeys();
+    this.position.copy(position);
+    this.lastTime = now;
+    this.mode = "flying";
+  }
+
   beginReturn(position: Vector3, orientation: Quaternion) {
     if (!this.isActive()) return false;
     if (this.isReturning()) return true;

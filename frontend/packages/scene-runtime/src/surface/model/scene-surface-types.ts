@@ -19,6 +19,7 @@ export interface SceneSurfaceBounds {
 
 export interface SceneSurfaceHit {
   placementFrame?: CommentPlacementFrame;
+  placementRevision?: number;
   normal: SceneSurfacePoint;
   position: SceneSurfacePoint;
   /** Project instance that owns the intersected surface, if attributable. */

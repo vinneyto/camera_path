@@ -6,22 +6,30 @@ import { SELECT_CLICK_MAX_DISTANCE } from "@camera-path/scene-runtime/interactio
 import { useTrajectoryCameraDrive } from "@camera-path/scene-runtime/viewport/trajectory-pose-provider";
 import { useMobileScene } from "@camera-path/scene-runtime/viewport/use-mobile-scene";
 import { useViewportServices } from "@camera-path/scene-runtime/viewport/viewport-provider";
+import { createProjectTimeline } from "@camera-path/trajectory-math";
 import { useThree } from "@react-three/fiber";
 import { useLayoutEffect, useRef, useState } from "react";
-import { Vector3, type Quaternion } from "three";
+import { Matrix4, Vector3, type Quaternion } from "three";
 import { DesktopCameraFlight } from "../lib/desktop-camera-flight";
+import { getFlightKey } from "../lib/get-flight-key";
 import { DesktopCameraLook } from "../lib/desktop-camera-look";
 
 export function useDesktopCameraLook(enabled: boolean) {
   const { trajectoryScope: scope, cameraInput } = useTrajectoryCameraDrive();
+  const returnTimeline = createProjectTimeline(scope);
   const camera = useThree((state) => state.camera);
   const canvas = useThree((state) => state.gl.domElement);
-  const { events } = useViewportServices();
+  const { events, frameCapture } = useViewportServices();
   const mobile = useMobileScene();
   const allowed = useSceneWriteGuard();
   const { connectDesktopCameraFlight, setPlaying } = useEditorActions();
   const [flight] = useState(() => new DesktopCameraFlight());
-  const resumeAfterDraw = useRef<(() => void) | null>(null);
+  const resumeAfterDraw = useRef<
+    ((position: Vector3, orientation: Quaternion) => void) | null
+  >(null);
+  const returnAt = useRef<
+    { pathPosition: number; elapsed: number } | undefined
+  >(undefined);
   const keyboardAdmission = useRef<(() => boolean) | null>(null);
   const [look] = useState(() => new DesktopCameraLook());
   const admission = useRef<(() => boolean) | null>(null);
@@ -78,7 +86,7 @@ export function useDesktopCameraLook(enabled: boolean) {
     let elapsed = 0;
     let available = true;
     let sceneOwnsKeyboard = false;
-    let resumeFrame: number | null = null;
+    let pendingFrame: AbortController | null = null;
     const doc = canvas.ownerDocument;
     const acceptsKeyboard = () => {
       const focused = doc.activeElement;
@@ -120,8 +128,9 @@ export function useDesktopCameraLook(enabled: boolean) {
       finish();
       look.reset();
       flight.reset();
-      if (resumeFrame !== null) view?.cancelAnimationFrame(resumeFrame);
-      resumeFrame = null;
+      pendingFrame?.abort();
+      pendingFrame = null;
+      returnAt.current = undefined;
     }
 
     function modified(event: MouseEvent) {
@@ -138,6 +147,7 @@ export function useDesktopCameraLook(enabled: boolean) {
         modified(event) ||
         playing ||
         flight.isReturning() ||
+        (flight.isActive() && cameraInput.hasOpenComment()) ||
         !canLook() ||
         !cameraInput.canStartLook()
       )
@@ -158,6 +168,7 @@ export function useDesktopCameraLook(enabled: boolean) {
       if (
         playing ||
         flight.isReturning() ||
+        (flight.isActive() && cameraInput.hasOpenComment()) ||
         !canLook() ||
         !cameraInput.canStartLook() ||
         event.buttons !== 1 ||
@@ -211,7 +222,7 @@ export function useDesktopCameraLook(enabled: boolean) {
     }
 
     function keydown(event: KeyboardEvent) {
-      const key = event.key.toLowerCase();
+      const key = getFlightKey(event);
       if (
         (key !== "w" && key !== "a" && key !== "s" && key !== "d") ||
         event.ctrlKey ||
@@ -236,7 +247,7 @@ export function useDesktopCameraLook(enabled: boolean) {
     }
 
     function keyup(event: KeyboardEvent) {
-      flight.release(event.key.toLowerCase());
+      flight.release(getFlightKey(event));
     }
 
     function disconnect() {
@@ -257,21 +268,50 @@ export function useDesktopCameraLook(enabled: boolean) {
     const stopFlight = connectDesktopCameraFlight({
       isActive: () => flight.isActive(),
       reset,
-      beginReturn() {
+      beginReturn(restartAt) {
         if (!canLook() || !flight.isActive()) return false;
+        if (cameraInput.hasOpenComment()) return true;
+        if (flight.isReturning()) return true;
         finish();
+        returnAt.current = restartAt;
         return flight.beginReturn(camera.position, camera.quaternion);
       },
     });
-    resumeAfterDraw.current = () => {
-      if (resumeFrame !== null) return;
-      // The exact authored pose must be drawn before the playhead advances.
-      resumeFrame = view.requestAnimationFrame(() => {
-        resumeFrame = null;
-        if (!canLook() || !flight.isReturning()) return reset();
-        reset();
-        setPlaying(true);
-      });
+    resumeAfterDraw.current = (position, orientation) => {
+      if (pendingFrame) return;
+      const rendererCurrent = frameCapture.capturePresentedRenderer(canvas);
+      if (!rendererCurrent) return;
+      const expected = new Matrix4()
+        .compose(position, orientation, new Vector3(1, 1, 1))
+        .invert()
+        .toArray();
+      const heldTime = elapsed;
+      const wait = new AbortController();
+      pendingFrame = wait;
+      // Only a successful presentation can acknowledge the final pose. A
+      // scheduled RAF is not evidence of a draw (visibility may be pending).
+      void frameCapture.waitForFrame(wait.signal).then(
+        (frame) => {
+          if (pendingFrame !== wait) return;
+          pendingFrame = null;
+          if (!canLook() || !flight.isReturning() || !rendererCurrent())
+            return reset();
+          if (cameraInput.hasOpenComment()) return;
+          if (
+            frame.elapsedSeconds !== heldTime ||
+            !frame.sceneView.view_matrix.every(
+              (value, i) => Math.abs(value - expected[i]!) < 1e-6,
+            )
+          )
+            return;
+          const restart = returnAt.current;
+          reset();
+          setPlaying(true, restart);
+        },
+        () => {
+          if (pendingFrame === wait) pendingFrame = null;
+        },
+      );
     };
 
     // Playback and input-owner changes are authoritative before React commits.
@@ -279,12 +319,21 @@ export function useDesktopCameraLook(enabled: boolean) {
       playing = next.playing;
       elapsed = next.elapsed;
       if (!cameraInput.canStartFlight()) flight.clearKeys();
+      if (flight.isActive() && cameraInput.hasOpenComment()) {
+        finish();
+        pendingFrame?.abort();
+        pendingFrame = null;
+        returnAt.current = undefined;
+        flight.hold(camera.position, performance.now());
+        look.begin(elapsed, camera.quaternion);
+      }
       if (!eligible || (flight.isActive() && elapsed !== previous.elapsed))
         reset();
       else if (!cameraInput.canStartLook()) {
         finish();
         // Placement owns the displayed heading, including a partially returned look.
-        look.begin(elapsed, camera.quaternion);
+        if (cameraInput.hasOpenComment())
+          look.begin(elapsed, camera.quaternion);
       } else if (playing && !previous.playing) returnToTimeline();
       else if (elapsed !== previous.elapsed) finish();
     });
@@ -346,6 +395,7 @@ export function useDesktopCameraLook(enabled: boolean) {
     canvas,
     enabled,
     events,
+    frameCapture,
     flight,
     connectDesktopCameraFlight,
     setPlaying,
@@ -368,8 +418,19 @@ export function useDesktopCameraLook(enabled: boolean) {
     if (flight.isActive() && !keyboardAdmission.current?.()) flight.clearKeys();
     const now = performance.now();
     if (flight.isReturning()) {
-      const sample = flight.sample(now, authored, position);
-      if (sample.complete) resumeAfterDraw.current?.();
+      // Legacy wheel travel overrides progress. Return to the authored
+      // seconds sample, never the manual touchRoute override.
+      const targetTime = returnAt.current?.elapsed ?? elapsed;
+      const target = returnTimeline.poseAt(targetTime);
+      const sample = flight.sample(
+        now,
+        target?.quaternion ??
+          returnTimeline.nativeRotationAt(targetTime, position) ??
+          authored,
+        target?.position ?? position,
+      );
+      if (sample.complete)
+        resumeAfterDraw.current?.(sample.position, sample.orientation);
       return sample;
     }
     const orientation = look.sample(now, elapsed, authored);

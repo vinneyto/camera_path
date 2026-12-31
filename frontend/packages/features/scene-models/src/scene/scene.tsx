@@ -344,6 +344,17 @@ export function SceneModels() {
         timelineVisibility={services.timelineVisibility}
         scope={scope ?? undefined}
         explodedOffsets={exploded.offsets}
+        desktopCameraCommentRevision={
+          canPickDesktopComment && mode === "trajectory"
+            ? () => {
+                const revision = Number(nativeSceneRevision);
+                return Number.isSafeInteger(revision) &&
+                  revision === getLatestObservedProjectRevision(projectId)
+                  ? revision
+                  : undefined;
+              }
+            : undefined
+        }
         groupCommentPlacement={
           scope?.activeGroupId && (canPickDesktopComment || canPickMobilePoint)
             ? () =>

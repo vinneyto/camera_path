@@ -884,6 +884,26 @@ function setup({
         if (!identity.mobile) actions.setActiveTool(null);
       });
     },
+    createCameraContact() {
+      act(() => {
+        actions.setCameraMode("trajectory");
+        actions.setPlaybackFrame({ elapsed: 2, pathPosition: 0.5 });
+        actions.setActiveTool("comment", {
+          commentPlacementModifier: "Control",
+        });
+        actions.selectDesktopComment({
+          kind: "surface",
+          placementFrame: { elapsedSeconds: 2 },
+          placementRevision: revision,
+          hit: {
+            position: [3, 4, 5],
+            normal: [0, 1, 0],
+            sceneObjectId: "instance-a",
+          },
+        });
+        actions.setActiveTool(null);
+      });
+    },
     create(browserDraft?: string) {
       act(() => {
         if (identity.mobile) {
@@ -5387,3 +5407,29 @@ it("records the displayed desktop pose for each plain note and keeps the origina
   );
   expect(reply).not.toHaveProperty("annotation");
 });
+
+it.each([false, true])(
+  "never sends a stale paused camera contact with a refreshed project revision (retry=%s)",
+  async (retry) => {
+    const test = setup({ observeProject: true });
+    test.createCameraContact();
+    type("Stale camera placement");
+    if (retry) {
+      test.fail("unsent");
+      fireEvent.click(send());
+      await screen.findByRole("button", { name: "Retry original comment" });
+      expect(test.writes).toHaveLength(1);
+    }
+    rememberProjectRevision(
+      projectId,
+      getLatestObservedProjectRevision(projectId) + 1,
+    );
+    fireEvent.click(
+      retry
+        ? screen.getByRole("button", { name: "Retry original comment" })
+        : send(),
+    );
+    await waitFor(() => expect(test.writes).toHaveLength(retry ? 1 : 0));
+    expect(test.threads.has("new-pin")).toBe(false);
+  },
+);

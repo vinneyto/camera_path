@@ -7,6 +7,7 @@ import type { DesktopCommentSelection } from "@camera-path/types/editor-state";
 import { usePointerTap } from "@camera-path/ui-kit/lib/use-pointer-tap";
 import { useOnSceneWriteRetirement } from "@camera-path/actions/use-on-scene-write-retirement";
 import { useSceneWriteGuard } from "@camera-path/actions/use-scene-write-guard";
+import { useCameraState } from "@camera-path/store";
 import { useEditorActions } from "@camera-path/actions";
 import { addAfterEffect, useThree, type RootState } from "@react-three/fiber";
 import {
@@ -27,9 +28,13 @@ export function useDesktopCommentPlacement(
   select: (selection: DesktopCommentSelection) => void,
 ) {
   const { frameCapture } = useViewportServices();
+  const { cameraMode } = useCameraState();
   const canvas = useThree((state) => state.gl.domElement);
   const allowed = useSceneWriteGuard();
-  const { captureCommentSurface } = useEditorActions();
+  const { captureCommentSurface, capturePausedCameraCommentContact } =
+    useEditorActions();
+  const ownsFrame =
+    useRef<ReturnType<typeof capturePausedCameraCommentContact>>(undefined);
   const ownsHit = useRef<() => boolean>(undefined);
   const camera = useThree((state) => state.camera);
   const size = useThree((state) => state.size);
@@ -53,9 +58,23 @@ export function useDesktopCommentPlacement(
   }
   const tap = usePointerTap<SceneSurfaceHit>({
     onTap: (hit) => {
-      if (!ownsHit.current?.()) return;
+      if (!ownsHit.current?.() || !ownsFrame.current?.(hit.placementFrame))
+        return;
       const placement = hit.groupCommentPlacement;
       const down = downHit.current;
+      if (
+        cameraMode === "trajectory" &&
+        (!down ||
+          down.sceneObjectId !== hit.sceneObjectId ||
+          down.commentPreview?.placementId !==
+            hit.commentPreview?.placementId ||
+          down.commentPreview?.presentation !==
+            hit.commentPreview?.presentation ||
+          down.placementRevision !== hit.placementRevision ||
+          !down.placementFrame ||
+          !frameCapture.matchesCommentPlacementView(down.placementFrame))
+      )
+        return;
       if (placement || down?.groupCommentPlacement) {
         if (
           !placement?.isCurrent() ||
@@ -75,6 +94,9 @@ export function useDesktopCommentPlacement(
           placementCurrent: placement.isWritable ?? placement.isCurrent,
         }),
         ...(hit.placementFrame && { placementFrame: hit.placementFrame }),
+        ...(hit.placementRevision !== undefined && {
+          placementRevision: hit.placementRevision,
+        }),
         hit: {
           position: placement?.assembledPosition ?? hit.position,
           normal: normalAt(hit),
@@ -89,6 +111,7 @@ export function useDesktopCommentPlacement(
     tap.cancel();
     downHit.current = null;
     ownsHit.current = undefined;
+    ownsFrame.current = undefined;
     setPreview(null);
   }
   useOnSceneWriteRetirement(clear);
@@ -273,7 +296,9 @@ export function useDesktopCommentPlacement(
     clear();
     if (!accepts(nativeEvent) || nativeEvent.button !== 0) return;
     const current = captureCommentSurface();
-    if (!current()) return;
+    const frame = capturePausedCameraCommentContact();
+    if (!current() || !frame(hit.placementFrame)) return;
+    ownsFrame.current = frame;
     ownsHit.current = current;
     downHit.current = hit;
     tap.handlePointerDown(hit, nativeEvent);

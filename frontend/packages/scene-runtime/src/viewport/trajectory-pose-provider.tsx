@@ -32,6 +32,8 @@ interface TrajectoryCameraInput {
   isAllowed: () => boolean;
   canStartLook: () => boolean;
   canStartFlight: () => boolean;
+  hasDesktopCommentDraft: () => boolean;
+  hasOpenComment: () => boolean;
   observe: (
     listener: (
       next: PlaybackState,
@@ -78,6 +80,14 @@ export function TrajectoryPoseProvider({
       state.sceneInteraction.selectedTarget?.kind !== "comment";
     return {
       canStartFlight: () => canStartFlight(store.getState()),
+      hasDesktopCommentDraft: () => !!store.getState().desktopCommentDraft,
+      hasOpenComment: () => {
+        const state = store.getState();
+        return (
+          !!state.desktopCommentDraft ||
+          state.sceneInteraction.selectedTarget?.kind === "comment"
+        );
+      },
       isAllowed: () => admitsLook(store.getState()),
       canStartLook: () => canStartLook(store.getState()),
       observe(listener) {
@@ -89,7 +99,10 @@ export function TrajectoryPoseProvider({
             state.playback !== previous.playback ||
             allowed !== admitsLook(previous) ||
             canStartLook(state) !== canStartLook(previous) ||
-            canStartFlight(state) !== canStartFlight(previous)
+            canStartFlight(state) !== canStartFlight(previous) ||
+            state.desktopCommentDraft !== previous.desktopCommentDraft ||
+            state.sceneInteraction.selectedTarget?.kind !==
+              previous.sceneInteraction.selectedTarget?.kind
           )
             listener(state.playback, previous.playback, allowed);
         });
