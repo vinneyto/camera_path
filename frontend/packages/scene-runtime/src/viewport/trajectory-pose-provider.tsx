@@ -30,6 +30,7 @@ interface TrajectoryCameraDrive {
 }
 interface TrajectoryCameraInput {
   isAllowed: () => boolean;
+  canStartLook: () => boolean;
   observe: (
     listener: (
       next: PlaybackState,
@@ -61,11 +62,18 @@ export function TrajectoryPoseProvider({
   const cameraInput = useMemo<TrajectoryCameraInput>(() => {
     const admitsLook = (state: ReturnType<typeof store.getState>) =>
       state.camera.cameraMode === "trajectory" &&
-      state.tool.activeTool === null &&
+      (state.tool.activeTool === null ||
+        (state.tool.activeTool === "comment" &&
+          !!state.tool.commentPlacementModifier)) &&
       !state.sceneReview &&
       !state.touchCameraLook;
+    const canStartLook = (state: ReturnType<typeof store.getState>) =>
+      admitsLook(state) &&
+      state.tool.activeTool === null &&
+      !state.desktopCommentDraft;
     return {
       isAllowed: () => admitsLook(store.getState()),
+      canStartLook: () => canStartLook(store.getState()),
       observe(listener) {
         const current = store.getState();
         listener(current.playback, current.playback, admitsLook(current));
@@ -73,7 +81,8 @@ export function TrajectoryPoseProvider({
           const allowed = admitsLook(state);
           if (
             state.playback !== previous.playback ||
-            allowed !== admitsLook(previous)
+            allowed !== admitsLook(previous) ||
+            canStartLook(state) !== canStartLook(previous)
           )
             listener(state.playback, previous.playback, allowed);
         });

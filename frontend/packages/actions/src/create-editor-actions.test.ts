@@ -297,3 +297,45 @@ it("holds mobile Camera View and look-around while a surface comment is open", (
     playing: false,
   });
 });
+
+it("admits only an armed paused Camera View surface draft and freezes its clock until closed", () => {
+  const store = createEditorStore();
+  const actions = createEditorActions(store);
+  const draft: DesktopCommentSelection = {
+    kind: "surface",
+    placementFrame: { elapsedSeconds: 2 },
+    hit: { position: [1, 2, 3], normal: null, sceneObjectId: "model" },
+  };
+  actions.setCameraMode("trajectory");
+  actions.setPlaybackFrame({ elapsed: 2, pathPosition: 0.5 });
+  actions.selectDesktopComment(draft);
+  expect(store.getState().desktopCommentDraft).toBeNull();
+  actions.setActiveTool("comment", { commentPlacementModifier: "Control" });
+  actions.selectDesktopComment({ ...draft, placementFrame: undefined });
+  actions.selectDesktopComment({
+    ...draft,
+    placementFrame: { elapsedSeconds: 1 },
+  });
+  expect(store.getState().desktopCommentDraft).toBeNull();
+  actions.selectDesktopComment(draft);
+  expect(store.getState().desktopCommentDraft).toBe(draft);
+  actions.setActiveTool(null);
+  const before = store.getState().playback;
+  actions.setPlaybackFrame({ elapsed: 3, pathPosition: 0.75 });
+  actions.setPlaying(true);
+  expect(
+    actions.scrollTouchCamera(actions.getTouchScrollEpoch(), {
+      elapsed: 3,
+      pathPosition: 0.75,
+    }),
+  ).toBe(false);
+  expect(store.getState().playback).toBe(before);
+  expect(store.getState().camera.cameraMode).toBe("trajectory");
+  actions.closeDesktopComment(draft);
+  actions.setPlaybackFrame({ elapsed: 3, pathPosition: 0.75 });
+  expect(store.getState().playback.elapsed).toBe(3);
+  actions.setPlaying(true);
+  actions.setActiveTool("comment", { commentPlacementModifier: "Control" });
+  actions.selectDesktopComment(draft);
+  expect(store.getState().desktopCommentDraft).toBeNull();
+});

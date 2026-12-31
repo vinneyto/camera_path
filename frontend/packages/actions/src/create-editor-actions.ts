@@ -550,7 +550,7 @@ export function createEditorActions(store: EditorStoreApi) {
         state.sceneReview ||
         (activeTool === "comment" &&
           commentPlacementModifier &&
-          state.tool.activeTool !== null)
+          (state.tool.activeTool !== null || state.playback.playing))
           ? state
           : {
               tool: {
@@ -599,7 +599,11 @@ export function createEditorActions(store: EditorStoreApi) {
           state.sceneReview ||
           (state.tool.activeTool !== "comment" &&
             !(fromCoordinates && state.tool.activeTool === null)) ||
-          state.camera.cameraMode !== "orbit" ||
+          (state.camera.cameraMode === "trajectory" &&
+            !restoreDraft &&
+            (fromCoordinates ||
+              selection.placementFrame?.elapsedSeconds !==
+                state.playback.elapsed)) ||
           state.playback.playing ||
           state.desktopCommentDraft ||
           (fromCoordinates &&
@@ -833,8 +837,9 @@ export function createEditorActions(store: EditorStoreApi) {
         if (
           state.sceneReview ||
           (state.camera.cameraMode === "trajectory" &&
-            state.mobilePointSelection &&
-            state.mobilePointPresentedInCameraView) ||
+            (state.desktopCommentDraft ||
+              (state.mobilePointSelection &&
+                state.mobilePointPresentedInCameraView))) ||
           (source === "sync" &&
             (state.playback.touchRoute || state.touchCameraLook))
         )
@@ -858,7 +863,9 @@ export function createEditorActions(store: EditorStoreApi) {
         state.sceneReview ||
         state.touchCameraLook ||
         state.tool.activeTool ||
-        (state.mobilePointSelection && state.mobilePointPresentedInCameraView)
+        (state.mobilePointSelection &&
+          state.mobilePointPresentedInCameraView) ||
+        state.desktopCommentDraft
       )
         return false;
       store.setState({
@@ -896,8 +903,9 @@ export function createEditorActions(store: EditorStoreApi) {
         if (!playing) return { playback: { ...state.playback, playing } };
         if (
           state.camera.cameraMode === "trajectory" &&
-          state.mobilePointSelection &&
-          state.mobilePointPresentedInCameraView
+          (state.desktopCommentDraft ||
+            (state.mobilePointSelection &&
+              state.mobilePointPresentedInCameraView))
         )
           return state;
         touchScrollEpoch++;

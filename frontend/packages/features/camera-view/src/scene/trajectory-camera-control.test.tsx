@@ -752,3 +752,30 @@ it("responds only to the owner's accepted wheel seam and blends toward the curre
   vi.mocked(performance.now).mockReturnValue(220);
   expect(frame().orientation).toEqual(target.quaternion.toArray());
 });
+
+it("keeps the looked-around heading while a modifier-owned desktop comment is composed", () => {
+  const { actions, store, canvas, frame, seek } = mountCamera(route, true);
+  const authored = seek(2);
+  drag(canvas);
+  const looked = frame();
+  expect(looked.orientation).not.toEqual(authored.orientation);
+  act(() =>
+    actions.setActiveTool("comment", { commentPlacementModifier: "Control" }),
+  );
+  expect(frame()).toEqual(looked);
+  act(() =>
+    actions.selectDesktopComment({
+      kind: "surface",
+      placementFrame: { elapsedSeconds: 2 },
+      hit: { position: [1, 2, 3], normal: null, sceneObjectId: "model" },
+    }),
+  );
+  const draft = store.getState().desktopCommentDraft!;
+  expect(draft).not.toBeNull();
+  act(() => actions.setActiveTool(null));
+  drag(canvas);
+  expect(frame()).toEqual(looked);
+  act(() => actions.closeDesktopComment(draft));
+  drag(canvas);
+  expect(frame().orientation).not.toEqual(looked.orientation);
+});

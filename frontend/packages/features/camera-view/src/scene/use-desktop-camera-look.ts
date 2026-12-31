@@ -111,7 +111,8 @@ export function useDesktopCameraLook(enabled: boolean) {
         event.buttons !== 1 ||
         modified(event) ||
         playing ||
-        !canLook()
+        !canLook() ||
+        !cameraInput.canStartLook()
       )
         return;
       pointer = {
@@ -125,7 +126,13 @@ export function useDesktopCameraLook(enabled: boolean) {
     function move(event: PointerEvent) {
       const current = pointer;
       if (!current || current.id !== event.pointerId) return;
-      if (playing || !canLook() || event.buttons !== 1 || modified(event)) {
+      if (
+        playing ||
+        !canLook() ||
+        !cameraInput.canStartLook() ||
+        event.buttons !== 1 ||
+        modified(event)
+      ) {
         finish();
         return;
       }
@@ -177,7 +184,11 @@ export function useDesktopCameraLook(enabled: boolean) {
       playing = next.playing;
       elapsed = next.elapsed;
       if (!eligible) reset();
-      else if (playing && !previous.playing) returnToTimeline();
+      else if (!cameraInput.canStartLook()) {
+        finish();
+        // Placement owns the displayed heading, including a partially returned look.
+        look.begin(elapsed, camera.quaternion);
+      } else if (playing && !previous.playing) returnToTimeline();
       else if (elapsed !== previous.elapsed) finish();
     });
     const stopWheel = events.subscribe(

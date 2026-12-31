@@ -437,13 +437,14 @@ export function SceneModels() {
         }
         interactive={
           canPickMobilePoint ||
-          (mode === "orbit" &&
-            (canPickDesktopComment || tool.activeTool === "cloud"))
+          canPickDesktopComment ||
+          (mode === "orbit" && tool.activeTool === "cloud")
         }
         surfaceEvents={
           canPickMobilePoint
             ? { onSurfacePointerDown: surfaceEvents.onSurfacePointerDown }
-            : canEdit && mode === "orbit" && tool.activeTool !== "cloud"
+            : canPickDesktopComment ||
+                (canEdit && mode === "orbit" && tool.activeTool !== "cloud")
               ? surfaceEvents
               : {}
         }

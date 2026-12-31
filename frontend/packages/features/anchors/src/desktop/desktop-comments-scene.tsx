@@ -52,7 +52,8 @@ export function DesktopCommentsScene({
   const placing = show && cameraMode === "orbit" && !playing;
   const query = useCommentPins(show);
   useDesktopCommentPlacement(
-    placing &&
+    show &&
+      !playing &&
       canEdit &&
       activeTool === "comment" &&
       selection?.kind !== "surface",

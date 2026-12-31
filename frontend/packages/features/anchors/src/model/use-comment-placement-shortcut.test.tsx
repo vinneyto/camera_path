@@ -142,7 +142,15 @@ it.each(["mouse", "pen"])(
       const modifiedHover = { ...hover, ctrlKey: true };
       act(() => actions.setCameraMode("trajectory"));
       fireEvent.pointerMove(canvas, modifiedHover);
+      expect(store.getState().tool.activeTool).toBe("comment");
+      act(() => actions.setPlaying(true));
       expect(store.getState().tool.activeTool).toBeNull();
+      fireEvent.pointerMove(canvas, modifiedHover);
+      expect(store.getState().tool.activeTool).toBeNull();
+      act(() => actions.setPlaying(false));
+      fireEvent.pointerMove(canvas, modifiedHover);
+      expect(store.getState().tool.activeTool).toBe("comment");
+      fireEvent.keyUp(window, { key: "Control" });
       act(() => actions.setCameraMode("orbit"));
       act(() => actions.setActiveTool("anchor-height"));
       fireEvent.pointerMove(canvas, modifiedHover);
