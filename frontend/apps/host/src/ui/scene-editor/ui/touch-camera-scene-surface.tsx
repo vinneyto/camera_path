@@ -119,12 +119,13 @@ export function TouchCameraSceneSurface({
 
   const wheel = useEffectEvent((event: WheelEvent, surface: HTMLDivElement) => {
     const mode = event.deltaMode;
+    const canvas = event.target;
     if (
       !canTravel ||
       mobile ||
-      !(event.target instanceof HTMLCanvasElement) ||
+      !(canvas instanceof HTMLCanvasElement) ||
       !surface.isConnected ||
-      !surface.contains(event.target) ||
+      !surface.contains(canvas) ||
       !event.cancelable ||
       event.defaultPrevented ||
       event.ctrlKey ||
@@ -147,7 +148,7 @@ export function TouchCameraSceneSurface({
     const state = store.getState();
     if (
       state.camera.cameraMode !== "trajectory" ||
-      !wheelAuthority(state, event.target)
+      !wheelAuthority(state, canvas)
     )
       return;
     const { elapsed, touchRoute, playing } = state.playback;
@@ -161,6 +162,7 @@ export function TouchCameraSceneSurface({
       event.preventDefault();
       // The old Orbit listener may still be attached during same-turn entry.
       event.stopPropagation();
+      events.emit("cameraWheelTravelAccepted", { canvas });
     }
   });
   const scroller = scroll.ref;

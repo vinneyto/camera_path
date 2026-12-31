@@ -17,10 +17,11 @@ import { useCameraMode } from "../ports/use-camera-mode";
 import { CameraViewOffset } from "./camera-view-offset";
 import { PlaybackCamera } from "./playback-camera";
 import { TrajectoryCameraControl } from "./trajectory-camera-control";
+import { useDesktopCameraLook } from "./use-desktop-camera-look";
 import { useEditorOrbitCamera } from "./use-editor-orbit-camera";
 import { useStopOrbitControlsInertia } from "./use-stop-orbit-controls-inertia";
 export function CameraViewScene() {
-  const { trajectory } = useDisplayedTrajectory();
+  const { trajectory, readOnly } = useDisplayedTrajectory();
   const playback = usePlaybackState();
   const tool = useEditorTool().activeTool;
   const canOrbit = tool === null || tool === "comment";
@@ -35,6 +36,13 @@ export function CameraViewScene() {
   );
   const available = hasProjectCameraView(trajectory);
   const canKeepCameraView = available || !!trajectory?.timeline;
+  const sampleDesktopLook = useDesktopCameraLook(
+    cameraMode === "trajectory" &&
+      canKeepCameraView &&
+      !services.viewer &&
+      !readOnly &&
+      !services.capturePresentation,
+  );
   const moving =
     !!trajectory?.timeline?.camera_position ||
     getProjectClock(trajectory ?? null).frameAt(0).cameraProgress !== null;
@@ -95,7 +103,9 @@ export function CameraViewScene() {
           />
         </>
       ) : (
-        canKeepCameraView && <TrajectoryCameraControl />
+        canKeepCameraView && (
+          <TrajectoryCameraControl sampleDesktopLook={sampleDesktopLook} />
+        )
       )}
     </>
   );

@@ -7,9 +7,16 @@ import { useFrame, useThree } from "@react-three/fiber";
 
 import { activateTrajectoryCamera } from "@camera-path/feature-camera-view/lib/activate-trajectory-camera";
 import { useLayoutEffect, useRef } from "react";
-import { Euler, Quaternion, type PerspectiveCamera, type Vector3 } from "three";
+import { Euler, Quaternion, Vector3, type PerspectiveCamera } from "three";
 
-export function TrajectoryCameraControl() {
+export function TrajectoryCameraControl({
+  sampleDesktopLook,
+}: {
+  sampleDesktopLook: (
+    elapsed: number,
+    authored: Quaternion,
+  ) => Quaternion | null;
+}) {
   const { drive, basisScope } = useTrajectoryCameraDrive();
   const camera = useThree((state) => state.camera) as PerspectiveCamera;
   const look = useTouchCameraLook();
@@ -25,6 +32,9 @@ export function TrajectoryCameraControl() {
   const lookRotation = useRef(new Euler(0, 0, 0, "YXZ"));
   const basis = useRef(new Quaternion());
   const manualBasis = useRef(new Quaternion());
+  const authoredQuaternion = useRef(new Quaternion());
+  const authoredUp = useRef(new Vector3());
+  const desktopCamera = useRef<PerspectiveCamera | null>(null);
 
   useLayoutEffect(() => {
     manualBasis.current.copy(camera.quaternion);
@@ -52,7 +62,8 @@ export function TrajectoryCameraControl() {
   }, [lookEntry, camera, setTouchCameraLookOrigin]);
 
   useFrame(() => {
-    const fov = drive.current?.fov ?? 50;
+    const sample = drive.current;
+    const fov = sample?.fov ?? 50;
     if (Math.abs(camera.fov - fov) > 1e-7) {
       const halfAngle = (fov * Math.PI) / 360;
       camera.setFocalLength(camera.getFilmHeight() / (2 * Math.tan(halfAngle)));
@@ -74,16 +85,24 @@ export function TrajectoryCameraControl() {
 
     const saved = entryPose.current;
     entryPose.current = null;
-    const moving = drive.current?.moving;
-    const localOrientation = drive.current?.localOrientation;
+    const moving = sample?.moving;
+    const localOrientation = sample?.localOrientation;
+    // In a stationary or lens-only view, the authored pose can be held rather
+    // than written every frame. Never feed last frame's look back into it.
+    const restoreAuthored = desktopCamera.current === camera;
+    desktopCamera.current = null;
+    if (restoreAuthored) {
+      camera.quaternion.copy(authoredQuaternion.current);
+      camera.up.copy(authoredUp.current);
+    }
     if (moving) {
       const { pose, aimBasis } = moving;
       camera.position.fromArray(pose.position);
       camera.quaternion.fromArray(pose.orientation);
       camera.up.fromArray(pose.up);
       basis.current.copy(aimBasis);
-    } else if (drive.current?.nativeRotation) {
-      camera.quaternion.copy(drive.current.nativeRotation);
+    } else if (sample?.nativeRotation) {
+      camera.quaternion.copy(sample.nativeRotation);
       camera.up.set(0, 1, 0).applyQuaternion(camera.quaternion);
     } else if (localOrientation) {
       applyCameraOrientation(
@@ -97,7 +116,22 @@ export function TrajectoryCameraControl() {
       camera.position.copy(saved.position);
       camera.quaternion.copy(saved.quaternion);
       camera.up.copy(saved.up);
-    } else {
+    }
+    const visual =
+      sample && sampleDesktopLook(sample.elapsed, camera.quaternion);
+    if (visual) {
+      desktopCamera.current = camera;
+      authoredQuaternion.current.copy(camera.quaternion);
+      authoredUp.current.copy(camera.up);
+      camera.quaternion.copy(visual);
+      camera.up.set(0, 1, 0).applyQuaternion(camera.quaternion);
+    } else if (
+      !restoreAuthored &&
+      !moving &&
+      !sample?.nativeRotation &&
+      !localOrientation &&
+      saved?.camera !== camera
+    ) {
       return;
     }
     camera.updateMatrixWorld();

@@ -13334,12 +13334,14 @@
         "packages/features/camera-view/src/lib/activate-trajectory-camera.ts",
         "packages/features/camera-view/src/lib/apply-camera-view-offset.ts",
         "packages/features/camera-view/src/lib/create-playback-camera-helper-segments.ts",
+        "packages/features/camera-view/src/lib/desktop-camera-look.ts",
         "packages/features/camera-view/src/lib/stop-orbit-controls-inertia.ts",
         "packages/features/camera-view/src/ports/use-camera-mode.tsx",
         "packages/features/camera-view/src/scene/camera-view-offset.tsx",
         "packages/features/camera-view/src/scene/playback-camera.tsx",
         "packages/features/camera-view/src/scene/scene.tsx",
         "packages/features/camera-view/src/scene/trajectory-camera-control.tsx",
+        "packages/features/camera-view/src/scene/use-desktop-camera-look.ts",
         "packages/features/camera-view/src/scene/use-editor-orbit-camera.ts",
         "packages/features/camera-view/src/scene/use-stop-orbit-controls-inertia.ts",
         "packages/features/camera-view/src/ui/camera-mode-toggle.tsx",
@@ -13369,7 +13371,7 @@
             {
               "name": "CameraViewScene",
               "file": "packages/features/camera-view/src/scene/scene.tsx",
-              "line": 22,
+              "line": 23,
               "column": 1
             }
           ],
@@ -13420,13 +13422,13 @@
           "usages": [
             {
               "file": "packages/features/camera-view/src/scene/trajectory-camera-control.tsx",
-              "line": 51,
+              "line": 61,
               "column": 5,
               "expression": "setTouchCameraLookOrigin"
             },
             {
               "file": "packages/features/camera-view/src/scene/trajectory-camera-control.tsx",
-              "line": 52,
+              "line": 62,
               "column": 26,
               "expression": "setTouchCameraLookOrigin"
             }
@@ -13486,9 +13488,27 @@
             },
             {
               "file": "packages/features/camera-view/src/scene/trajectory-camera-control.tsx",
-              "line": 17,
+              "line": 24,
               "column": 40,
               "expression": "useEditorActions"
+            }
+          ]
+        },
+        {
+          "name": "useSceneWriteGuard",
+          "kind": "hook",
+          "package": "@camera-path/actions",
+          "definition": {
+            "file": "packages/actions/src/use-scene-write-guard.ts",
+            "line": 10,
+            "column": 1
+          },
+          "usages": [
+            {
+              "file": "packages/features/camera-view/src/scene/use-desktop-camera-look.ts",
+              "line": 19,
+              "column": 19,
+              "expression": "useSceneWriteGuard"
             }
           ]
         },
@@ -13530,8 +13550,8 @@
           "usages": [
             {
               "file": "packages/features/camera-view/src/scene/scene.tsx",
-              "line": 23,
-              "column": 26,
+              "line": 24,
+              "column": 36,
               "expression": "useDisplayedTrajectory()"
             },
             {
@@ -13574,7 +13594,7 @@
           "usages": [
             {
               "file": "packages/features/camera-view/src/scene/scene.tsx",
-              "line": 25,
+              "line": 26,
               "column": 16,
               "expression": "useEditorTool()"
             }
@@ -13593,7 +13613,7 @@
           "usages": [
             {
               "file": "packages/features/camera-view/src/scene/scene.tsx",
-              "line": 24,
+              "line": 25,
               "column": 20,
               "expression": "usePlaybackState()"
             }
@@ -13612,7 +13632,7 @@
           "usages": [
             {
               "file": "packages/features/camera-view/src/scene/trajectory-camera-control.tsx",
-              "line": 15,
+              "line": 22,
               "column": 16,
               "expression": "useTouchCameraLook()"
             }
@@ -17336,13 +17356,13 @@
           "usages": [
             {
               "file": "apps/host/src/ui/scene-editor/ui/touch-camera-scene-surface.tsx",
-              "line": 198,
+              "line": 200,
               "column": 30,
               "expression": "endTouchCameraLook"
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/touch-camera-scene-surface.tsx",
-              "line": 199,
+              "line": 201,
               "column": 16,
               "expression": "endTouchCameraLook"
             }
@@ -17402,7 +17422,7 @@
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/touch-camera-scene-surface.tsx",
-              "line": 160,
+              "line": 161,
               "column": 20,
               "expression": "getTouchScrollEpoch"
             }
@@ -17444,7 +17464,7 @@
           "usages": [
             {
               "file": "apps/host/src/ui/scene-editor/ui/touch-camera-scene-surface.tsx",
-              "line": 193,
+              "line": 195,
               "column": 22,
               "expression": "moveTouchCameraLook"
             }
@@ -17564,7 +17584,7 @@
           "usages": [
             {
               "file": "apps/host/src/ui/scene-editor/ui/touch-camera-scene-surface.tsx",
-              "line": 187,
+              "line": 189,
               "column": 59,
               "expression": "setPlaying"
             }
@@ -17582,7 +17602,7 @@
           "usages": [
             {
               "file": "apps/host/src/ui/scene-editor/ui/touch-camera-scene-surface.tsx",
-              "line": 190,
+              "line": 192,
               "column": 22,
               "expression": "toggleTouchCameraLook"
             }
@@ -20193,43 +20213,43 @@
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/touch-camera-scene-surface.tsx",
-              "line": 149,
+              "line": 150,
               "column": 7,
               "expression": "state.camera.cameraMode"
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/touch-camera-scene-surface.tsx",
-              "line": 150,
+              "line": 151,
               "column": 23,
               "expression": "state"
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/touch-camera-scene-surface.tsx",
-              "line": 153,
+              "line": 154,
               "column": 46,
               "expression": "state.playback"
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/touch-camera-scene-surface.tsx",
-              "line": 154,
+              "line": 155,
               "column": 30,
               "expression": "elapsed"
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/touch-camera-scene-surface.tsx",
-              "line": 154,
+              "line": 155,
               "column": 39,
               "expression": "touchRoute"
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/touch-camera-scene-surface.tsx",
-              "line": 159,
+              "line": 160,
               "column": 30,
               "expression": "playing"
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/touch-camera-scene-surface.tsx",
-              "line": 187,
+              "line": 189,
               "column": 11,
               "expression": "store.getState().playback.playing"
             },
@@ -20494,7 +20514,7 @@
             },
             {
               "file": "packages/scene-runtime/src/viewport/trajectory-pose-provider.tsx",
-              "line": 41,
+              "line": 55,
               "column": 17,
               "expression": "useEditorStoreApi()"
             }
@@ -20566,7 +20586,9 @@
             "column": 1
           },
           "statePaths": [
+            "$",
             "camera.cameraMode",
+            "playback",
             "playback.elapsed",
             "playback.touchRoute",
             "tool.activeTool"
@@ -20592,25 +20614,55 @@
             },
             {
               "file": "packages/scene-runtime/src/viewport/trajectory-pose-provider.tsx",
-              "line": 69,
+              "line": 68,
+              "column": 35,
+              "expression": "store.getState()"
+            },
+            {
+              "file": "packages/scene-runtime/src/viewport/trajectory-pose-provider.tsx",
+              "line": 71,
+              "column": 18,
+              "expression": "current.playback"
+            },
+            {
+              "file": "packages/scene-runtime/src/viewport/trajectory-pose-provider.tsx",
+              "line": 71,
+              "column": 36,
+              "expression": "current.playback"
+            },
+            {
+              "file": "packages/scene-runtime/src/viewport/trajectory-pose-provider.tsx",
+              "line": 71,
+              "column": 65,
+              "expression": "current"
+            },
+            {
+              "file": "packages/scene-runtime/src/viewport/trajectory-pose-provider.tsx",
+              "line": 107,
               "column": 7,
               "expression": "playback.elapsed"
             },
             {
               "file": "packages/scene-runtime/src/viewport/trajectory-pose-provider.tsx",
-              "line": 70,
+              "line": 108,
               "column": 7,
               "expression": "camera.cameraMode"
             },
             {
               "file": "packages/scene-runtime/src/viewport/trajectory-pose-provider.tsx",
-              "line": 70,
+              "line": 108,
               "column": 44,
               "expression": "playback.touchRoute"
             },
             {
               "file": "packages/scene-runtime/src/viewport/trajectory-pose-provider.tsx",
-              "line": 88,
+              "line": 118,
+              "column": 16,
+              "expression": "playback.elapsed"
+            },
+            {
+              "file": "packages/scene-runtime/src/viewport/trajectory-pose-provider.tsx",
+              "line": 127,
               "column": 39,
               "expression": "playback.elapsed"
             }

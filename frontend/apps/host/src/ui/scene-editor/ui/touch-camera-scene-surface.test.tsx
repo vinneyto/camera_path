@@ -154,9 +154,11 @@ function mount({
   let presentCamera: (withheld?: boolean) => void;
   let disconnectRenderer = () => {};
   const controlsChange = vi.fn();
+  const wheelAccepted = vi.fn();
   function SceneCanvas() {
     const ref = useRef<HTMLCanvasElement>(null);
     useSceneEvent("controlsChange", controlsChange);
+    useSceneEvent("cameraWheelTravelAccepted", wheelAccepted);
     const { frameCapture } = useViewportServices();
     useLayoutEffect(() => {
       presentCamera = (withheld = false) => {
@@ -271,6 +273,7 @@ function mount({
     tap,
     loseRouteDriver,
     controlsChange,
+    wheelAccepted,
     unmount,
     updateTrajectory,
     session,
@@ -743,6 +746,55 @@ it("takes over Play on desktop canvas wheel without enabling touch controls", ()
   act(() => actions.setCameraMode("orbit"));
   expect(fireEvent.wheel(canvas, { deltaY: 72 })).toBe(true);
   expect(store.getState().playback.elapsed).toBe(0);
+});
+
+it("signals only a committed desktop wheel seek, with its exact canvas", () => {
+  const source = nativeTrajectory("world");
+  const { actions, store, canvas, overlay, wheelAccepted } = mount({
+    desktop: true,
+    source,
+  });
+  const foreign = overlay.appendChild(document.createElement("canvas"));
+  const wheel = new WheelEvent("wheel", {
+    bubbles: true,
+    cancelable: true,
+    deltaY: 72,
+  });
+  const stop = vi.spyOn(wheel, "stopPropagation");
+  const observed = vi.fn();
+  wheelAccepted.mockImplementationOnce(() => {
+    observed(
+      store.getState().playback.elapsed,
+      wheel.defaultPrevented,
+      stop.mock.calls.length,
+    );
+  });
+
+  expect(fireEvent(canvas, wheel)).toBe(false);
+  expect(observed).toHaveBeenCalledExactlyOnceWith(1, true, 1);
+  expect(wheelAccepted).toHaveBeenCalledExactlyOnceWith({ canvas });
+
+  const modified = new MouseEvent("wheel", {
+    bubbles: true,
+    cancelable: true,
+    ctrlKey: true,
+  });
+  Object.assign(modified, { deltaMode: 0, deltaX: 0, deltaY: 72 });
+  expect(fireEvent(canvas, modified)).toBe(true);
+  expect(fireEvent.wheel(overlay, { deltaY: 72 })).toBe(true);
+  expect(fireEvent.wheel(foreign, { deltaY: 72 })).toBe(true);
+  act(() => actions.setPlaybackFrame(getProjectClock(source).frameAt(0)));
+  expect(fireEvent.wheel(canvas, { deltaY: -72 })).toBe(true);
+  expect(wheelAccepted).toHaveBeenCalledOnce();
+
+  // The same clamped wheel is accepted when it actually pauses Play.
+  act(() => actions.setPlaying(true));
+  expect(fireEvent.wheel(canvas, { deltaY: -72 })).toBe(false);
+  expect(wheelAccepted.mock.calls).toEqual([[{ canvas }], [{ canvas }]]);
+  expect(store.getState().playback).toMatchObject({
+    elapsed: 0,
+    playing: false,
+  });
 });
 
 it("keeps the existing geometric override for a legacy desktop wheel seek", () => {
