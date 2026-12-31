@@ -13,6 +13,8 @@ export type CommentPlacementFrame = Readonly<{
   sceneView?: CommentSceneView;
   /** Local identity of the playback sample actually submitted by the renderer. */
   playback?: PlaybackState;
+  /** Camera navigation generation; ordinary playback ticks do not advance it. */
+  playbackEpoch?: number;
 }>;
 type GroupSurfaceDraft = {
   placementFrame?: CommentPlacementFrame;

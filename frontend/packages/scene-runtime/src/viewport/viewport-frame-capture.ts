@@ -2,10 +2,7 @@ import type {
   CommentAnnotationCreate,
   CommentSceneView,
 } from "@camera-path/types/api";
-import type {
-  CommentPlacementFrame,
-  PlaybackState,
-} from "@camera-path/types/editor-state";
+import type { CommentPlacementFrame } from "@camera-path/types/editor-state";
 import type { ScenePresentation } from "@camera-path/store/editor-store";
 import {
   MAX_COMMENT_RASTER_PIXELS,
@@ -33,11 +30,15 @@ export type ReadOrdinaryCommentScope = (
   selection?: object,
 ) => (() => boolean) | false | undefined;
 
-export interface PresentedSceneFrame {
+export type CommentFramePlayback = Pick<
+  CommentPlacementFrame,
+  "playback" | "playbackEpoch"
+>;
+
+export interface PresentedSceneFrame extends CommentFramePlayback {
   sequence: number;
   sceneView: CommentSceneView;
   elapsedSeconds?: number;
-  playback?: PlaybackState;
 }
 
 export type CommentFrameScope = Readonly<{
@@ -230,7 +231,7 @@ export class ViewportFrameCapture {
     view: CommentSceneView | undefined,
     elapsedSeconds?: number,
     cameraSource?: { trajectory: object; isCurrent: () => boolean },
-    playback?: PlaybackState,
+    playback?: CommentFramePlayback,
   ) {
     if (!this.connection || this.failure !== undefined) return;
     this.admitted = undefined;
@@ -240,7 +241,7 @@ export class ViewportFrameCapture {
           sequence: ++this.sequence,
           sceneView: view,
           ...(elapsedSeconds !== undefined && { elapsedSeconds }),
-          ...(playback && { playback }),
+          ...playback,
         }
       : undefined;
     if (this.renderedFrame) {
@@ -261,6 +262,9 @@ export class ViewportFrameCapture {
       elapsedSeconds: stamp.elapsedSeconds,
       sceneView: this.readView(),
       ...(stamp.playback && { playback: stamp.playback }),
+      ...(stamp.playbackEpoch !== undefined && {
+        playbackEpoch: stamp.playbackEpoch,
+      }),
     };
     this.placements.set(placement, { stamp });
     return placement;

@@ -78,13 +78,17 @@ it("retains a timed comparison contact without a native visibility track", () =>
   const after: ScenePresentation = { objects: [] };
   let selected = after;
   const selection = {};
-  let elapsed = 2;
+  const firstSample = { elapsed: 2, pathPosition: 0.25, playing: true };
+  let playback = firstSample;
+  let playbackEpoch = 5;
   const photo = { pixels: document.createElement("canvas") };
   runtime.copy.mockReturnValue(photo);
-  render(
+  const sceneCapture = (captureOnly = false) => (
     <SceneFrameCapture
       after={after}
-      readCommentElapsed={() => elapsed}
+      captureOnly={captureOnly}
+      readCommentElapsed={() => playback.elapsed}
+      readCommentPlayback={() => ({ playback, playbackEpoch })}
       retainComparisonPlacementPhoto={() => true}
       readOrdinaryCommentScope={() => false}
       canCopyAdmittedComparison={(side) => side === selected}
@@ -93,22 +97,28 @@ it("retains a timed comparison contact without a native visibility track", () =>
         isCurrent: () => true,
         subscribe: () => () => {},
       })}
-    />,
+    />
   );
-  function draw(x: number) {
+  const mount = render(sceneCapture());
+  function draw(x: number, afterSubmit?: () => void) {
     camera.position.x = x;
     camera.updateMatrixWorld();
     act(() => {
       runtime.useFrame.mock.lastCall![0](state);
+      afterSubmit?.();
       runtime.afterRender.mock.lastCall![0]();
     });
   }
-  draw(5);
+  draw(5, () => {
+    playback = { elapsed: 3, pathPosition: 0.6, playing: true };
+    playbackEpoch++;
+  });
   const contact = capture.createCommentPlacementFrame()!;
   capture.retainCommentPlacement(contact, true);
-  elapsed = 3;
   draw(8);
   expect(contact.elapsedSeconds).toBe(2);
+  expect(contact.playback).toBe(firstSample);
+  expect(contact.playbackEpoch).toBe(5);
   expect(contact.sceneView?.view_matrix[12]).toBe(-5);
   expect(runtime.copy).toHaveBeenCalledOnce();
   expect(capture.readCommentPlacementPhoto(contact, selection)).toBe(photo);
@@ -116,6 +126,12 @@ it("retains a timed comparison contact without a native visibility track", () =>
   expect(() => capture.readCommentPlacementPhoto(contact, selection)).toThrow(
     /unavailable/,
   );
+  mount.rerender(sceneCapture(true));
+  draw(9);
+  expect(capture.createCommentPlacementFrame()?.playbackEpoch).toBeUndefined();
+  mount.rerender(sceneCapture());
+  draw(8);
+  expect(capture.createCommentPlacementFrame()?.playbackEpoch).toBe(6);
 });
 
 it.each(["guarded successor", "ordinary exit", "ordinary source-off"])(

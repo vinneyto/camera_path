@@ -1,10 +1,9 @@
 "use client";
 
 import { type MobilePointSelection } from "@camera-path/types/editor-state";
-import { useEditorActions } from "@camera-path/actions";
+import { useEditorActions, type EditorActions } from "@camera-path/actions";
 import { useOnSceneWriteRetirement } from "@camera-path/actions/use-on-scene-write-retirement";
 import { useSceneWriteGuard } from "@camera-path/actions/use-scene-write-guard";
-import { usePlaybackState } from "@camera-path/store";
 import { useSceneEvent } from "@camera-path/scene-runtime/viewport/use-scene-event";
 import { useViewportServices } from "@camera-path/scene-runtime/viewport/viewport-provider";
 import { useThree } from "@react-three/fiber";
@@ -23,27 +22,21 @@ export function useMobilePointGesture(
   const gesture = useRef<ReturnType<typeof createPointLongPress> | null>(null);
   const contact = useRef<{
     current: () => boolean;
-    startedPlaying: boolean;
-    frameCurrent: (
-      frame?: import("@camera-path/types/editor-state").CommentPlacementFrame,
-    ) => boolean;
+    camera: ReturnType<EditorActions["captureMobileCameraCommentContact"]>;
   }>(undefined);
   const allowed = useSceneWriteGuard();
   const {
     isCommentPreviewHitCurrent,
     captureCommentSurface,
-    capturePausedCameraCommentContact,
-    setPlaying,
+    captureMobileCameraCommentContact,
   } = useEditorActions();
-  const { playing } = usePlaybackState();
   useOnSceneWriteRetirement(() => gesture.current?.reset());
   const canStartHold = useEffectEvent(() => canStart && allowed());
-  const isPlaying = useEffectEvent(() => playing);
   const open = useEffectEvent(
     (point: Extract<MobilePointSelection, { kind: "surface" }>) => {
       if (
         contact.current?.current() &&
-        contact.current.frameCurrent(point.placementFrame) &&
+        contact.current.camera.isCurrent(point.placementFrame) &&
         (!point.hit.preview || isCommentPreviewHitCurrent(point.hit.preview))
       )
         select(point);
@@ -69,8 +62,7 @@ export function useMobilePointGesture(
         contact.current = starts
           ? {
               current,
-              startedPlaying: isPlaying(),
-              frameCurrent: capturePausedCameraCommentContact(),
+              camera: captureMobileCameraCommentContact(),
             }
           : undefined;
       hold.down(event, starts);
@@ -115,18 +107,12 @@ export function useMobilePointGesture(
     enabled,
     events,
     captureCommentSurface,
-    capturePausedCameraCommentContact,
+    captureMobileCameraCommentContact,
   ]);
 
   useSceneEvent("surfacePointerDown", ({ hit, event }) => {
     const active = contact.current;
-    // The scroller may already have paused Play during event capture. A
-    // playing contact must still use the frame from its actual raycast.
-    if (
-      !active?.current() ||
-      !active.frameCurrent(hit.placementFrame) ||
-      (active.startedPlaying && !hit.placementFrame)
-    )
+    if (!active?.current() || !active.camera.isCurrent(hit.placementFrame))
       return;
     const placement = hit.groupCommentPlacement;
     gesture.current?.hit(
@@ -150,11 +136,11 @@ export function useMobilePointGesture(
             hit.placementFrame,
             !!hit.commentPreview,
           );
-        if (active.startedPlaying) setPlaying(false);
+        active.camera.pauseAt(hit.placementFrame);
       },
       () =>
         active.current() &&
-        active.frameCurrent(hit.placementFrame) &&
+        active.camera.isCurrent(hit.placementFrame) &&
         (placement?.isCurrent() ?? true),
     );
   });

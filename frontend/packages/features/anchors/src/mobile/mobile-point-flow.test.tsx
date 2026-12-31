@@ -45,6 +45,7 @@ import {
 } from "@testing-library/react";
 import { useEffect } from "react";
 import type { ThreeEvent } from "@react-three/fiber";
+import { PerspectiveCamera } from "three";
 import { afterEach, expect, it, vi } from "vitest";
 import { MobilePointOverlay } from "./mobile-point-overlay";
 import { MobilePointsScene } from "./mobile-points-scene";
@@ -144,8 +145,18 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+const activePlayContacts = [
+  "active Play model: seek during hold",
+  "active Play grid: seek during hold",
+  "active Play model: seek before down without redraw",
+  "active Play grid: seek before down without redraw",
+  "active Play model: freeze the fresh frame despite a tick",
+  "active Play grid: freeze the fresh frame despite a tick",
+];
+
 const recoveryCases = [
   "paused camera frame contact",
+  ...activePlayContacts,
   "edited",
   "same text after edits",
   "unchanged",
@@ -328,12 +339,16 @@ it.each(recoveryCases)("native touch draft recovery: %s", async (draftCase) => {
       hold(() => beginHold(modelId));
       release();
       expect(store.getState().mobilePointSelection).toBeNull();
-      capture.recordView(view, 2, undefined, store.getState().playback);
+      capture.recordView(view, 2, undefined, {
+        playback: store.getState().playback,
+      });
       act(() => actions.setPlaybackFrame({ elapsed: 2, pathPosition: 0.5 }));
       hold(() => beginHold(modelId));
       release();
       expect(store.getState().mobilePointSelection).toBeNull();
-      capture.recordView(view, 2, undefined, store.getState().playback);
+      capture.recordView(view, 2, undefined, {
+        playback: store.getState().playback,
+      });
       vi.useFakeTimers();
       act(() => {
         beginHold(modelId);
@@ -357,6 +372,89 @@ it.each(recoveryCases)("native touch draft recovery: %s", async (draftCase) => {
     }
     expect(save).not.toHaveBeenCalled();
     disconnect();
+    return;
+  }
+  if (activePlayContacts.includes(draftCase)) {
+    const modelId = draftCase.startsWith("active Play model")
+      ? point.modelId
+      : null;
+    const capture = scene.capture!;
+    const disconnect = capture.connect(() => {});
+    const camera = new PerspectiveCamera(50, 1, 0.1, 100);
+    const frameAt = (elapsed: number) => ({
+      elapsed,
+      pathPosition: elapsed / 10,
+    });
+    function sampleCamera(pathPosition: number) {
+      camera.position.set(10 * pathPosition, 2, 5);
+      camera.updateMatrixWorld();
+      return camera.matrixWorldInverse.toArray();
+    }
+    const draw = () => {
+      const { playback } = store.getState();
+      const view = {
+        version: 1 as const,
+        raster_width: 1,
+        raster_height: 1,
+        css_width: 1,
+        css_height: 1,
+        view_matrix: sampleCamera(playback.pathPosition),
+        projection_matrix: camera.projectionMatrix.toArray(),
+        ndc_depth: "minus_one_to_one" as const,
+      };
+      capture.recordView(view, playback.elapsed, undefined, {
+        playback,
+        playbackEpoch: actions.getTouchScrollEpoch(),
+      });
+      return view;
+    };
+    // The production scroller pauses in document capture, after the gesture's
+    // window listener and before the canvas surface event.
+    const pauseOnDown = () => actions.setPlaying(false);
+    document.addEventListener("pointerdown", pauseOnDown, true);
+    try {
+      act(() => {
+        actions.setCameraMode("trajectory");
+        actions.setPlaying(true, frameAt(2));
+      });
+      draw();
+      if (draftCase.endsWith("seek before down without redraw")) {
+        // Even a seek to the same elapsed time must fence the old route sample.
+        const sought = { elapsed: 2, pathPosition: 0.5 };
+        act(() => actions.setPlaybackFrame(sought));
+        hold(() => beginHold(modelId));
+        expect(store.getState().playback).toMatchObject(sought);
+        expect(store.getState().mobilePointSelection).toBeNull();
+      } else if (draftCase.endsWith("seek during hold")) {
+        vi.useFakeTimers();
+        act(() => {
+          beginHold(modelId);
+          actions.setPlaybackFrame(frameAt(7));
+          draw();
+          vi.advanceTimersByTime(500);
+        });
+        expect(store.getState().playback).toMatchObject(frameAt(7));
+        expect(store.getState().mobilePointSelection).toBeNull();
+      } else {
+        act(() => actions.setPlaybackFrame(frameAt(6)));
+        const view = draw();
+        act(() => actions.advancePlayback(0.5, 10, frameAt));
+        expect(store.getState().playback.elapsed).toBe(6.5);
+        hold(() => beginHold(modelId));
+        expect(store.getState().mobilePointSelection).toMatchObject({
+          modelId,
+          placementFrame: { elapsedSeconds: 6, sceneView: view },
+        });
+        const { playback } = store.getState();
+        expect(playback).toMatchObject({ ...frameAt(6), playing: false });
+        expect(sampleCamera(playback.pathPosition)).toEqual(view.view_matrix);
+      }
+      release();
+      expect(save).not.toHaveBeenCalled();
+    } finally {
+      document.removeEventListener("pointerdown", pauseOnDown, true);
+      disconnect();
+    }
     return;
   }
   hold();
@@ -700,15 +798,23 @@ it.each(recoveryCases)("native touch draft recovery: %s", async (draftCase) => {
       if (cameraView) {
         act(() => {
           actions.setCameraMode("trajectory");
-          actions.setPlaybackFrame({ elapsed: 3, pathPosition: 0.4 });
-          actions.setPlaying(true);
+          actions.setPlaying(true, { elapsed: 1, pathPosition: 0.2 });
         });
         hold(); // No admitted playback frame yet: do not fall back to a later pose.
         release();
         expect(store.getState().mobilePointSelection).toBeNull();
         expect(store.getState().playback.playing).toBe(true);
-        capture.recordView(drawnView, 1);
+        capture.recordView(drawnView, 1, undefined, {
+          playback: store.getState().playback,
+          playbackEpoch: actions.getTouchScrollEpoch(),
+        });
         capture.recordDisplayed(() => screenshot);
+        act(() =>
+          actions.advancePlayback(2, 4, (elapsed) => ({
+            elapsed,
+            pathPosition: elapsed / 4,
+          })),
+        );
         hold();
         release();
         expect(store.getState().playback.playing).toBe(false);

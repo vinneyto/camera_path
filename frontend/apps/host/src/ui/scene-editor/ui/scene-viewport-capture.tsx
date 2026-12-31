@@ -147,10 +147,16 @@ export function SceneViewportCapture({
     completeSceneApplyHandoff,
     recordSceneReviewFrame,
     invalidateSceneReviewFrame,
+    getTouchScrollEpoch,
   } = useEditorActions();
   return (
     <SceneFrameCapture
-      readCommentPlayback={() => store.getState().playback}
+      readCommentPlayback={() => {
+        const { playback, camera } = store.getState();
+        return mobile && camera.cameraMode === "trajectory"
+          ? { playback, playbackEpoch: getTouchScrollEpoch() }
+          : { playback };
+      }}
       readCommentElapsed={() => {
         const { camera, playback } = store.getState();
         return getTimelineTrackPresence(frameTrajectory ?? undefined)
