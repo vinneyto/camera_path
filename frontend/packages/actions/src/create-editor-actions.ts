@@ -25,6 +25,10 @@ import { readPreviewTrajectory } from "@camera-path/store/read-preview-trajector
 import { hasProjectCameraView } from "@camera-path/trajectory-math";
 import { trajectoryObjectId } from "@camera-path/types/trajectory-object-id";
 const TOUCH_LOOK_PITCH_LIMIT = Math.PI / 2 - 0.001;
+type DesktopCommentContact = Readonly<{
+  mode: CameraMode;
+  isCurrent: (frame?: CommentPlacementFrame) => boolean;
+}>;
 /** Stable, ordinary Zustand actions, owned by the same project lifetime as the store. */
 export function createEditorActions(store: EditorStoreApi) {
   let touchScrollEpoch = 0;
@@ -39,6 +43,7 @@ export function createEditorActions(store: EditorStoreApi) {
       }
     | undefined;
   const commentSurfaceEpochs = new WeakMap<object, number>();
+  const desktopCameraContacts = new WeakSet<DesktopCommentContact>();
   function captureCommentSurface(hit?: object) {
     const { heldCommentAfter, commentSurfaceEpoch } = store.getState();
     const epoch = (hit && commentSurfaceEpochs.get(hit)) ?? commentSurfaceEpoch;
@@ -605,12 +610,23 @@ export function createEditorActions(store: EditorStoreApi) {
       {
         fromCoordinates = false,
         restoreDraft = false,
-      }: { fromCoordinates?: boolean; restoreDraft?: boolean } = {},
+        contact,
+      }: {
+        fromCoordinates?: boolean;
+        restoreDraft?: boolean;
+        contact?: DesktopCommentContact;
+      } = {},
     ) => {
       if (selection.kind === "comment") {
         selectSceneTarget({ target: selection });
         return;
       }
+      if (
+        contact &&
+        (!desktopCameraContacts.delete(contact) ||
+          !contact.isCurrent(selection.placementFrame))
+      )
+        return;
       store.setState((state) => {
         if (
           state.sceneReview ||
@@ -618,9 +634,7 @@ export function createEditorActions(store: EditorStoreApi) {
             !(fromCoordinates && state.tool.activeTool === null)) ||
           (state.camera.cameraMode === "trajectory" &&
             !restoreDraft &&
-            (fromCoordinates ||
-              selection.placementFrame?.elapsedSeconds !==
-                state.playback.elapsed)) ||
+            (fromCoordinates || !contact)) ||
           state.playback.playing ||
           state.desktopCommentDraft ||
           (fromCoordinates &&
@@ -779,25 +793,33 @@ export function createEditorActions(store: EditorStoreApi) {
         };
       }),
     captureCommentSurface,
-    capturePausedCameraCommentContact: () => {
+    capturePausedCameraCommentContact: (
+      down?: CommentPlacementFrame,
+      presented?: (frame?: CommentPlacementFrame) => boolean,
+    ): DesktopCommentContact | undefined => {
       const initial = store.getState();
-      if (
-        initial.camera.cameraMode !== "trajectory" ||
-        initial.playback.playing
-      )
-        return () => true;
+      const mode = initial.camera.cameraMode;
       const epoch = touchScrollEpoch;
-      return (frame?: CommentPlacementFrame) => {
-        const state = store.getState();
-        return (
-          state.camera.cameraMode === "trajectory" &&
-          !state.playback.playing &&
-          touchScrollEpoch === epoch &&
-          state.playback === initial.playback &&
-          frame?.elapsedSeconds === state.playback.elapsed &&
-          (!frame.playback || frame.playback === state.playback)
-        );
+      const contact: DesktopCommentContact = {
+        mode,
+        isCurrent(frame) {
+          const state = store.getState();
+          return (
+            state.camera.cameraMode === mode &&
+            !state.playback.playing &&
+            (mode === "orbit" ||
+              (touchScrollEpoch === epoch &&
+                state.tool === initial.tool &&
+                state.playback === initial.playback &&
+                frame?.playback === state.playback &&
+                frame.elapsedSeconds === state.playback.elapsed &&
+                presented?.(frame) === true))
+          );
+        },
       };
+      if (!contact.isCurrent(down)) return;
+      if (mode === "trajectory") desktopCameraContacts.add(contact);
+      return contact;
     },
     closeMobilePoint: (selection: MobilePointSelection) =>
       store.setState((state) =>

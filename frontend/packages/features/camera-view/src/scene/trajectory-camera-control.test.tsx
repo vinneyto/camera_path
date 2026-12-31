@@ -173,7 +173,9 @@ function mountCamera(initial = route, allowDesktopLook = false) {
         },
         store.getState().playback.elapsed,
         source ?? undefined,
+        store.getState().playback,
       ),
+    createCommentPlacementFrame: () => capture.createCommentPlacementFrame(),
     overlay,
     surface,
     get events() {
@@ -808,12 +810,23 @@ it("keeps the looked-around heading while a modifier-owned desktop comment is co
     actions.setActiveTool("comment", { commentPlacementModifier: "Control" }),
   );
   expect(frame()).toEqual(looked);
+  const placementFrame = {
+    elapsedSeconds: 2,
+    playback: store.getState().playback,
+  };
+  const contact = actions.capturePausedCameraCommentContact(
+    placementFrame,
+    (frame) => frame === placementFrame,
+  );
   act(() =>
-    actions.selectDesktopComment({
-      kind: "surface",
-      placementFrame: { elapsedSeconds: 2 },
-      hit: { position: [1, 2, 3], normal: null, sceneObjectId: "model" },
-    }),
+    actions.selectDesktopComment(
+      {
+        kind: "surface",
+        placementFrame,
+        hit: { position: [1, 2, 3], normal: null, sceneObjectId: "model" },
+      },
+      { contact },
+    ),
   );
   const draft = store.getState().desktopCommentDraft!;
   expect(draft).not.toBeNull();
@@ -1082,10 +1095,15 @@ it.each([false, true])(
 );
 
 it("freezes an in-progress return under an opened comment and never starts the clock from its late frame", async () => {
-  const { actions, canvas, store, frame, seek, present } = mountCamera(
-    nativeRoute,
-    true,
-  );
+  const {
+    actions,
+    canvas,
+    store,
+    frame,
+    seek,
+    present,
+    createCommentPlacementFrame,
+  } = mountCamera(nativeRoute, true);
   const now = vi.spyOn(performance, "now").mockReturnValue(0);
   seek(2);
   present();
@@ -1100,12 +1118,23 @@ it("freezes an in-progress return under an opened comment and never starts the c
   act(() =>
     actions.setActiveTool("comment", { commentPlacementModifier: "Control" }),
   );
+  present();
+  const placementFrame = createCommentPlacementFrame();
+  expect(placementFrame?.elapsedSeconds).toBe(2);
+  const contact = actions.capturePausedCameraCommentContact(
+    placementFrame,
+    (frame) => frame === placementFrame,
+  );
+  expect(contact).toBeDefined();
   act(() =>
-    actions.selectDesktopComment({
-      kind: "surface",
-      placementFrame: { elapsedSeconds: 2 },
-      hit: { position: [0, 0, 0], normal: null, sceneObjectId: "box" },
-    }),
+    actions.selectDesktopComment(
+      {
+        kind: "surface",
+        placementFrame,
+        hit: { position: [0, 0, 0], normal: null, sceneObjectId: "box" },
+      },
+      { contact },
+    ),
   );
   expect(store.getState().desktopCommentDraft).not.toBeNull();
   now.mockReturnValue(1000);

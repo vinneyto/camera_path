@@ -317,8 +317,30 @@ it("admits only an armed paused Camera View surface draft and freezes its clock 
     placementFrame: { elapsedSeconds: 1 },
   });
   expect(store.getState().desktopCommentDraft).toBeNull();
-  actions.selectDesktopComment(draft);
-  expect(store.getState().desktopCommentDraft).toBe(draft);
+  const placementFrame = {
+    elapsedSeconds: 2,
+    playback: store.getState().playback,
+  };
+  const admitted = { ...draft, placementFrame };
+  actions.selectDesktopComment(admitted);
+  expect(store.getState().desktopCommentDraft).toBeNull();
+  const contact = actions.capturePausedCameraCommentContact(
+    placementFrame,
+    (frame) => frame === placementFrame,
+  );
+  expect(contact).toBeDefined();
+  actions.selectDesktopComment(admitted, { contact });
+  expect(store.getState().desktopCommentDraft).toBe(admitted);
+  actions.closeDesktopComment(admitted);
+  actions.selectDesktopComment(admitted, { contact });
+  expect(store.getState().desktopCommentDraft).toBeNull();
+  actions.selectDesktopComment(admitted, {
+    contact: actions.capturePausedCameraCommentContact(
+      placementFrame,
+      (frame) => frame === placementFrame,
+    ),
+  });
+  expect(store.getState().desktopCommentDraft).toBe(admitted);
   actions.setActiveTool(null);
   const before = store.getState().playback;
   actions.setPlaybackFrame({ elapsed: 3, pathPosition: 0.75 });
@@ -331,7 +353,7 @@ it("admits only an armed paused Camera View surface draft and freezes its clock 
   ).toBe(false);
   expect(store.getState().playback).toBe(before);
   expect(store.getState().camera.cameraMode).toBe("trajectory");
-  actions.closeDesktopComment(draft);
+  actions.closeDesktopComment(admitted);
   actions.setPlaybackFrame({ elapsed: 3, pathPosition: 0.75 });
   expect(store.getState().playback.elapsed).toBe(3);
   actions.setPlaying(true);
