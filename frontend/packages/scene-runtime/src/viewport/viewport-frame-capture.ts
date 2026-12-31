@@ -58,6 +58,7 @@ export class ViewportFrameCapture {
     finish: (capture?: Capture, frame?: PresentedSceneFrame) => void;
   };
   private connection?: {
+    canvas?: HTMLCanvasElement;
     invalidate: () => void;
     readError?: () => string | undefined;
     readCommentScope?: (selection?: object) => CommentFrameScope | undefined;
@@ -146,10 +147,12 @@ export class ViewportFrameCapture {
     readCommentScope?: (selection?: object) => CommentFrameScope | undefined,
     readOrdinaryCommentScope?: ReadOrdinaryCommentScope,
     requiresTimelineCaptureGuard?: () => boolean,
+    canvas?: HTMLCanvasElement,
   ) {
     this.connection?.disconnect();
     this.failure = undefined;
     const connection = {
+      canvas,
       invalidate,
       readError,
       readCommentScope,
@@ -182,10 +185,17 @@ export class ViewportFrameCapture {
     if (error !== undefined) this.fail(error);
   }
 
-  /** Group surface contacts require a live renderer that has actually presented. */
-  capturePresentedRenderer(): (() => boolean) | undefined {
+  /** Require a live renderer that has presented, optionally for its exact canvas. */
+  capturePresentedRenderer(
+    canvas?: HTMLCanvasElement,
+  ): (() => boolean) | undefined {
     this.checkRenderer();
-    if (!this.connection || !this.renderedFrame || this.failure !== undefined)
+    if (
+      !this.connection ||
+      (canvas && this.connection.canvas !== canvas) ||
+      !this.renderedFrame ||
+      this.failure !== undefined
+    )
       return;
     const generation = this.rendererGeneration;
     return () => {

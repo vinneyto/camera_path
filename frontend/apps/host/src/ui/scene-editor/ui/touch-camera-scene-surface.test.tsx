@@ -3,25 +3,34 @@ import {
   createEditorActions,
   EditorActionsProvider,
 } from "@camera-path/actions";
-import { createEditorStore, EditorStoreProvider } from "@camera-path/store";
+import { getGetCompiledTrajectoryQueryKey } from "@camera-path/api/client/generated/client";
+import { AuthProvider } from "@camera-path/api/identity/auth-provider";
+import { editorSessionQueryKey } from "@camera-path/api/identity/editor-session-query-key";
+import {
+  createEditorStore,
+  EditorStoreProvider,
+  ResourceScopeProvider,
+} from "@camera-path/store";
 import {
   createProjectTimeline,
   getProjectClock,
 } from "@camera-path/trajectory-math";
-import { ViewportProvider } from "@camera-path/scene-runtime/viewport/viewport-provider";
+import {
+  useViewportServices,
+  ViewportProvider,
+} from "@camera-path/scene-runtime/viewport/viewport-provider";
 import { useSceneEvent } from "@camera-path/scene-runtime/viewport/use-scene-event";
 import { legacyFixture } from "@camera-path/trajectory-math/lib/project-timeline-legacy-fixture";
 import type { CompiledTrajectory } from "@camera-path/types/trajectory";
 import type { MobilePointSelection } from "@camera-path/types/editor-state";
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { useLayoutEffect, useRef } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { TouchCameraSceneSurface } from "./touch-camera-scene-surface";
 
 let trajectory: CompiledTrajectory;
 let mobile: boolean;
-vi.mock("@camera-path/api/resources", () => ({
-  useDisplayedTrajectory: () => ({ trajectory }),
-}));
 vi.mock("@camera-path/scene-runtime/viewport/use-mobile-scene", () => ({
   useMobileScene: () => mobile,
 }));
@@ -93,12 +102,14 @@ function mount({
   desktop = false,
   source,
   recording,
+  orbit = false,
 }: {
   inverted?: boolean;
   held?: boolean;
   desktop?: boolean;
   source?: CompiledTrajectory;
   recording?: boolean;
+  orbit?: boolean;
 } = {}) {
   mobile = !desktop;
   trajectory = source ?? {
@@ -121,25 +132,81 @@ function mount({
   };
   const store = createEditorStore();
   const actions = createEditorActions(store);
-  actions.setCameraMode("trajectory");
+  if (!orbit) actions.setCameraMode("trajectory");
+  const query = new QueryClient({
+    defaultOptions: { queries: { enabled: false, staleTime: Infinity } },
+  });
+  const updateTrajectory = (data: CompiledTrajectory) =>
+    query.setQueryData(getGetCompiledTrajectoryQueryKey(data.project_id), {
+      status: 200,
+      data,
+    });
+  updateTrajectory(trajectory);
+  const session = (session_id: string) =>
+    query.setQueryData(editorSessionQueryKey, {
+      session_id,
+      user_id: "viewer",
+      username: "Viewer",
+    });
+  session("initial");
+  let connectRenderer: (canvas: HTMLCanvasElement) => () => void;
+  let disconnectRenderer = () => {};
   const controlsChange = vi.fn();
-  function ObserveControls() {
+  function SceneCanvas() {
+    const ref = useRef<HTMLCanvasElement>(null);
     useSceneEvent("controlsChange", controlsChange);
-    return null;
+    const { frameCapture } = useViewportServices();
+    useLayoutEffect(() => {
+      connectRenderer = (canvas) => {
+        disconnectRenderer = frameCapture.connect(
+          () => {},
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          canvas,
+        );
+        frameCapture.recordView(
+          {
+            version: 1,
+            ndc_depth: "minus_one_to_one",
+            css_height: 1,
+            css_width: 1,
+            raster_height: 1,
+            raster_width: 1,
+            projection_matrix: [],
+            view_matrix: [],
+          },
+          0,
+        );
+        return disconnectRenderer;
+      };
+      connectRenderer(ref.current!);
+      return () => disconnectRenderer();
+    }, [frameCapture]);
+    return <canvas ref={ref} data-testid="canvas" />;
   }
   const view = () => (
-    <EditorStoreProvider store={store}>
-      <EditorActionsProvider actions={actions}>
-        <ViewportProvider>
-          <ObserveControls />
-          <TouchCameraSceneSurface inverted={inverted} recording={recording}>
-            <canvas data-testid="canvas" />
-            <div data-testid="overlay">Scene overlay</div>
-          </TouchCameraSceneSurface>
-        </ViewportProvider>
-        <button data-testid="sibling">Timeline control</button>
-      </EditorActionsProvider>
-    </EditorStoreProvider>
+    <QueryClientProvider client={query}>
+      <AuthProvider>
+        <ResourceScopeProvider projectId={trajectory.project_id}>
+          <EditorStoreProvider store={store}>
+            <EditorActionsProvider actions={actions}>
+              <ViewportProvider>
+                <TouchCameraSceneSurface
+                  inverted={inverted}
+                  recording={recording}
+                >
+                  <SceneCanvas />
+                  <div data-testid="overlay">Scene overlay</div>
+                </TouchCameraSceneSurface>
+              </ViewportProvider>
+              <button data-testid="sibling">Timeline control</button>
+            </EditorActionsProvider>
+          </EditorStoreProvider>
+        </ResourceScopeProvider>
+      </AuthProvider>
+    </QueryClientProvider>
   );
   const { getByTestId, rerender, unmount } = render(view());
   const canvas = getByTestId("canvas");
@@ -171,6 +238,7 @@ function mount({
       revision: trajectory.revision + 1,
       timeline: { ...trajectory.timeline!, camera_progress: null },
     };
+    updateTrajectory(trajectory);
     rerender(view());
   };
   return {
@@ -188,12 +256,175 @@ function mount({
     loseRouteDriver,
     controlsChange,
     unmount,
+    updateTrajectory,
+    session,
+    disconnectRenderer: () => disconnectRenderer(),
+    connectRenderer: (element: HTMLCanvasElement) => connectRenderer(element),
     replaceTrajectory(next: CompiledTrajectory) {
       trajectory = next;
+      updateTrajectory(next);
       rerender(view());
     },
   };
 }
+
+function stationaryNativeTrajectory() {
+  const source = nativeTrajectory("world");
+  const timeline = source.timeline!;
+  const first = timeline.camera_position!.keys[0];
+  timeline.camera_position!.keys = [
+    first,
+    { ...first, id: "last", time_seconds: 44 },
+  ];
+  timeline.camera_orientation = {
+    kind: "camera_orientation",
+    keys: [
+      {
+        id: "first",
+        time_seconds: 2,
+        value: { kind: "quaternion", quaternion: [0, 0, 0, 1] },
+      },
+      {
+        id: "last",
+        time_seconds: 30,
+        value: { kind: "quaternion", quaternion: [0, 0, 0, -1] },
+      },
+    ],
+  };
+  timeline.camera_fov!.keys[1].fov_degrees =
+    timeline.camera_fov!.keys[0].fov_degrees;
+  return source;
+}
+
+it.each([false, true])(
+  "does not claim stationary native input (desktop=%s)",
+  (desktop) => {
+    const source = stationaryNativeTrajectory();
+    const { canvas, pan, scroll, scroller, store, controlsChange } = mount({
+      desktop,
+      source,
+    });
+    expect(scroller.hasAttribute("data-touch-camera-scroll")).toBe(false);
+    expect(fireEvent.wheel(canvas, { deltaY: 72 })).toBe(true);
+    pan();
+    scroll(72);
+    expect(store.getState().playback.elapsed).toBe(0);
+    expect(controlsChange).not.toHaveBeenCalled();
+  },
+);
+
+it.each(["route", "rotation", "fov"] as const)(
+  "keeps motion in the %s channel when other channels are stationary",
+  (channel) => {
+    const source = stationaryNativeTrajectory();
+    const { camera_position, camera_orientation, camera_fov } =
+      source.timeline!;
+    if (channel === "route") {
+      const curve = nativeTrajectory("route").trajectory_objects![0];
+      const segment = curve.position_segments[0];
+      curve.position_segments = [{ ...segment, p3: segment.p0 }];
+      source.trajectory_objects = [curve];
+      camera_position!.keys[0].value = {
+        kind: "trajectory",
+        trajectory_id: curve.id,
+        u: 0,
+      };
+      camera_position!.keys[1].value = {
+        kind: "trajectory",
+        trajectory_id: curve.id,
+        u: 1,
+      };
+    }
+    if (channel === "rotation")
+      camera_orientation!.keys[1].value = {
+        kind: "quaternion",
+        quaternion: [0, 1, 0, 0],
+      };
+    if (channel === "fov") camera_fov!.keys[1].fov_degrees = 42;
+    const timeline = createProjectTimeline(source);
+    const { canvas, store, actions } = mount({ desktop: true, source });
+    act(() => actions.setPlaybackFrame(timeline.frameAt(9)));
+    if (channel === "route")
+      expect(timeline.poseAt(0)?.position).toEqual(
+        timeline.poseAt(44)?.position,
+      );
+    expect(fireEvent.wheel(canvas, { deltaY: 72 })).toBe(false);
+    expect(store.getState().playback.elapsed).toBe(10);
+    expect(timeline.cameraAt(9)).not.toEqual(timeline.cameraAt(10));
+  },
+);
+
+it("admits two wheels after live Camera View entry, but not after same-turn leave", () => {
+  const { actions, canvas, store, controlsChange } = mount({
+    desktop: true,
+    source: nativeTrajectory("world"),
+    orbit: true,
+  });
+  const orbitWheel = vi.fn();
+  canvas.addEventListener("wheel", orbitWheel);
+  act(() => {
+    actions.setCameraMode("trajectory");
+    expect(store.getState().camera.cameraMode).toBe("trajectory");
+    expect(fireEvent.wheel(canvas, { deltaY: 72 })).toBe(false);
+    expect(fireEvent.wheel(canvas, { deltaY: 72 })).toBe(false);
+    expect(orbitWheel).not.toHaveBeenCalled();
+    expect(store.getState().playback.elapsed).toBe(2);
+    actions.setCameraMode("orbit");
+    expect(fireEvent.wheel(canvas, { deltaY: 72 })).toBe(true);
+  });
+  expect(controlsChange).toHaveBeenCalledTimes(2);
+  expect(store.getState().playback.elapsed).toBe(2);
+});
+
+it.each([
+  "trajectory",
+  "display lease",
+  "session",
+  "renderer",
+  "tool",
+] as const)("rejects wheel during a same-turn %s change", (change) => {
+  const source = nativeTrajectory("world");
+  const {
+    canvas,
+    store,
+    actions,
+    controlsChange,
+    updateTrajectory,
+    session,
+    disconnectRenderer,
+  } = mount({ desktop: true, source });
+  act(() => {
+    if (change === "trajectory")
+      updateTrajectory({
+        ...source,
+        revision: source.revision + 1,
+        timeline: { ...source.timeline!, duration_seconds: 100 },
+      });
+    if (change === "display lease")
+      store.setState((state) => ({
+        trajectoryWriteEpoch: state.trajectoryWriteEpoch + 1,
+      }));
+    if (change === "session") session("replacement");
+    if (change === "renderer") disconnectRenderer();
+    if (change === "tool") actions.setActiveTool("anchor-height");
+    expect(fireEvent.wheel(canvas, { deltaY: 72 })).toBe(true);
+    expect(store.getState().playback.elapsed).toBe(0);
+  });
+  expect(controlsChange).not.toHaveBeenCalled();
+});
+
+it("does not give a retired canvas wheel ownership after a replacement presents", () => {
+  const { canvas, overlay, connectRenderer, store } = mount({
+    desktop: true,
+    source: nativeTrajectory("world"),
+  });
+  const successor = overlay.appendChild(document.createElement("canvas"));
+  expect(fireEvent.wheel(successor, { deltaY: 72 })).toBe(true);
+  connectRenderer(successor);
+  expect(fireEvent.wheel(canvas, { deltaY: 72 })).toBe(true);
+  expect(fireEvent.wheel(successor, { deltaY: 72 })).toBe(false);
+  expect(store.getState().playback.elapsed).toBe(1);
+});
 
 it.each(["route", "world"] as const)(
   "seeks native %s position and FOV on authored seconds with no legacy segments",

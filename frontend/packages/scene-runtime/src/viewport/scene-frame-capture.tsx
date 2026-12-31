@@ -371,6 +371,7 @@ export function SceneFrameCapture({
         ? (selection) => readOrdinaryComment(selection)
         : undefined,
       () => requiresTimelineCaptureGuard(),
+      canvas,
     );
     releaseOrdinaryPhoto.current = releasePhoto;
     const stopWatchingSurface = observeOrdinaryPhotoSurface?.(() => {

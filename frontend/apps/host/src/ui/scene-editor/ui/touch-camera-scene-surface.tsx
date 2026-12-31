@@ -16,7 +16,9 @@ import {
 } from "@camera-path/store";
 import { getProjectClock } from "@camera-path/trajectory-math";
 import { useEffectEvent, useLayoutEffect, type ReactNode } from "react";
+import { hasNativeCameraMotion } from "./has-native-camera-motion";
 import { SceneInputSurface } from "./scene-input-surface";
+import { useCameraWheelAuthority } from "./use-camera-wheel-authority";
 import { useTouchCameraGestures } from "./use-touch-camera-gestures";
 import { useTouchCameraScroll } from "./use-touch-camera-scroll";
 
@@ -51,20 +53,18 @@ export function TouchCameraSceneSurface({
     moveTouchCameraLook,
   } = useEditorActions();
   const allowed = useSceneWriteGuard();
+  const wheelAuthority = useCameraWheelAuthority(trajectory);
   const clock = getProjectClock(trajectory ?? null);
   const nativePosition = trajectory?.timeline?.camera_position;
-  const eligible =
-    cameraMode === "trajectory" &&
+  const canTravel =
     !recording &&
-    !review &&
-    activeTool === null &&
     clock.duration > 0 &&
     (nativePosition
-      ? nativePosition.keys.length > 1 ||
-        (trajectory?.timeline?.camera_orientation?.keys.length ?? 0) > 1 ||
-        (trajectory?.timeline?.camera_fov?.keys.length ?? 0) > 1
+      ? hasNativeCameraMotion(trajectory?.timeline)
       : !!trajectory?.position_segments.length &&
         clock.frameAt(0).cameraProgress !== null);
+  const eligible =
+    canTravel && cameraMode === "trajectory" && !review && activeTool === null;
   const canLook = mobile && eligible;
   const canSeek = eligible && !mobilePoint && !looking;
   const enabled = mobile && canSeek;
@@ -120,9 +120,10 @@ export function TouchCameraSceneSurface({
   const wheel = useEffectEvent((event: WheelEvent, surface: HTMLDivElement) => {
     const mode = event.deltaMode;
     if (
-      !canSeek ||
+      !canTravel ||
       mobile ||
       !(event.target instanceof HTMLCanvasElement) ||
+      !surface.isConnected ||
       !surface.contains(event.target) ||
       !event.cancelable ||
       event.defaultPrevented ||
@@ -141,23 +142,31 @@ export function TouchCameraSceneSurface({
         : mode === WheelEvent.DOM_DELTA_PAGE
           ? surface.clientHeight
           : 1);
-    // Read through the owner: a wheel burst or playback tick can beat React's
-    // next commit. Each admitted event atomically pauses and seeks that frame.
-    const state = store.getState().playback;
-    const current = travelAt(state.elapsed, state.touchRoute);
+    // Mode and playback may legitimately move ahead of React. The sampled
+    // clock, however, must still belong to the live display and renderer.
+    const state = store.getState();
+    if (
+      state.camera.cameraMode !== "trajectory" ||
+      !wheelAuthority(state, event.target)
+    )
+      return;
+    const { elapsed, touchRoute, playing } = state.playback;
+    const current = travelAt(elapsed, touchRoute);
     const next = Math.max(
       0,
       Math.min(maximumTravel, current + pixels / pixelsPerTravel),
     );
-    if (next === current && !state.playing) return;
+    if (next === current && !playing) return;
     if (seek(next, getTouchScrollEpoch())) {
       event.preventDefault();
+      // The old Orbit listener may still be attached during same-turn entry.
+      event.stopPropagation();
     }
   });
   const scroller = scroll.ref;
   useLayoutEffect(() => {
     const surface = scroller.current;
-    if (!surface || mobile || !canSeek) return;
+    if (!surface || mobile || !canTravel) return;
     // React's delegated wheel listener is passive. Only a native non-passive
     // listener can consume canvas travel without also scrolling the page.
     const handle = (event: WheelEvent) => wheel(event, surface);
@@ -166,7 +175,7 @@ export function TouchCameraSceneSurface({
       passive: false,
     });
     return () => surface.removeEventListener("wheel", handle, true);
-  }, [scroller, mobile, canSeek]);
+  }, [scroller, mobile, canTravel]);
 
   useTouchCameraGestures({
     scroller: scroll.ref,
