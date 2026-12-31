@@ -376,6 +376,108 @@ it.each(["look-at ray", "world-to-route point"] as const)(
   },
 );
 
+it.each(
+  (
+    [
+      "rotating fallback",
+      "fixed heading",
+      "native override",
+      "disabled legacy pose",
+    ] as const
+  ).flatMap((variant) =>
+    [false, true].map((desktop) => ({ variant, desktop })),
+  ),
+)(
+  "uses the effective quaternion for hybrid fixed positions: $variant (desktop=$desktop)",
+  ({ variant, desktop }) => {
+    const source = stationaryNativeTrajectory();
+    const timeline = source.timeline!;
+    source.total_length = 8;
+    source.position_segments = [
+      {
+        source_segment_id: "straight",
+        p0: [0, 0, 0],
+        p1: [2, 0, 0],
+        p2: [6, 0, 0],
+        p3: [8, 0, 0],
+        length: 8,
+      },
+    ];
+    source.arc_length_table = [
+      { segment_index: 0, t: 0, distance: 0 },
+      { segment_index: 0, t: 1, distance: 8 },
+    ];
+    source.trajectory_objects = [
+      {
+        id: "curve",
+        name: "Straight curve",
+        total_length: source.total_length,
+        segments: source.position_segments,
+        position_segments: source.position_segments,
+        arc_length_table: source.arc_length_table,
+      },
+    ];
+    source.camera_track = {
+      ...source.camera_track,
+      keyframes: [],
+      orientation_keyframes: [],
+    };
+    source.motion_profile = { default_speed: 1, keyframes: [] };
+    timeline.camera_progress =
+      variant === "disabled legacy pose" ? null : "legacy";
+    timeline.camera_position!.keys[0].value = {
+      kind: "world",
+      position: [8, 0, 0],
+    };
+    timeline.camera_position!.keys[1].value = {
+      kind: "trajectory",
+      trajectory_id: "curve",
+      u: 1,
+    };
+    timeline.orientation = {
+      kind: "camera_orientation",
+      keys: [
+        {
+          id: "heading-start",
+          time_seconds: 0,
+          interpolation_to_next: "linear",
+          orientation: { yaw_deg: 0 },
+        },
+        {
+          id: "heading-end",
+          time_seconds: 44,
+          orientation: { yaw_deg: variant === "fixed heading" ? 0 : 90 },
+        },
+      ],
+    };
+    if (variant !== "native override") delete timeline.camera_orientation;
+    const playback = createProjectTimeline(source);
+    const first = playback.poseAt(0)!;
+    const middle = playback.poseAt(22)!;
+    const moving = variant === "rotating fallback";
+    expect(first.position.toArray()).toEqual([8, 0, 0]);
+    expect(middle.position).toEqual(first.position);
+    expect(playback.poseAt(44)!.position).toEqual(first.position);
+    expect(Math.abs(first.quaternion.dot(middle.quaternion))).toBeCloseTo(
+      moving ? Math.cos(Math.PI / 8) : 1,
+    );
+    if (variant === "native override")
+      expect(Math.abs(middle.quaternion.w)).toBeCloseTo(1);
+    const { canvas, pan, scroll, scroller, store } = mount({ desktop, source });
+    expect(scroller.hasAttribute("data-touch-camera-scroll")).toBe(
+      moving && !desktop,
+    );
+    expect(fireEvent.wheel(canvas, { deltaY: 72 })).toBe(!(moving && desktop));
+    if (!desktop) {
+      pan();
+      scroll(72);
+    }
+    const { elapsed, touchRoute } = store.getState().playback;
+    expect(elapsed).toBe(moving ? 1 : 0);
+    expect(touchRoute).toBeUndefined();
+  },
+);
+
 it("keeps a stale compiled camera from owning wheel on a split-revision geometry After", () => {
   const source = nativeTrajectory("world");
   const { canvas, store, controlsChange, presentCamera, replaceTrajectory } =

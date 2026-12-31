@@ -1,4 +1,5 @@
-import { Vector3 } from "three";
+import { Vector3, type Quaternion } from "three";
+import { createProjectTimeline } from "@camera-path/trajectory-math/lib/create-project-timeline";
 import { sampleNativePosition } from "@camera-path/trajectory-math/lib/sample-native-position";
 import { sampleNativeOrientation } from "@camera-path/trajectory-math/lib/sample-native-orientation";
 import type { CompiledTrajectory } from "@camera-path/types/trajectory";
@@ -18,6 +19,16 @@ export function hasNativeCameraMotion(trajectory: CompiledTrajectory) {
       (trajectory.trajectory_objects?.find(({ id }) => id === a.trajectory_id)
         ?.total_length ?? 0) > 0
     );
+  }
+
+  function rotationChanged(previous: Quaternion, next: Quaternion) {
+    const sign = previous.dot(next) < 0 ? -1 : 1;
+    const components = next.toArray();
+    return previous
+      .toArray()
+      .some(
+        (axis, i) => Math.abs(axis - sign * components[i]) > ROTATION_ROUNDOFF,
+      );
   }
 
   function evaluate() {
@@ -54,8 +65,27 @@ export function hasNativeCameraMotion(trajectory: CompiledTrajectory) {
         return true;
     }
 
+    const nativeRotation = timeline?.camera_orientation;
+    if (!nativeRotation) {
+      const authored = timeline?.orientation;
+      if (!authored || authored === "legacy" || authored.keys.length < 2)
+        return false;
+      // A fixed native position can still inherit the legacy route's
+      // quaternion. Evaluate at the authored orientation boundaries with the
+      // same pose evaluator as Play, not merely by the presence of the track.
+      const playback = createProjectTimeline(trajectory);
+      const initial = playback.poseAt(0)?.quaternion;
+      return (
+        !!initial &&
+        authored.keys.some(({ time_seconds }) => {
+          const rotation = playback.poseAt(time_seconds)?.quaternion;
+          return !!rotation && rotationChanged(initial, rotation);
+        })
+      );
+    }
+
     const point = points[0];
-    const rotations = timeline?.camera_orientation?.keys ?? [];
+    const rotations = nativeRotation.keys;
     const orientations = rotations.map((key) =>
       sampleNativeOrientation(
         trajectory,
@@ -68,19 +98,7 @@ export function hasNativeCameraMotion(trajectory: CompiledTrajectory) {
       ),
     );
     for (let i = 1; i < rotations.length; i++) {
-      const previous = orientations[i - 1],
-        next = orientations[i];
-      const sign = previous.dot(next) < 0 ? -1 : 1;
-      const components = next.toArray();
-      if (
-        previous
-          .toArray()
-          .some(
-            (axis, j) =>
-              Math.abs(axis - sign * components[j]) > ROTATION_ROUNDOFF,
-          )
-      )
-        return true;
+      if (rotationChanged(orientations[i - 1], orientations[i])) return true;
       const left = rotations[i - 1];
       if (left.interpolation_to_next === "hold") continue;
       const a = left.value,
