@@ -14269,7 +14269,7 @@
             "icon": [
               {
                 "name": "KeyRound",
-                "file": "../../camera_path/frontend/node_modules/lucide-react/dist/lucide-react.d.ts",
+                "file": "node_modules/lucide-react/dist/lucide-react.d.ts",
                 "line": 11716,
                 "column": 15
               }
