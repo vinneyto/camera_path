@@ -1,5 +1,6 @@
 "use client";
 
+import { useEditorActions } from "@camera-path/actions";
 import { useSceneWriteGuard } from "@camera-path/actions/use-scene-write-guard";
 import { SELECT_CLICK_MAX_DISTANCE } from "@camera-path/scene-runtime/interaction/constants";
 import { useTrajectoryCameraDrive } from "@camera-path/scene-runtime/viewport/trajectory-pose-provider";
@@ -8,6 +9,7 @@ import { useViewportServices } from "@camera-path/scene-runtime/viewport/viewpor
 import { useThree } from "@react-three/fiber";
 import { useLayoutEffect, useRef, useState } from "react";
 import { Vector3, type Quaternion } from "three";
+import { DesktopCameraFlight } from "../lib/desktop-camera-flight";
 import { DesktopCameraLook } from "../lib/desktop-camera-look";
 
 export function useDesktopCameraLook(enabled: boolean) {
@@ -17,6 +19,10 @@ export function useDesktopCameraLook(enabled: boolean) {
   const { events } = useViewportServices();
   const mobile = useMobileScene();
   const allowed = useSceneWriteGuard();
+  const { connectDesktopCameraFlight, setPlaying } = useEditorActions();
+  const [flight] = useState(() => new DesktopCameraFlight());
+  const resumeAfterDraw = useRef<(() => void) | null>(null);
+  const keyboardAdmission = useRef<(() => boolean) | null>(null);
   const [look] = useState(() => new DesktopCameraLook());
   const admission = useRef<(() => boolean) | null>(null);
   const dragClick = useRef<number | null>(null);
@@ -71,6 +77,23 @@ export function useDesktopCameraLook(enabled: boolean) {
     let playing = false;
     let elapsed = 0;
     let available = true;
+    let sceneOwnsKeyboard = false;
+    let resumeFrame: number | null = null;
+    const doc = canvas.ownerDocument;
+    const acceptsKeyboard = () => {
+      const focused = doc.activeElement;
+      return (
+        sceneOwnsKeyboard &&
+        (!focused ||
+          focused === doc.body ||
+          focused === canvas ||
+          focused === doc.documentElement) &&
+        !doc.querySelector('dialog[open], [aria-modal="true"]') &&
+        doc.visibilityState !== "hidden" &&
+        cameraInput.canStartFlight()
+      );
+    };
+    keyboardAdmission.current = acceptsKeyboard;
     let pointer: {
       id: number;
       x: number;
@@ -96,6 +119,9 @@ export function useDesktopCameraLook(enabled: boolean) {
     function reset() {
       finish();
       look.reset();
+      flight.reset();
+      if (resumeFrame !== null) view?.cancelAnimationFrame(resumeFrame);
+      resumeFrame = null;
     }
 
     function modified(event: MouseEvent) {
@@ -111,6 +137,7 @@ export function useDesktopCameraLook(enabled: boolean) {
         event.buttons !== 1 ||
         modified(event) ||
         playing ||
+        flight.isReturning() ||
         !canLook() ||
         !cameraInput.canStartLook()
       )
@@ -124,10 +151,13 @@ export function useDesktopCameraLook(enabled: boolean) {
     }
 
     function move(event: PointerEvent) {
+      if (event.pointerType === "mouse" && event.target === canvas)
+        sceneOwnsKeyboard = true;
       const current = pointer;
       if (!current || current.id !== event.pointerId) return;
       if (
         playing ||
+        flight.isReturning() ||
         !canLook() ||
         !cameraInput.canStartLook() ||
         event.buttons !== 1 ||
@@ -157,11 +187,56 @@ export function useDesktopCameraLook(enabled: boolean) {
     }
 
     function cancel(event: PointerEvent) {
-      if (pointer?.id === event.pointerId) reset();
+      if (pointer?.id === event.pointerId) {
+        if (flight.isActive()) finish();
+        else reset();
+      }
     }
 
     function blur() {
-      if (pointer) reset();
+      flight.clearKeys();
+      sceneOwnsKeyboard = false;
+      if (pointer && !flight.isActive()) reset();
+      else finish();
+    }
+
+    function claimKeyboard(event: PointerEvent) {
+      sceneOwnsKeyboard =
+        event.target === canvas && event.pointerType === "mouse";
+      if (!sceneOwnsKeyboard) flight.clearKeys();
+    }
+
+    function ignoreKeyboard() {
+      if (!acceptsKeyboard()) flight.clearKeys();
+    }
+
+    function keydown(event: KeyboardEvent) {
+      const key = event.key.toLowerCase();
+      if (
+        (key !== "w" && key !== "a" && key !== "s" && key !== "d") ||
+        event.ctrlKey ||
+        event.metaKey ||
+        event.altKey ||
+        event.isComposing ||
+        event.defaultPrevented ||
+        (event.target instanceof Element &&
+          !!event.target.closest(
+            "input,textarea,select,[contenteditable], [role=textbox]",
+          )) ||
+        event.repeat ||
+        playing ||
+        !canLook() ||
+        !acceptsKeyboard() ||
+        flight.isReturning()
+      )
+        return;
+      if (!flight.isActive() && !look.begin(elapsed, camera.quaternion)) return;
+      event.preventDefault();
+      flight.press(key, camera.position, performance.now());
+    }
+
+    function keyup(event: KeyboardEvent) {
+      flight.release(event.key.toLowerCase());
     }
 
     function disconnect() {
@@ -174,16 +249,38 @@ export function useDesktopCameraLook(enabled: boolean) {
     }
 
     function returnToTimeline() {
-      if (!canLook()) return;
+      if (!canLook() || flight.isActive()) return;
       finish();
       look.returnToTimeline(camera.quaternion);
     }
+
+    const stopFlight = connectDesktopCameraFlight({
+      isActive: () => flight.isActive(),
+      reset,
+      beginReturn() {
+        if (!canLook() || !flight.isActive()) return false;
+        finish();
+        return flight.beginReturn(camera.position, camera.quaternion);
+      },
+    });
+    resumeAfterDraw.current = () => {
+      if (resumeFrame !== null) return;
+      // The exact authored pose must be drawn before the playhead advances.
+      resumeFrame = view.requestAnimationFrame(() => {
+        resumeFrame = null;
+        if (!canLook() || !flight.isReturning()) return reset();
+        reset();
+        setPlaying(true);
+      });
+    };
 
     // Playback and input-owner changes are authoritative before React commits.
     const stopCameraInput = cameraInput.observe((next, previous, eligible) => {
       playing = next.playing;
       elapsed = next.elapsed;
-      if (!eligible) reset();
+      if (!cameraInput.canStartFlight()) flight.clearKeys();
+      if (!eligible || (flight.isActive() && elapsed !== previous.elapsed))
+        reset();
       else if (!cameraInput.canStartLook()) {
         finish();
         // Placement owns the displayed heading, including a partially returned look.
@@ -213,8 +310,16 @@ export function useDesktopCameraLook(enabled: boolean) {
     view.addEventListener("pointerup", up, true);
     view.addEventListener("pointercancel", cancel, true);
     view.addEventListener("blur", blur);
+    view.addEventListener("pointerdown", claimKeyboard, true);
+    view.addEventListener("keydown", keydown, true);
+    view.addEventListener("keyup", keyup, true);
+    doc.addEventListener("focusin", ignoreKeyboard);
+    doc.addEventListener("visibilitychange", ignoreKeyboard);
     return () => {
       admission.current = null;
+      resumeAfterDraw.current = null;
+      keyboardAdmission.current = null;
+      stopFlight();
       stopCameraInput();
       stopWheel();
       recording.disconnect();
@@ -227,6 +332,11 @@ export function useDesktopCameraLook(enabled: boolean) {
       view.removeEventListener("pointerup", up, true);
       view.removeEventListener("pointercancel", cancel, true);
       view.removeEventListener("blur", blur);
+      view.removeEventListener("pointerdown", claimKeyboard, true);
+      view.removeEventListener("keydown", keydown, true);
+      view.removeEventListener("keyup", keyup, true);
+      doc.removeEventListener("focusin", ignoreKeyboard);
+      doc.removeEventListener("visibilitychange", ignoreKeyboard);
       reset();
     };
   }, [
@@ -236,15 +346,35 @@ export function useDesktopCameraLook(enabled: boolean) {
     canvas,
     enabled,
     events,
+    flight,
+    connectDesktopCameraFlight,
+    setPlaying,
     look,
     mobile,
     scope,
   ]);
 
-  return function sampleDesktopLook(elapsed: number, authored: Quaternion) {
+  return function sampleDesktopLook(
+    elapsed: number,
+    authored: Quaternion,
+    position: Vector3,
+  ) {
     // Record the authored frame even when blocked; never present a look offset
     // without live admission. A new contact may start once admission returns.
-    if (!admission.current?.()) look.reset();
-    return look.sample(performance.now(), elapsed, authored);
+    if (!admission.current?.()) {
+      look.reset();
+      flight.reset();
+    }
+    if (flight.isActive() && !keyboardAdmission.current?.()) flight.clearKeys();
+    const now = performance.now();
+    if (flight.isReturning()) {
+      const sample = flight.sample(now, authored, position);
+      if (sample.complete) resumeAfterDraw.current?.();
+      return sample;
+    }
+    const orientation = look.sample(now, elapsed, authored);
+    if (flight.isActive())
+      return flight.sample(now, orientation ?? authored, position);
+    return orientation ? { orientation } : null;
   };
 }

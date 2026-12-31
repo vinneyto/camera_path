@@ -779,3 +779,148 @@ it("keeps the looked-around heading while a modifier-owned desktop comment is co
   drag(canvas);
   expect(frame().orientation).not.toEqual(looked.orientation);
 });
+
+it.each([route, nativeRoute])(
+  "flies from the visible pose, holds seconds, and returns exactly before playing ($timeline.camera_progress)",
+  (trajectory) => {
+    const { actions, canvas, store, frame, seek } = mountCamera(
+      trajectory,
+      true,
+    );
+    const clock = getProjectClock(trajectory);
+    const now = vi.spyOn(performance, "now").mockReturnValue(0);
+    const raf = vi.spyOn(window, "requestAnimationFrame").mockReturnValue(123);
+    const authored = seek(2);
+    drag(canvas);
+    const looked = frame();
+    const before = store.getState().playback;
+    fireEvent.keyDown(window, { key: "w" });
+    now.mockReturnValue(100);
+    const moved = frame();
+    const forward = new Vector3(0, 0, -0.2).applyQuaternion(
+      new Quaternion(...looked.orientation),
+    );
+    expect(
+      new Vector3(...moved.position).distanceTo(
+        new Vector3(...looked.position).add(forward),
+      ),
+    ).toBeLessThan(1e-7);
+    fireEvent.keyUp(window, { key: "w" });
+    now.mockReturnValue(200);
+    expect(frame()).toEqual(moved);
+    // Mouse look remains available; A strafes in the new visual basis.
+    drag(canvas);
+    const rotated = frame();
+    expect(rotated.orientation).not.toEqual(moved.orientation);
+    fireEvent.keyDown(window, { key: "a" });
+    now.mockReturnValue(300);
+    const strafed = frame();
+    expect(
+      new Vector3(...strafed.position).distanceTo(
+        new Vector3(...moved.position).add(
+          new Vector3(-0.2, 0, 0).applyQuaternion(
+            new Quaternion(...rotated.orientation),
+          ),
+        ),
+      ),
+    ).toBeLessThan(1e-7);
+    fireEvent.blur(window);
+    now.mockReturnValue(400);
+    expect(frame()).toEqual(strafed);
+    act(() => actions.setPlaybackFrame(clock.frameAt(3)));
+    expect(
+      actions.scrollTouchCamera(
+        actions.getTouchScrollEpoch(),
+        clock.frameAt(4),
+      ),
+    ).toBe(false);
+    expect(store.getState().playback).toBe(before);
+
+    act(() => actions.setPlaying(true));
+    expect(store.getState().playback).toBe(before);
+    expect(frame()).toEqual(strafed);
+    now.mockReturnValue(575);
+    const halfway = frame();
+    expect(
+      new Vector3(...halfway.position).distanceTo(
+        new Vector3(...strafed.position).lerp(
+          new Vector3(...authored.position),
+          0.5,
+        ),
+      ),
+    ).toBeLessThan(1e-7);
+    expect(
+      new Quaternion(...halfway.orientation).angleTo(
+        new Quaternion(...strafed.orientation).slerp(
+          new Quaternion(...authored.orientation),
+          0.5,
+        ),
+      ),
+    ).toBeLessThan(1e-6);
+    expect(store.getState().playback).toBe(before);
+    expect(raf).not.toHaveBeenCalled();
+    now.mockReturnValue(750);
+    const settled = frame();
+    expect(
+      new Vector3(...settled.position).distanceTo(
+        new Vector3(...authored.position),
+      ),
+    ).toBeLessThan(1e-7);
+    expect(
+      new Quaternion(...settled.orientation).angleTo(
+        new Quaternion(...authored.orientation),
+      ),
+    ).toBeLessThan(1e-6);
+    expect(store.getState().playback).toBe(before);
+    expect(raf).toHaveBeenCalledTimes(1);
+    act(() => raf.mock.calls[0]![0](750));
+    expect(store.getState().playback.playing).toBe(true);
+    expect(store.getState().playback.elapsed).toBe(2);
+    act(() => actions.advancePlayback(0.1, clock.duration, clock.frameAt));
+    expect(frame().position).toEqual(
+      createProjectTimeline(trajectory).poseAt(2.1)!.position.toArray(),
+    );
+  },
+);
+
+it("ignores editable, modal, and competing-tool keys and retires held flight on mode exit", () => {
+  const { actions, canvas, surface, frame, seek } = mountCamera(route, true);
+  const now = vi.spyOn(performance, "now").mockReturnValue(0);
+  const authored = seek(2);
+  fireEvent.pointerMove(canvas, { ...mouse, buttons: 0 });
+  const input = document.createElement("textarea");
+  surface.append(input);
+  input.focus();
+  fireEvent.keyDown(input, { key: "w" });
+  now.mockReturnValue(100);
+  expect(frame()).toEqual(authored);
+  input.blur();
+  const modal = document.createElement("div");
+  modal.setAttribute("aria-modal", "true");
+  surface.append(modal);
+  fireEvent.keyDown(window, { key: "w" });
+  now.mockReturnValue(200);
+  expect(frame()).toEqual(authored);
+  modal.remove();
+  act(() =>
+    actions.setActiveTool("comment", { commentPlacementModifier: "Control" }),
+  );
+  fireEvent.keyDown(window, { key: "w" });
+  now.mockReturnValue(300);
+  expect(frame()).toEqual(authored);
+  act(() => actions.setActiveTool(null));
+  fireEvent.keyDown(window, { key: "w" });
+  now.mockReturnValue(400);
+  expect(frame().position).not.toEqual(authored.position);
+  input.focus();
+  const held = frame();
+  now.mockReturnValue(500);
+  expect(frame()).toEqual(held);
+  act(() => actions.setCameraMode("orbit"));
+  expect(frame()).toEqual(authored);
+  act(() => actions.setCameraMode("trajectory"));
+  input.blur();
+  now.mockReturnValue(600);
+  expect(frame()).toEqual(authored);
+  input.remove();
+});

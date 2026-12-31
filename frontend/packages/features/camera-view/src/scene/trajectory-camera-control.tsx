@@ -15,7 +15,8 @@ export function TrajectoryCameraControl({
   sampleDesktopLook: (
     elapsed: number,
     authored: Quaternion,
-  ) => Quaternion | null;
+    position: Vector3,
+  ) => { orientation: Quaternion; position?: Vector3 } | null;
 }) {
   const { drive, basisScope } = useTrajectoryCameraDrive();
   const camera = useThree((state) => state.camera) as PerspectiveCamera;
@@ -32,6 +33,7 @@ export function TrajectoryCameraControl({
   const lookRotation = useRef(new Euler(0, 0, 0, "YXZ"));
   const basis = useRef(new Quaternion());
   const manualBasis = useRef(new Quaternion());
+  const authoredPosition = useRef(new Vector3());
   const authoredQuaternion = useRef(new Quaternion());
   const authoredUp = useRef(new Vector3());
   const desktopCamera = useRef<PerspectiveCamera | null>(null);
@@ -92,17 +94,19 @@ export function TrajectoryCameraControl({
     const restoreAuthored = desktopCamera.current === camera;
     desktopCamera.current = null;
     if (restoreAuthored) {
+      camera.position.copy(authoredPosition.current);
       camera.quaternion.copy(authoredQuaternion.current);
       camera.up.copy(authoredUp.current);
     }
+    const nativeRotation = sample?.nativeRotationAt?.(camera.position);
     if (moving) {
       const { pose, aimBasis } = moving;
       camera.position.fromArray(pose.position);
       camera.quaternion.fromArray(pose.orientation);
       camera.up.fromArray(pose.up);
       basis.current.copy(aimBasis);
-    } else if (sample?.nativeRotation) {
-      camera.quaternion.copy(sample.nativeRotation);
+    } else if (nativeRotation) {
+      camera.quaternion.copy(nativeRotation);
       camera.up.set(0, 1, 0).applyQuaternion(camera.quaternion);
     } else if (localOrientation) {
       applyCameraOrientation(
@@ -118,17 +122,20 @@ export function TrajectoryCameraControl({
       camera.up.copy(saved.up);
     }
     const visual =
-      sample && sampleDesktopLook(sample.elapsed, camera.quaternion);
+      sample &&
+      sampleDesktopLook(sample.elapsed, camera.quaternion, camera.position);
     if (visual) {
       desktopCamera.current = camera;
+      authoredPosition.current.copy(camera.position);
       authoredQuaternion.current.copy(camera.quaternion);
       authoredUp.current.copy(camera.up);
-      camera.quaternion.copy(visual);
+      if (visual.position) camera.position.copy(visual.position);
+      camera.quaternion.copy(visual.orientation);
       camera.up.set(0, 1, 0).applyQuaternion(camera.quaternion);
     } else if (
       !restoreAuthored &&
       !moving &&
-      !sample?.nativeRotation &&
+      !nativeRotation &&
       !localOrientation &&
       saved?.camera !== camera
     ) {

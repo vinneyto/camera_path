@@ -99,6 +99,7 @@ try {
   });
   await page.goto(
     `${origin}/scripts/scene-review-fixture/http.html?${new URLSearchParams({ project, model: id, placement: "1", trajectory: "1" })}`,
+    { waitUntil: "domcontentloaded", timeout: 45000 },
   );
   await page.waitForFunction(
     () => window.readReviewFrame?.()?.backend === "webgl",
@@ -220,13 +221,92 @@ try {
   await close.click();
   assert.equal(await draft(), null);
   await place();
-  await page.locator("textarea:visible").fill("Paused Camera View comment");
+  const composerPose = await frame();
+  const composer = page.locator("textarea:visible");
+  await composer.pressSequentially("wasd");
+  await page.evaluate(() => window.editor.waitForFrame());
+  assert.deepEqual((await frame()).camera, composerPose.camera);
+  await composer.fill("Paused Camera View comment");
   send = true;
   await page.getByRole("button", { name: "Send comment" }).click();
   await page
     .getByRole("button", { name: "Open comment: Paused Camera View comment" })
     .waitFor();
   assert.equal((await frame()).cameraMode, "trajectory");
+  assert.equal(writes.length, 1);
+
+  // Exercise real editor keyboard ownership and the delayed Play handoff.
+  if (await close.isVisible()) await close.click();
+  const flightPoint = await page.evaluate(() => {
+    const canvas = document.querySelector("[data-scene-input-surface] canvas");
+    const bounds = canvas.getBoundingClientRect();
+    for (const fx of [0.3, 0.5, 0.7]) {
+      for (const fy of [0.5, 0.35, 0.65]) {
+        const x = bounds.left + bounds.width * fx;
+        const y = bounds.top + bounds.height * fy;
+        if (document.elementFromPoint(x, y) === canvas) return { x, y };
+      }
+    }
+    return null;
+  });
+  assert.ok(flightPoint, "no unoccluded scene canvas for keyboard focus");
+  await page.mouse.click(flightPoint.x, flightPoint.y);
+  await page.evaluate(() => window.editor.waitForFrame());
+  const beforeFlight = await frame();
+  await page.keyboard.down("w");
+  const moved = await page.waitForFunction(
+    (before) =>
+      Math.hypot(
+        ...window
+          .readReviewFrame()
+          .camera.slice(0, 3)
+          .map((v, i) => v - before[i]),
+      ) > 0.05,
+    beforeFlight.camera,
+  );
+  await moved.dispose();
+  await page.keyboard.up("w");
+  await page.evaluate(() => window.editor.waitForFrame());
+  const flown = await frame();
+  assert.equal(flown.playback.elapsed, beforeFlight.playback.elapsed);
+  assert.equal(flown.playback.playing, false);
+  await page.evaluate(() => window.editor.waitForFrame());
+  assert.deepEqual((await frame()).camera, flown.camera);
+  await page.mouse.wheel(0, 100);
+  await page.evaluate(() => window.editor.waitForFrame());
+  assert.equal((await frame()).playback.elapsed, flown.playback.elapsed);
+
+  const play = page.getByRole("button", { name: "Play", exact: true });
+  // Record presentation samples on animation frames, including the exact
+  // authored sample before the playback clock starts moving.
+  await page.evaluate(() => {
+    window.flightSamples = [];
+    const sample = () => {
+      const frame = window.readReviewFrame();
+      window.flightSamples.push(frame);
+      if (!frame.playback.playing && window.flightSamples.length < 500)
+        requestAnimationFrame(sample);
+    };
+    requestAnimationFrame(sample);
+  });
+  await play.click();
+  await page.waitForFunction(
+    (elapsed) => window.readReviewFrame().playback.elapsed > elapsed,
+    flown.playback.elapsed,
+  );
+  const samples = await page.evaluate(() => window.flightSamples);
+  assert.ok(
+    samples.some(
+      (f) =>
+        f.playback.elapsed === flown.playback.elapsed &&
+        Math.abs(f.camera[2] - f.poseZ) < 1e-6 &&
+        Math.abs(f.camera[0]) < 1e-6 &&
+        Math.abs(f.camera[1] - 1) < 1e-6 &&
+        Math.abs(f.camera[3]) + Math.abs(f.camera[4]) + Math.abs(f.camera[5]) <
+          1e-6,
+    ),
+    "no exact authored frame at the held playhead before playback",
+  );
   assert.equal(writes.length, 1);
   assert.deepEqual(errors, []);
   console.log("Camera View desktop comment passed", platform);
