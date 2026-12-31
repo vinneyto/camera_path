@@ -117,7 +117,7 @@ export function useTouchCameraGestures({
 
   useLayoutEffect(() => {
     const doc = scroller.current?.ownerDocument;
-    if (!doc) return;
+    if (!doc || !eligible) return;
     // Toolbar, timeline and portalled controls are not scroller descendants.
     // Collect their contacts before any React handler or propagation stop.
     const contacts = new Set<number>();
@@ -160,5 +160,5 @@ export function useTouchCameraGestures({
       doc.removeEventListener("lostpointercapture", lostCapture, true);
       doc.defaultView?.removeEventListener("blur", blur);
     };
-  }, [scroller]);
+  }, [eligible, scroller]);
 }

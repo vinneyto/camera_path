@@ -224,6 +224,23 @@ export function SceneViewportCapture({
         .join(" ")})`}
       vignette={appearance?.vignette}
       trajectory={frameTrajectory ?? null}
+      isCameraSourceCurrent={() => {
+        // The trajectory above already is the exact camera source selected by
+        // SceneContents for this draw, including its deliberate After gaps.
+        const live = store.getState();
+        const preview = live.pendingScenePreview;
+        return (
+          !live.sceneReview &&
+          !live.sceneApplyHandoff &&
+          !live.heldCommentAfter &&
+          !frameCapture.readPixelRequest() &&
+          preview?.presentation === pending?.presentation &&
+          preview?.before === pending?.before &&
+          preview?.etag === pending?.etag &&
+          preview?.pairedCommentCamera === pending?.pairedCommentCamera &&
+          (!pending || !!pending.before || evidenceCurrent())
+        );
+      }}
       // Stamp the sampled graph as read-only, even if the bridge ends
       // between frame admission and the completed native draw.
       readOnlyReview={!!review || !!heldBridge}

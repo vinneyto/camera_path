@@ -473,10 +473,13 @@ export function createEditorActions(store: EditorStoreApi) {
     setCameraMode: (cameraMode: CameraMode) =>
       store.setState((state) => {
         if (state.sceneReview) return state;
-        if (cameraMode === "orbit")
+        if (cameraMode === "orbit") {
+          if (state.camera.cameraMode !== "orbit") touchScrollEpoch++;
           return { camera: { cameraMode }, touchCameraLook: null };
+        }
         const preview = readPreviewTrajectory(state);
         if (preview && !hasProjectCameraView(preview)) return state;
+        if (state.camera.cameraMode !== "trajectory") touchScrollEpoch++;
         const selection = enteringTrajectorySelection(state);
         return {
           ...selection,
@@ -845,8 +848,8 @@ export function createEditorActions(store: EditorStoreApi) {
     getTouchScrollEpoch: () => touchScrollEpoch,
     scrollTouchCamera: (
       epoch: number,
-      elapsed: number,
-      touchRoute: TouchCameraRouteProgress,
+      { elapsed, pathPosition }: { elapsed: number; pathPosition: number },
+      touchRoute?: TouchCameraRouteProgress,
     ) => {
       const state = store.getState();
       if (
@@ -861,9 +864,9 @@ export function createEditorActions(store: EditorStoreApi) {
       store.setState({
         playback: {
           elapsed,
-          pathPosition: touchRoute.progress,
+          pathPosition,
           playing: false,
-          touchRoute,
+          ...(touchRoute && { touchRoute }),
         },
       });
       return true;
