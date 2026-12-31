@@ -220,9 +220,57 @@ try {
   await close.click();
   assert.equal(await draft(), null);
   await place();
-  await page.locator("textarea:visible").fill("Paused Camera View comment");
+  const field = page.locator("textarea:visible");
+  const sendButton = page.getByRole("button", { name: "Send comment" });
+  if (platform === "linux") {
+    const oldDraft = await draft();
+    const oldRevision = (await frame()).revision;
+    assert.ok(Number.isInteger(oldRevision));
+    assert.equal(oldDraft.placementRevision, oldRevision);
+    await field.fill("Unsent draft from the lost renderer");
+    await page.evaluate(async () => {
+      const canvas = document.querySelector("canvas");
+      const gl = canvas.getContext("webgl2");
+      const extension = gl.getExtension("WEBGL_lose_context");
+      if (!extension) throw new Error("Missing WEBGL_lose_context");
+      const lost = new Promise((resolve) =>
+        canvas.addEventListener("webglcontextlost", resolve, { once: true }),
+      );
+      window.restoreCommentContext = () => {
+        const restored = new Promise((resolve) =>
+          canvas.addEventListener("webglcontextrestored", resolve, {
+            once: true,
+          }),
+        );
+        extension.restoreContext();
+        return restored;
+      };
+      extension.loseContext();
+      await lost;
+      if (!gl.isContextLost()) throw new Error("Expected WebGL context loss");
+    });
+    await page.evaluate(() => window.restoreCommentContext());
+    await page.evaluate(() => window.editor.waitForFrame());
+    assert.deepEqual(await draft(), oldDraft);
+    assert.equal((await frame()).revision, oldRevision);
+    assert.equal((await frame()).cameraMode, "trajectory");
+    await sendButton.click();
+    await page.getByText(/the scene changed. place a new comment/i).waitFor();
+    assert.equal(
+      await field.inputValue(),
+      "Unsent draft from the lost renderer",
+    );
+    assert.equal(
+      writes.length,
+      0,
+      "the restored renderer cannot submit the old contact",
+    );
+    await close.click();
+    await place();
+  }
+  await field.fill("Paused Camera View comment");
   send = true;
-  await page.getByRole("button", { name: "Send comment" }).click();
+  await sendButton.click();
   await page
     .getByRole("button", { name: "Open comment: Paused Camera View comment" })
     .waitFor();

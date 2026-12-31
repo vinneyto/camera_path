@@ -218,6 +218,7 @@ function Scene({
   capturedMarkerX,
   alwaysReframe,
   captureMetadata,
+  exposeFrameCapture,
   poseX,
 }: {
   observePins: boolean;
@@ -227,12 +228,16 @@ function Scene({
   capturedMarkerX?: number;
   alwaysReframe: boolean;
   captureMetadata: boolean;
+  exposeFrameCapture: (capture: ViewportFrameCapture) => void;
   poseX: number;
 }) {
   useProjectUpdates(projectId, true);
   useGetProject(projectId, { query: { enabled: observeProject } });
   const frame = useDesktopCommentFrame();
   const { frameCapture, commentComposer } = useViewportServices();
+  useLayoutEffect(() => {
+    exposeFrameCapture(frameCapture);
+  }, [exposeFrameCapture, frameCapture]);
   const selection = useDesktopCommentSelection();
   useLayoutEffect(() => {
     if (selection?.kind === "surface" && selection.browserDraft)
@@ -361,6 +366,10 @@ function setup({
 } = {}) {
   let poseX = 2;
   let revision = 4;
+  let cameraRenderer: ViewportFrameCapture;
+  function exposeFrameCapture(capture: ViewportFrameCapture) {
+    cameraRenderer = capture;
+  }
   const groupRenderer = new ViewportFrameCapture();
   function presentGroupFrame() {
     const canvas = document.createElement("canvas");
@@ -723,6 +732,7 @@ function setup({
                   capturedMarkerX={capturedMarkerX}
                   alwaysReframe={alwaysReframe}
                   captureMetadata={captureMetadata}
+                  exposeFrameCapture={exposeFrameCapture}
                   poseX={poseX}
                 />
               </ViewportProvider>
@@ -884,21 +894,34 @@ function setup({
         if (!identity.mobile) actions.setActiveTool(null);
       });
     },
-    createCameraContact() {
+    get cameraRenderer() {
+      return cameraRenderer;
+    },
+    presentCameraFrame() {
+      const canvas = document.createElement("canvas");
+      canvas.getBoundingClientRect = () => new DOMRect(0, 0, 300, 150);
+      cameraRenderer.recordView(
+        readSceneFrameMetadata(canvas, new PerspectiveCamera()),
+        2,
+      );
+    },
+    createCameraContact(nextPart = false) {
       act(() => {
         actions.setCameraMode("trajectory");
         actions.setPlaybackFrame({ elapsed: 2, pathPosition: 0.5 });
         actions.setActiveTool("comment", {
           commentPlacementModifier: "Control",
         });
+        const placementFrame = cameraRenderer.createCommentPlacementFrame();
+        expect(placementFrame?.elapsedSeconds).toBe(2);
         actions.selectDesktopComment({
           kind: "surface",
-          placementFrame: { elapsedSeconds: 2 },
+          placementFrame,
           placementRevision: revision,
           hit: {
             position: [3, 4, 5],
             normal: [0, 1, 0],
-            sceneObjectId: "instance-a",
+            sceneObjectId: nextPart ? "instance-b" : "instance-a",
           },
         });
         actions.setActiveTool(null);
@@ -5412,6 +5435,8 @@ it.each([false, true])(
   "never sends a stale paused camera contact with a refreshed project revision (retry=%s)",
   async (retry) => {
     const test = setup({ observeProject: true });
+    test.cameraRenderer.connect(() => {});
+    test.presentCameraFrame();
     test.createCameraContact();
     type("Stale camera placement");
     if (retry) {
@@ -5420,16 +5445,145 @@ it.each([false, true])(
       await screen.findByRole("button", { name: "Retry original comment" });
       expect(test.writes).toHaveLength(1);
     }
-    rememberProjectRevision(
-      projectId,
-      getLatestObservedProjectRevision(projectId) + 1,
+    act(() =>
+      rememberProjectRevision(
+        projectId,
+        getLatestObservedProjectRevision(projectId) + 1,
+      ),
     );
-    fireEvent.click(
-      retry
-        ? screen.getByRole("button", { name: "Retry original comment" })
-        : send(),
-    );
+    if (!retry) fireEvent.click(send());
+    else {
+      expect(
+        screen.queryByRole("button", { name: "Retry original comment" }),
+      ).toBeNull();
+      expect(
+        screen.getByRole("button", { name: "Check original save" }),
+      ).toBeTruthy();
+    }
     await waitFor(() => expect(test.writes).toHaveLength(retry ? 1 : 0));
     expect(test.threads.has("new-pin")).toBe(false);
+  },
+);
+
+it.each(["send", "retry"])(
+  "fences a queued ordinary paused-camera %s across graphics loss and a new draw at the same ETag",
+  async (intent) => {
+    const test = setup();
+    test.cameraRenderer.connect(() => {});
+    test.presentCameraFrame();
+    test.createCameraContact();
+    const selection = readDesktopCommentSelection(test.store.getState());
+    const revision = getProjectRevision(projectId);
+    const epoch = test.store.getState().sceneWriteEpoch;
+    expect(test.store.getState().pendingScenePreview).toBeNull();
+    type("Draft on the old renderer");
+    let button = send();
+    if (intent === "retry") {
+      test.fail("unsent");
+      fireEvent.click(button);
+      button = await screen.findByRole("button", {
+        name: "Retry original comment",
+      });
+    }
+    const resumeDispatch = test.holdDispatch();
+    fireEvent.click(button);
+    await screen.findByText("Saving comment…");
+    const priorWrites = intent === "retry" ? 1 : 0;
+    expect(test.writes).toHaveLength(priorWrites);
+    act(() => {
+      test.cameraRenderer.fail("WebGL context lost");
+      test.cameraRenderer.restore();
+      test.presentCameraFrame();
+    });
+    expect(test.cameraRenderer.capturePresentedRenderer()?.()).toBe(true);
+    expect(readDesktopCommentSelection(test.store.getState())).toBe(selection);
+    expect(getProjectRevision(projectId)).toBe(revision);
+    expect(test.store.getState().sceneWriteEpoch).toBe(epoch);
+    await resumeDispatch();
+    expect(test.writes).toHaveLength(priorWrites);
+    expect(field().value).toBe("Draft on the old renderer");
+    if (intent === "retry") {
+      expect(
+        screen.queryByRole("button", { name: "Retry original comment" }),
+      ).toBeNull();
+      fireEvent.click(
+        screen.getByRole("button", { name: "Check original save" }),
+      );
+      await screen.findByText(/no saved comment was found/i);
+      expect(test.receiptReads).toEqual([
+        `${pinsUrl}/thread-receipts/${test.writes[0].body.client_message_id}`,
+      ]);
+      fireEvent.click(
+        screen.getByRole("button", { name: "Continue with a new comment" }),
+      );
+    } else {
+      fireEvent.click(closeComment());
+    }
+    test.createCameraContact(true);
+    type("Fresh pick after recovery");
+    fireEvent.click(send());
+    await waitFor(() =>
+      expect(test.threads.get("new-pin")?.pin).toMatchObject({
+        scene_object_id: "instance-b",
+        text: "Fresh pick after recovery",
+      }),
+    );
+    expect(test.writes).toHaveLength(priorWrites + 1);
+    expect(test.writes.at(-1)?.revision).toBe(`"${revision}"`);
+  },
+);
+
+it.each(["lost", "lost then reread", "advanced", "advanced during settlement"])(
+  "checks the exact committed ordinary desktop receipt by GET when the original ETag is %s",
+  async (authority) => {
+    const refreshedDuringSettlement =
+      authority === "advanced during settlement";
+    const test = setup({ observeProject: refreshedDuringSettlement });
+    test.cameraRenderer.connect(() => {});
+    test.presentCameraFrame();
+    test.createCameraContact();
+    const revision = getProjectRevision(projectId)!;
+    type("Committed but the response was lost");
+    test.fail("network");
+    fireEvent.click(send());
+    if (refreshedDuringSettlement) {
+      await screen.findByRole("button", { name: "Check original save" });
+      expect(getProjectRevision(projectId)).toBe(revision + 1);
+    } else {
+      await screen.findByRole("button", { name: "Retry original comment" });
+      act(() => {
+        if (authority === "advanced") {
+          rememberProjectRevision(projectId, revision + 1);
+        } else {
+          forgetProjectRevision(projectId);
+          if (authority === "lost then reread")
+            rememberProjectRevision(projectId, revision);
+        }
+      });
+    }
+    expect(test.writes).toMatchObject([
+      {
+        url: `${pinsUrl}/thread`,
+        revision: `"${revision}"`,
+        sessionId: test.sessionId,
+      },
+    ]);
+    expect(test.threads.get("new-pin")?.messages).toHaveLength(1);
+    expect(
+      screen.queryByRole("button", { name: "Retry original comment" }),
+    ).toBeNull();
+    // GET checks the exact key without a renderer; it must not revive the hit.
+    act(() => test.cameraRenderer.fail("WebGL context lost"));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Check original save" }),
+    );
+    await screen.findByText(
+      /the original comment was saved. you can continue/i,
+    );
+    expect(test.receiptReads).toEqual([
+      `${pinsUrl}/thread-receipts/${test.writes[0].body.client_message_id}`,
+    ]);
+    expect(test.writes).toHaveLength(1);
+    expect(test.threads.get("new-pin")?.messages).toHaveLength(1);
   },
 );

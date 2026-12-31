@@ -10,6 +10,8 @@ import { getCommentThreadCreateReceipt } from "@camera-path/api/client/generated
 import {
   ApiError,
   getLatestObservedProjectRevision,
+  getProjectRevision,
+  observeProjectRevision,
   ProjectRevisionUnavailableError,
 } from "@camera-path/api/client/orval-fetch";
 import {
@@ -30,7 +32,7 @@ import {
   type DesktopCommentSelection,
   type MobilePointSelection,
 } from "@camera-path/types/editor-state";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { useViewportServices } from "@camera-path/scene-runtime/viewport/viewport-provider";
 import {
   COMMENT_SEND_ERRORS,
@@ -182,6 +184,57 @@ export function useCommentSubmission<T extends Target>(
   // definitive failures that leave its current edits available for another Send.
   const review = attempt && !recovered?.unavailableLink ? undefined : recovered;
   const retiredDrafts = useRef(new WeakSet<T>());
+  const expiredPlacements = useRef(new WeakSet<Target>());
+  function ownsPlacementAuthority(selection: Target) {
+    if (
+      selection.kind !== "surface" ||
+      selection.placementRevision === undefined
+    )
+      return true;
+    return (
+      !expiredPlacements.current.has(selection) &&
+      selection.placementRevision === getProjectRevision(projectId) &&
+      selection.placementRevision ===
+        getLatestObservedProjectRevision(projectId) &&
+      (layout !== "desktop" ||
+        (selection.placementFrame !== undefined &&
+          frameCapture.ownsCommentPlacementRenderer(selection.placementFrame)))
+    );
+  }
+  const expirePlacementAuthority = useEffectEvent(() => {
+    const selection = selectionLifetime.current?.selection;
+    if (selection && !ownsPlacementAuthority(selection))
+      expiredPlacements.current.add(selection);
+    const previous = current.current;
+    if (
+      !previous ||
+      previous.retired ||
+      ownsPlacementAuthority(previous.selection)
+    )
+      return;
+    // Record the loss even while the POST is settling, without replacing the
+    // pending attempt or discarding its only copy of the exact receipt key.
+    expiredPlacements.current.add(previous.selection);
+    if (
+      !previous.pending &&
+      previous.receiptCheck !== "checking" &&
+      current.current === previous
+    )
+      track({ ...previous, retired: true });
+  });
+  useLayoutEffect(() => {
+    if (layout !== "desktop") return;
+    const unobserveRevision = observeProjectRevision(projectId, () =>
+      expirePlacementAuthority(),
+    );
+    const unobserveRenderer = frameCapture.observeRendererSession(() =>
+      expirePlacementAuthority(),
+    );
+    return () => {
+      unobserveRevision();
+      unobserveRenderer();
+    };
+  }, [frameCapture, layout, projectId]);
   useLayoutEffect(
     () =>
       commentComposer.observeOwnerRetirement(() => {
@@ -418,12 +471,8 @@ export function useCommentSubmission<T extends Target>(
     if (!allowed() || !ownsScope()) return "blocked";
     const { selection, draftVersion } = draft;
     const previous = current.current;
-    if (
-      selection.kind === "surface" &&
-      selection.placementRevision !== undefined &&
-      selection.placementRevision !==
-        getLatestObservedProjectRevision(projectId)
-    ) {
+    if (replay && previous?.retired) return "blocked";
+    if (!ownsPlacementAuthority(selection)) {
       if (replay && previous && !previous.retired)
         track({ ...previous, retired: true });
       return "surface-changed";
@@ -468,9 +517,9 @@ export function useCommentSubmission<T extends Target>(
     if (ordinary && !ownsOrdinaryDraft()) return "blocked";
     const composerId = composer.current?.composerId;
     const nativeSurface =
-      layout === "mobile" &&
       selection.kind === "surface" &&
-      !selection.browserDraft;
+      !selection.browserDraft &&
+      (layout === "mobile" || selection.placementRevision !== undefined);
     const nativeSession = replay
       ? previous?.nativeSession
       : ordinary && nativeSurface
@@ -592,6 +641,7 @@ export function useCommentSubmission<T extends Target>(
     const retiredSurface = new Error(
       "This comment placement is no longer active.",
     );
+    const expiredPlacement = new Error("This comment placement has expired.");
     const retiredNativeSession = new Error("This editor session has ended.");
     track(pending);
     try {
@@ -599,14 +649,8 @@ export function useCommentSubmission<T extends Target>(
         if (ownsSurfaceComposer?.() === false) throw retiredSurface;
         if (groupContact?.() === false) throw retiredGroup;
         assertDispatch?.();
-        if (
-          currentSurface?.() === false ||
-          (selection.kind === "surface" &&
-            selection.placementRevision !== undefined &&
-            selection.placementRevision !==
-              getLatestObservedProjectRevision(projectId))
-        )
-          throw retiredSurface;
+        if (!ownsPlacementAuthority(selection)) throw expiredPlacement;
+        if (currentSurface?.() === false) throw retiredSurface;
         assertRepairOpen?.();
         if (nativeSession && !ownsNativeSession(nativeSession))
           throw retiredNativeSession;
@@ -681,7 +725,8 @@ export function useCommentSubmission<T extends Target>(
       if (error instanceof CommentDispatchBlockedError) {
         track(replay && previous ? { ...previous, retired: true } : previous);
         if (error.cause === retiredSurface) return "blocked";
-        if (error.cause === retiredGroup) return "surface-changed";
+        if (error.cause === retiredGroup || error.cause === expiredPlacement)
+          return "surface-changed";
         if (error.cause === retiredNativeSession) return "session-unverified";
         if (preview && !isCommentPreviewHitCurrent(preview))
           return "preview-unavailable";
@@ -798,6 +843,7 @@ export function useCommentSubmission<T extends Target>(
         ...((previous.groupContact?.() === false ||
           previous.ownsSurfaceComposer?.() === false ||
           previous.surfaceCurrent?.() === false ||
+          !ownsPlacementAuthority(previous.selection) ||
           (previous.nativeSession &&
             !ownsNativeSession(previous.nativeSession))) && {
           retired: true,
@@ -1149,6 +1195,7 @@ export function useCommentSubmission<T extends Target>(
       previous.kind === "create"
         ? {
             kind: "create",
+            placementRevision: previous.placementRevision,
             body: { ...previous.body, ...freshFields },
             ...transport,
           }
