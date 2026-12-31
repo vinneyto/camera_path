@@ -11,6 +11,8 @@ export interface SceneEventMap {
   stopOrbitInertia: undefined;
   controlsChange: undefined;
   controlsStart: undefined;
+  /** Emit synchronously only after the desktop canvas wheel action is accepted. */
+  cameraWheelTravelAccepted: { canvas: HTMLCanvasElement };
 }
 export class SceneEvents {
   private listeners = new Map<

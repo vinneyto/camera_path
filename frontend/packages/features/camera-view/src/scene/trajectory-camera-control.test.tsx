@@ -4,27 +4,38 @@ import {
   EditorActionsProvider,
 } from "@camera-path/actions";
 import { createEditorStore, EditorStoreProvider } from "@camera-path/store";
-import { act, cleanup, render } from "@testing-library/react";
+import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import { useLayoutEffect } from "react";
 import { Euler, PerspectiveCamera, Quaternion, Vector3 } from "three";
 import { afterEach, expect, it, vi } from "vitest";
 import { TrajectoryPoseProvider } from "@camera-path/scene-runtime/viewport/trajectory-pose-provider";
+import type { SceneEvents } from "@camera-path/scene-runtime/viewport/scene-events";
+import {
+  ViewportProvider,
+  useViewportServices,
+} from "@camera-path/scene-runtime/viewport/viewport-provider";
 import {
   createProjectTimeline,
+  getProjectClock,
   type CompiledTrajectory,
 } from "@camera-path/trajectory-math";
 import { applyCameraOrientation } from "@camera-path/trajectory-math/lib/apply-camera-orientation";
 import { legacyFixture } from "@camera-path/trajectory-math/lib/project-timeline-legacy-fixture";
 import { TrajectoryCameraControl } from "./trajectory-camera-control";
+import { useDesktopCameraLook } from "./use-desktop-camera-look";
 
 const tick = vi.hoisted(() => ({
   camera: null as PerspectiveCamera | null,
+  canvas: null as HTMLCanvasElement | null,
   callbacks: new Map<number, () => void>(),
 }));
 vi.mock("@react-three/fiber", () => ({
   useThree: (
-    select: (state: { camera: PerspectiveCamera | null }) => unknown,
-  ) => select({ camera: tick.camera }),
+    select: (state: {
+      camera: PerspectiveCamera | null;
+      gl: { domElement: HTMLCanvasElement | null };
+    }) => unknown,
+  ) => select({ camera: tick.camera, gl: { domElement: tick.canvas } }),
   useFrame: (frame: () => void, priority: number) => {
     useLayoutEffect(() => {
       tick.callbacks.set(priority, frame);
@@ -34,7 +45,11 @@ vi.mock("@react-three/fiber", () => ({
     }, [frame, priority]);
   },
 }));
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
 
 const offsets = { yaw_deg: 30, pitch_deg: 19, roll_deg: -13 };
 const later = { yaw_deg: 60, pitch_deg: -16, roll_deg: 8 };
@@ -46,42 +61,100 @@ const authored = {
   ],
 } as const;
 
-function mountCamera() {
+function mountCamera(initial = route, allowDesktopLook = false) {
   const store = createEditorStore();
   const actions = createEditorActions(store);
   actions.setCameraMode("trajectory");
-  const camera = new PerspectiveCamera();
+  let camera = new PerspectiveCamera();
   camera.position.set(1, 2, 7);
   camera.lookAt(1, 4, 0);
   tick.camera = camera;
+  const surface = document.createElement("div");
+  surface.setAttribute("data-scene-input-surface", "");
+  document.body.append(surface);
+  const container = document.createElement("div");
+  surface.append(container);
+  const overlay = document.createElement("button");
+  surface.append(overlay);
+  const canvas = () => {
+    const canvas = document.createElement("canvas");
+    const captured = new Set<number>();
+    canvas.setPointerCapture = vi.fn((id) => captured.add(id));
+    canvas.hasPointerCapture = vi.fn((id) => captured.has(id));
+    canvas.releasePointerCapture = vi.fn((id) => {
+      captured.delete(id);
+    });
+    surface.append(canvas);
+    return canvas;
+  };
+  tick.canvas = canvas();
+  let events: SceneEvents;
+  function CaptureEvents() {
+    const { events: mountedEvents } = useViewportServices();
+    useLayoutEffect(() => {
+      events = mountedEvents;
+    }, [mountedEvents]);
+    return null;
+  }
   const pose = () => ({
     position: camera.position.toArray(),
     orientation: camera.quaternion.toArray(),
     up: camera.up.toArray(),
   });
   const manual = pose();
+  function MountedCamera({ active }: { active: boolean }) {
+    const sampleDesktopLook = useDesktopCameraLook(allowDesktopLook && active);
+    return active ? (
+      <TrajectoryCameraControl sampleDesktopLook={sampleDesktopLook} />
+    ) : null;
+  }
   const view = (trajectory: CompiledTrajectory, active: boolean) => (
     <EditorStoreProvider store={store}>
       <EditorActionsProvider actions={actions}>
-        <TrajectoryPoseProvider trajectory={trajectory}>
-          {active && <TrajectoryCameraControl />}
-        </TrajectoryPoseProvider>
+        <ViewportProvider>
+          <CaptureEvents />
+          <TrajectoryPoseProvider trajectory={trajectory}>
+            <MountedCamera active={active} />
+          </TrajectoryPoseProvider>
+        </ViewportProvider>
       </EditorActionsProvider>
     </EditorStoreProvider>
   );
-  const mount = render(view(route, true));
+  const mount = render(view(initial, true), { container });
+  const frame = () => {
+    tick.callbacks.get(-2)?.();
+    tick.callbacks.get(-1)?.();
+    return pose();
+  };
   return {
     actions,
     store,
     manual,
     pose,
+    frame,
+    overlay,
+    surface,
+    get events() {
+      return events;
+    },
+    get camera() {
+      return camera;
+    },
+    get canvas() {
+      return tick.canvas!;
+    },
+    replaceRenderer: (next: CompiledTrajectory) => {
+      const previous = tick.canvas!;
+      tick.canvas = canvas();
+      camera = tick.camera = new PerspectiveCamera();
+      mount.rerender(view(next, true));
+      return previous;
+    },
     update: (trajectory: CompiledTrajectory, active = true) =>
       mount.rerender(view(trajectory, active)),
     seek: (elapsed: number) => {
       store.setState((state) => ({ playback: { ...state.playback, elapsed } }));
-      tick.callbacks.get(-2)?.();
-      tick.callbacks.get(-1)?.();
-      return pose();
+      return frame();
     },
   };
 }
@@ -260,3 +333,422 @@ it.each([-1, 1])(
     expect(pitchAt()).toBeCloseTo(limit - direction * 0.05, 5);
   },
 );
+
+const nativeRoute: CompiledTrajectory = {
+  ...route,
+  position_segments: [],
+  arc_length_table: [],
+  timeline: {
+    duration_seconds: 7.3,
+    camera_progress: null,
+    camera_position: {
+      kind: "camera_position",
+      keys: [
+        {
+          id: "p0",
+          time_seconds: 0,
+          value: { kind: "world", position: [1, 2, 3] },
+        },
+        {
+          id: "p1",
+          time_seconds: 6,
+          value: { kind: "world", position: [4, 2, -3] },
+        },
+      ],
+    },
+    camera_orientation: {
+      kind: "camera_orientation",
+      keys: [
+        {
+          id: "q0",
+          time_seconds: 0,
+          value: {
+            kind: "quaternion",
+            quaternion: new Quaternion()
+              .setFromEuler(new Euler(0.5, 0.1, 0.3))
+              .toArray(),
+          },
+        },
+        {
+          id: "q1",
+          time_seconds: 6,
+          value: {
+            kind: "quaternion",
+            quaternion: new Quaternion()
+              .setFromEuler(new Euler(0.2, 1.5, -0.3))
+              .toArray(),
+          },
+        },
+      ],
+    },
+    camera_fov: {
+      kind: "camera_fov",
+      keys: [
+        { id: "f0", time_seconds: 0, fov_degrees: 40 },
+        { id: "f1", time_seconds: 6, fov_degrees: 80 },
+      ],
+    },
+  },
+};
+
+const mouse = {
+  pointerId: 1,
+  pointerType: "mouse",
+  isPrimary: true,
+  button: 0,
+  buttons: 1,
+  clientX: 20,
+  clientY: 20,
+};
+
+function drag(
+  canvas: HTMLElement,
+  options: PointerEventInit = {},
+  release = true,
+) {
+  fireEvent.pointerDown(canvas, { ...mouse, ...options });
+  fireEvent.pointerMove(canvas, {
+    ...mouse,
+    clientX: 130,
+    clientY: 70,
+    ...options,
+  });
+  if (release)
+    fireEvent.pointerUp(canvas, {
+      ...mouse,
+      buttons: 0,
+      clientX: 130,
+      clientY: 70,
+      ...options,
+    });
+}
+
+it.each([route, nativeRoute])(
+  "holds a drag and blends Play from the visible quaternion while authored playback advances ($timeline.camera_progress)",
+  (trajectory) => {
+    const mounted = mountCamera(trajectory, true);
+    const { actions, canvas, store, frame, seek } = mounted;
+    const clock = getProjectClock(trajectory);
+    const authoredAt = createProjectTimeline(trajectory);
+    vi.spyOn(performance, "now").mockReturnValue(0);
+    const authored = seek(2);
+    const playbackBefore = store.getState().playback;
+    drag(canvas);
+    const held = frame();
+    expect(canvas.setPointerCapture).toHaveBeenCalledWith(1);
+    expect(held.position).toEqual(authored.position);
+    expect(held.orientation).not.toEqual(authored.orientation);
+    expect(store.getState().playback).toBe(playbackBefore);
+    expect(frame()).toEqual(held);
+
+    act(() => actions.setPlaying(true));
+    act(() => actions.advancePlayback(0.1, clock.duration, clock.frameAt));
+    vi.mocked(performance.now).mockReturnValue(16);
+    const first = frame();
+    expect(store.getState().playback.elapsed).toBe(2.1);
+    expect(first.position).toEqual(authoredAt.poseAt(2.1)!.position.toArray());
+    expect(first.position).not.toEqual(held.position);
+    expect(first.orientation).toEqual(held.orientation);
+    act(() => actions.advancePlayback(0.1, clock.duration, clock.frameAt));
+    vi.mocked(performance.now).mockReturnValue(116);
+    const halfway = frame();
+    const elapsed = store.getState().playback.elapsed;
+    const currentTarget = authoredAt.poseAt(elapsed)!;
+    expect(mounted.camera.fov).toBeCloseTo(authoredAt.at(elapsed).fov ?? 50);
+    const expected = new Quaternion(...held.orientation).slerp(
+      currentTarget.quaternion,
+      0.5,
+    );
+    expect(
+      new Quaternion(...halfway.orientation).angleTo(expected),
+    ).toBeLessThan(1e-6);
+    expect(
+      new Vector3(...halfway.up).distanceTo(
+        new Vector3(0, 1, 0).applyQuaternion(expected),
+      ),
+    ).toBeLessThan(1e-6);
+
+    act(() => actions.setPlaying(false));
+    act(() => actions.advancePlayback(1, clock.duration, clock.frameAt));
+    vi.mocked(performance.now).mockReturnValue(216);
+    const settled = frame();
+    expect(store.getState().playback.elapsed).toBe(elapsed);
+    expect(settled.position).toEqual(halfway.position);
+    expect(settled.orientation).toEqual(currentTarget.quaternion.toArray());
+    expect(settled).toEqual(seek(elapsed));
+  },
+);
+
+it("keeps click, modifier, competing tool, overlay, recording, and non-mouse paths out of desktop look", () => {
+  const { actions, canvas, overlay, surface, frame, seek } = mountCamera(
+    route,
+    true,
+  );
+  const authored = seek(2);
+  const click = vi.fn();
+  canvas.addEventListener("click", click);
+  fireEvent.pointerDown(canvas, mouse);
+  fireEvent.pointerMove(canvas, { ...mouse, clientX: 23 });
+  fireEvent.pointerUp(canvas, { ...mouse, clientX: 23, buttons: 0 });
+  fireEvent.click(canvas, { detail: 1 });
+  expect(click).toHaveBeenCalledTimes(1);
+  expect(frame()).toEqual(authored);
+
+  for (const modifier of [
+    { ctrlKey: true },
+    { metaKey: true },
+    { shiftKey: true },
+    { altKey: true },
+  ]) {
+    drag(canvas, modifier);
+    fireEvent.click(canvas, { detail: 1, ...modifier });
+    expect(frame()).toEqual(authored);
+  }
+  expect(click).toHaveBeenCalledTimes(5);
+  drag(canvas, { pointerType: "touch" });
+  drag(canvas, { pointerType: "pen" });
+  drag(canvas, { button: 2, buttons: 2 });
+  drag(overlay);
+  expect(frame()).toEqual(authored);
+  act(() => actions.setActiveTool("comment"));
+  drag(canvas);
+  expect(frame()).toEqual(authored);
+  act(() => actions.setActiveTool(null));
+  surface.setAttribute("data-project-recording", "true");
+  drag(canvas);
+  expect(frame()).toEqual(authored);
+  surface.removeAttribute("data-project-recording");
+  expect(canvas.setPointerCapture).not.toHaveBeenCalled();
+
+  drag(canvas);
+  fireEvent.click(canvas, { detail: 1 });
+  expect(click).toHaveBeenCalledTimes(5);
+  expect(frame().orientation).not.toEqual(authored.orientation);
+});
+
+it.each([
+  ["tool", false],
+  ["tool", true],
+  ["mode", false],
+  ["mode", true],
+] as const)(
+  "retires the %s-transition contact before React commits (recognized: %s)",
+  (transition, recognized) => {
+    const { actions, canvas, frame, seek, events } = mountCamera(route, true);
+    const authored = seek(2);
+    if (recognized) {
+      drag(canvas, {}, false);
+      expect(frame().orientation).not.toEqual(authored.orientation);
+    } else {
+      fireEvent.pointerDown(canvas, mouse);
+    }
+    const renderFrame = tick.callbacks.get(-1);
+    act(() => {
+      if (transition === "tool") actions.setActiveTool("comment");
+      else actions.setCameraMode("orbit");
+      expect(tick.callbacks.get(-1)).toBe(renderFrame);
+      expect(canvas.hasPointerCapture(1)).toBe(false);
+      // Even a receipt reaching this old listener cannot preserve its offset.
+      if (recognized) events.emit("cameraWheelTravelAccepted", { canvas });
+      expect(frame()).toEqual(authored);
+
+      if (transition === "tool") actions.setActiveTool(null);
+      else actions.setCameraMode("trajectory");
+      fireEvent.pointerMove(canvas, { ...mouse, clientX: 240 });
+      expect(tick.callbacks.get(-1)).toBe(renderFrame);
+      expect(canvas.hasPointerCapture(1)).toBe(false);
+      expect(frame()).toEqual(authored);
+    });
+    fireEvent.pointerUp(canvas, { ...mouse, buttons: 0 });
+
+    drag(canvas);
+    expect(frame().orientation).not.toEqual(authored.orientation);
+  },
+);
+
+it.each([{ ctrlKey: true }, { metaKey: true }])(
+  "consumes the drag click when a modifier is added at release (%o)",
+  (modifier) => {
+    const { canvas, overlay, seek } = mountCamera(route, true);
+    seek(2);
+    const click = vi.fn();
+    canvas.addEventListener("click", click);
+    overlay.addEventListener("click", click);
+    drag(canvas, {}, false);
+    fireEvent.pointerUp(canvas, { ...mouse, ...modifier, buttons: 0 });
+    fireEvent.click(overlay, { detail: 1, ...modifier });
+    fireEvent.click(canvas, { detail: 0 }); // keyboard activation
+    expect(click).toHaveBeenCalledTimes(2);
+    fireEvent.click(canvas, { detail: 1, ...modifier });
+    expect(click).toHaveBeenCalledTimes(2);
+
+    // A real later down owns its own modifier click, not the previous drag.
+    fireEvent.pointerDown(canvas, { ...mouse, ...modifier });
+    fireEvent.pointerUp(canvas, { ...mouse, ...modifier, buttons: 0 });
+    fireEvent.click(canvas, { detail: 1, ...modifier });
+    expect(click).toHaveBeenCalledTimes(3);
+  },
+);
+
+it.each([
+  "modifier released",
+  "capture lost",
+  "tool changed",
+  "mode exited",
+] as const)(
+  "preserves the drag's click provenance when %s before release",
+  (interruption) => {
+    const mounted = mountCamera(route, true);
+    const { actions, canvas, seek } = mounted;
+    seek(2);
+    const click = vi.fn();
+    canvas.addEventListener("click", click);
+    drag(canvas, {}, false);
+    // Return to the original coordinates: native/R3F click distance alone is
+    // not proof that the contact never became a drag.
+    if (interruption === "modifier released") {
+      fireEvent.pointerMove(canvas, { ...mouse, ctrlKey: true });
+      fireEvent.pointerMove(canvas, mouse);
+    } else if (interruption === "capture lost") {
+      canvas.releasePointerCapture(1);
+      fireEvent(canvas, new PointerEvent("lostpointercapture", mouse));
+    } else if (interruption === "tool changed") {
+      act(() => actions.setActiveTool("comment"));
+    } else {
+      act(() => actions.setCameraMode("orbit"));
+      mounted.update(route, false);
+    }
+    fireEvent.pointerUp(canvas, { ...mouse, buttons: 0 });
+    fireEvent(
+      canvas,
+      new PointerEvent("click", {
+        ...mouse,
+        pointerId: 7,
+        detail: 1,
+        bubbles: true,
+      }),
+    );
+    expect(click).toHaveBeenCalledTimes(1); // unrelated pointer
+    fireEvent(
+      canvas,
+      new PointerEvent("click", { ...mouse, detail: 1, bubbles: true }),
+    );
+    expect(click).toHaveBeenCalledTimes(1);
+
+    fireEvent.pointerDown(canvas, { ...mouse, ctrlKey: true });
+    fireEvent.pointerUp(canvas, { ...mouse, ctrlKey: true, buttons: 0 });
+    fireEvent.click(canvas, { detail: 1, ctrlKey: true });
+    expect(click).toHaveBeenCalledTimes(2);
+  },
+);
+
+it.each([1, 7])(
+  "only clears a retired drag's click fence on a new down from its own pointer (%i)",
+  (pointerId) => {
+    const { canvas, overlay, seek } = mountCamera(route, true);
+    seek(2);
+    const click = vi.fn();
+    canvas.addEventListener("click", click);
+    drag(canvas, {}, false);
+    canvas.releasePointerCapture(1);
+    fireEvent(canvas, new PointerEvent("lostpointercapture", mouse));
+
+    const nextTarget = pointerId === mouse.pointerId ? canvas : overlay;
+    fireEvent.pointerDown(nextTarget, { ...mouse, pointerId, ctrlKey: true });
+    fireEvent.pointerUp(canvas, { ...mouse, ctrlKey: true, buttons: 0 });
+    fireEvent(
+      canvas,
+      new PointerEvent("click", {
+        ...mouse,
+        ctrlKey: true,
+        detail: 1,
+        bubbles: true,
+      }),
+    );
+    expect(click).toHaveBeenCalledTimes(pointerId === mouse.pointerId ? 1 : 0);
+  },
+);
+
+it("retires an active drag on lost capture, trajectory/renderer replacement and Camera View exit", () => {
+  const mounted = mountCamera(route, true);
+  const first = mounted.seek(2);
+  drag(mounted.canvas, {}, false);
+  expect(mounted.frame().orientation).not.toEqual(first.orientation);
+  mounted.canvas.releasePointerCapture(1);
+  fireEvent(mounted.canvas, new PointerEvent("lostpointercapture", mouse));
+  expect(mounted.frame()).toEqual(first);
+
+  drag(mounted.canvas, {}, false);
+  const replaced = { ...route, project_id: "replacement-project", revision: 2 };
+  mounted.update(replaced);
+  expect(mounted.canvas.hasPointerCapture(1)).toBe(false);
+  fireEvent.pointerMove(mounted.canvas, { ...mouse, clientX: 200 });
+  expect(mounted.frame()).toEqual(first);
+
+  drag(mounted.canvas, {}, false);
+  const old = mounted.replaceRenderer(replaced);
+  expect(old.hasPointerCapture(1)).toBe(false);
+  drag(old);
+  expect(mounted.frame()).toEqual(first);
+  drag(mounted.canvas);
+  const held = mounted.frame();
+  expect(held.orientation).not.toEqual(first.orientation);
+  mounted.events.emit("cameraWheelTravelAccepted", { canvas: old });
+  expect(mounted.frame()).toEqual(held);
+  mounted.update(replaced, false);
+  drag(mounted.canvas);
+  mounted.update(replaced);
+  expect(mounted.frame()).toEqual(first);
+});
+
+it("leaves mouse input in the mobile Camera View unchanged", () => {
+  vi.stubGlobal("matchMedia", () => ({
+    matches: true,
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+  }));
+  const { canvas, frame, seek } = mountCamera(route, true);
+  const authored = seek(2);
+  drag(canvas);
+  expect(frame()).toEqual(authored);
+});
+
+it("responds only to the owner's accepted wheel seam and blends toward the current reverse sample", () => {
+  const { actions, canvas, overlay, frame, seek, events } = mountCamera(
+    nativeRoute,
+    true,
+  );
+  const clock = getProjectClock(nativeRoute);
+  const evaluation = createProjectTimeline(nativeRoute);
+  vi.spyOn(performance, "now").mockReturnValue(0);
+  seek(4);
+  drag(canvas);
+  const held = frame();
+  // Neither raw input nor receipt for a different canvas owns the handoff.
+  fireEvent.wheel(canvas, { deltaY: -10, ctrlKey: true });
+  fireEvent.wheel(overlay, { deltaY: -10 });
+  events.emit("cameraWheelTravelAccepted", {
+    canvas: document.createElement("canvas"),
+  });
+  expect(frame()).toEqual(held);
+
+  act(() => actions.setPlaybackFrame(clock.frameAt(3.5)));
+  events.emit("cameraWheelTravelAccepted", { canvas });
+  vi.mocked(performance.now).mockReturnValue(20);
+  expect(frame()).toEqual({
+    ...held,
+    position: evaluation.poseAt(3.5)!.position.toArray(),
+  });
+  act(() => actions.setPlaybackFrame(clock.frameAt(3)));
+  events.emit("cameraWheelTravelAccepted", { canvas });
+  vi.mocked(performance.now).mockReturnValue(120);
+  const target = evaluation.poseAt(3)!;
+  const middle = frame();
+  expect(
+    new Quaternion(...middle.orientation).angleTo(
+      new Quaternion(...held.orientation).slerp(target.quaternion, 0.5),
+    ),
+  ).toBeLessThan(1e-6);
+  vi.mocked(performance.now).mockReturnValue(220);
+  expect(frame().orientation).toEqual(target.quaternion.toArray());
+});

@@ -1,5 +1,6 @@
 "use client";
 import { useEditorStoreApi } from "@camera-path/store";
+import type { PlaybackState } from "@camera-path/types/editor-state";
 import type { CameraOrientation } from "@camera-path/types/project";
 import {
   createProjectTimeline,
@@ -21,15 +22,28 @@ export interface TrajectoryPose {
   up: [number, number, number];
 }
 interface TrajectoryCameraDrive {
+  elapsed: number;
   moving: { pose: TrajectoryPose; aimBasis: Quaternion } | null;
   localOrientation: CameraOrientation | null;
   nativeRotation?: Quaternion | null;
   fov?: number | null;
 }
+interface TrajectoryCameraInput {
+  isAllowed: () => boolean;
+  observe: (
+    listener: (
+      next: PlaybackState,
+      previous: PlaybackState,
+      allowed: boolean,
+    ) => void,
+  ) => () => void;
+}
 const Context = createContext<{
   pose: RefObject<TrajectoryPose | null>;
   drive: RefObject<TrajectoryCameraDrive | null>;
   basisScope: string | null;
+  trajectoryScope: CompiledTrajectory | null;
+  cameraInput: TrajectoryCameraInput;
 } | null>(null);
 export function TrajectoryPoseProvider({
   trajectory,
@@ -42,6 +56,30 @@ export function TrajectoryPoseProvider({
   const pose = useRef<TrajectoryPose | null>(null);
   const drive = useRef<TrajectoryCameraDrive | null>(null);
   const timeline = createProjectTimeline(trajectory);
+  // Keep the native contact subscription stable. A competing tool or mode
+  // can take over and release ownership before React commits either state.
+  const cameraInput = useMemo<TrajectoryCameraInput>(() => {
+    const admitsLook = (state: ReturnType<typeof store.getState>) =>
+      state.camera.cameraMode === "trajectory" &&
+      state.tool.activeTool === null &&
+      !state.sceneReview &&
+      !state.touchCameraLook;
+    return {
+      isAllowed: () => admitsLook(store.getState()),
+      observe(listener) {
+        const current = store.getState();
+        listener(current.playback, current.playback, admitsLook(current));
+        return store.subscribe((state, previous) => {
+          const allowed = admitsLook(state);
+          if (
+            state.playback !== previous.playback ||
+            allowed !== admitsLook(previous)
+          )
+            listener(state.playback, previous.playback, allowed);
+        });
+      },
+    };
+  }, [store]);
   // The aggregate revision changes on seconds-key/progress edits too. Keep the
   // held basis only while the displayed project's route and resolved aim match.
   const basisScope = useMemo(
@@ -77,6 +115,7 @@ export function TrajectoryPoseProvider({
         }
       : null;
     drive.current = {
+      elapsed: playback.elapsed,
       moving:
         value && pose.current
           ? { pose: pose.current, aimBasis: value.aimBasis }
@@ -90,7 +129,15 @@ export function TrajectoryPoseProvider({
     };
   }, -2);
   return (
-    <Context.Provider value={{ pose, drive, basisScope }}>
+    <Context.Provider
+      value={{
+        pose,
+        drive,
+        basisScope,
+        trajectoryScope: trajectory,
+        cameraInput,
+      }}
+    >
       {children}
     </Context.Provider>
   );
@@ -103,5 +150,10 @@ export function useTrajectoryPose() {
 export function useTrajectoryCameraDrive() {
   const value = useContext(Context);
   if (!value) throw new Error("TrajectoryPoseProvider is required");
-  return { drive: value.drive, basisScope: value.basisScope };
+  return {
+    drive: value.drive,
+    basisScope: value.basisScope,
+    trajectoryScope: value.trajectoryScope,
+    cameraInput: value.cameraInput,
+  };
 }
