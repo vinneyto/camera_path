@@ -154,8 +154,18 @@ try {
   await page.mouse.click(ordinary.x, ordinary.y);
   assert.equal(await draft(), null);
   const empty = await page.waitForFunction(() => {
-    const hit = window.placementSample?.([0, 3.5, -1]);
-    return hit?.onCanvas && hit.ids.length === 0 ? hit : null;
+    return (
+      [
+        [-2, 1, 0],
+        [2, 1, 0],
+        [-1.5, 1, 0],
+        [1.5, 1, 0],
+        [0, 2.5, 0],
+        [0, 2.8, 0],
+      ]
+        .map((point) => window.placementSample?.(point))
+        .find((hit) => hit?.onCanvas && hit.ids.length === 0) ?? null
+    );
   });
   const sky = await empty.jsonValue();
   await page.mouse.move(sky.x, sky.y);
