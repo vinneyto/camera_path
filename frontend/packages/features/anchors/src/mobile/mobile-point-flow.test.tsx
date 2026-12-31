@@ -145,6 +145,7 @@ afterEach(() => {
 });
 
 const recoveryCases = [
+  "paused camera frame contact",
   "edited",
   "same text after edits",
   "unchanged",
@@ -304,6 +305,60 @@ it.each(recoveryCases)("native touch draft recovery: %s", async (draftCase) => {
   expect(store.getState().mobilePointSelection).toBeNull();
   release();
   vi.useRealTimers();
+  if (draftCase === "paused camera frame contact") {
+    const capture = scene.capture!;
+    const disconnect = capture.connect(() => {});
+    const matrix = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+    const view = {
+      version: 1 as const,
+      raster_width: 1,
+      raster_height: 1,
+      css_width: 1,
+      css_height: 1,
+      view_matrix: matrix,
+      projection_matrix: matrix,
+      ndc_depth: "minus_one_to_one" as const,
+    };
+    for (const modelId of [null, point.modelId]) {
+      act(() => {
+        actions.setCameraMode("trajectory");
+        actions.setPlaybackFrame({ elapsed: 2, pathPosition: 0.4 });
+        capture.recordView(view, 1);
+      });
+      hold(() => beginHold(modelId));
+      release();
+      expect(store.getState().mobilePointSelection).toBeNull();
+      capture.recordView(view, 2, undefined, store.getState().playback);
+      act(() => actions.setPlaybackFrame({ elapsed: 2, pathPosition: 0.5 }));
+      hold(() => beginHold(modelId));
+      release();
+      expect(store.getState().mobilePointSelection).toBeNull();
+      capture.recordView(view, 2, undefined, store.getState().playback);
+      vi.useFakeTimers();
+      act(() => {
+        beginHold(modelId);
+        actions.setPlaybackFrame({ elapsed: 3, pathPosition: 0.6 });
+        actions.setPlaybackFrame({ elapsed: 2, pathPosition: 0.4 });
+        capture.recordView(view, 2);
+        vi.advanceTimersByTime(500);
+      });
+      release();
+      vi.useRealTimers();
+      expect(store.getState().mobilePointSelection).toBeNull();
+      hold(() => beginHold(modelId));
+      expect(store.getState().mobilePointSelection).toMatchObject({
+        modelId,
+        placementFrame: { elapsedSeconds: 2 },
+      });
+      release();
+      act(() =>
+        actions.closeMobilePoint(store.getState().mobilePointSelection!),
+      );
+    }
+    expect(save).not.toHaveBeenCalled();
+    disconnect();
+    return;
+  }
   hold();
   expect(store.getState().mobilePointSelection).toEqual(point);
   expect(screen.getByTestId("surface-marker")).toBeTruthy();

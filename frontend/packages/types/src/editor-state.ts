@@ -11,6 +11,8 @@ type BrowserCommentDraft = { readonly id: string; readonly text: string };
 export type CommentPlacementFrame = Readonly<{
   elapsedSeconds: number;
   sceneView?: CommentSceneView;
+  /** Local identity of the playback sample actually submitted by the renderer. */
+  playback?: PlaybackState;
 }>;
 type GroupSurfaceDraft = {
   placementFrame?: CommentPlacementFrame;

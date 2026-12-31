@@ -98,6 +98,7 @@ try {
   });
   await page.goto(
     `${origin}/scripts/scene-review-fixture/http.html?${new URLSearchParams({ project, model: id, placement: "1", trajectory: "1" })}`,
+    { waitUntil: "domcontentloaded", timeout: 45000 },
   );
   await page.waitForFunction(
     () => window.readReviewFrame?.()?.backend === "webgl",

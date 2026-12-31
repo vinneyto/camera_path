@@ -150,6 +150,7 @@ export function SceneViewportCapture({
   } = useEditorActions();
   return (
     <SceneFrameCapture
+      readCommentPlayback={() => store.getState().playback}
       readCommentElapsed={() => {
         const { camera, playback } = store.getState();
         return getTimelineTrackPresence(frameTrajectory ?? undefined)

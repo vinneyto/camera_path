@@ -5,6 +5,7 @@ import {
 import type { LibraryAsset } from "@camera-path/types/api";
 import type {
   CameraMode,
+  CommentPlacementFrame,
   DesktopCommentSelection,
   DesktopCommentPanelSide,
   EditorTool,
@@ -758,6 +759,26 @@ export function createEditorActions(store: EditorStoreApi) {
         };
       }),
     captureCommentSurface,
+    capturePausedCameraCommentContact: () => {
+      const initial = store.getState();
+      if (
+        initial.camera.cameraMode !== "trajectory" ||
+        initial.playback.playing
+      )
+        return () => true;
+      const epoch = touchScrollEpoch;
+      return (frame?: CommentPlacementFrame) => {
+        const state = store.getState();
+        return (
+          state.camera.cameraMode === "trajectory" &&
+          !state.playback.playing &&
+          touchScrollEpoch === epoch &&
+          state.playback === initial.playback &&
+          frame?.elapsedSeconds === state.playback.elapsed &&
+          (!frame.playback || frame.playback === state.playback)
+        );
+      };
+    },
     closeMobilePoint: (selection: MobilePointSelection) =>
       store.setState((state) =>
         state.mobilePointSelection === selection

@@ -21,12 +21,20 @@ export function useMobilePointGesture(
   const canvas = useThree((state) => state.gl.domElement);
   const { events, frameCapture } = useViewportServices();
   const gesture = useRef<ReturnType<typeof createPointLongPress> | null>(null);
-  const contact = useRef<{ current: () => boolean; startedPlaying: boolean }>(
-    undefined,
-  );
+  const contact = useRef<{
+    current: () => boolean;
+    startedPlaying: boolean;
+    frameCurrent: (
+      frame?: import("@camera-path/types/editor-state").CommentPlacementFrame,
+    ) => boolean;
+  }>(undefined);
   const allowed = useSceneWriteGuard();
-  const { isCommentPreviewHitCurrent, captureCommentSurface, setPlaying } =
-    useEditorActions();
+  const {
+    isCommentPreviewHitCurrent,
+    captureCommentSurface,
+    capturePausedCameraCommentContact,
+    setPlaying,
+  } = useEditorActions();
   const { playing } = usePlaybackState();
   useOnSceneWriteRetirement(() => gesture.current?.reset());
   const canStartHold = useEffectEvent(() => canStart && allowed());
@@ -35,6 +43,7 @@ export function useMobilePointGesture(
     (point: Extract<MobilePointSelection, { kind: "surface" }>) => {
       if (
         contact.current?.current() &&
+        contact.current.frameCurrent(point.placementFrame) &&
         (!point.hit.preview || isCommentPreviewHitCurrent(point.hit.preview))
       )
         select(point);
@@ -58,7 +67,11 @@ export function useMobilePointGesture(
       const starts = event.target === canvas && canStartHold() && current();
       if (event.isPrimary && event.pointerType === "touch")
         contact.current = starts
-          ? { current, startedPlaying: isPlaying() }
+          ? {
+              current,
+              startedPlaying: isPlaying(),
+              frameCurrent: capturePausedCameraCommentContact(),
+            }
           : undefined;
       hold.down(event, starts);
     };
@@ -97,13 +110,23 @@ export function useMobilePointGesture(
       gesture.current = null;
       contact.current = undefined;
     };
-  }, [canvas, enabled, events, captureCommentSurface]);
+  }, [
+    canvas,
+    enabled,
+    events,
+    captureCommentSurface,
+    capturePausedCameraCommentContact,
+  ]);
 
   useSceneEvent("surfacePointerDown", ({ hit, event }) => {
     const active = contact.current;
     // The scroller may already have paused Play during event capture. A
     // playing contact must still use the frame from its actual raycast.
-    if (!active?.current() || (active.startedPlaying && !hit.placementFrame))
+    if (
+      !active?.current() ||
+      !active.frameCurrent(hit.placementFrame) ||
+      (active.startedPlaying && !hit.placementFrame)
+    )
       return;
     const placement = hit.groupCommentPlacement;
     gesture.current?.hit(
@@ -129,7 +152,10 @@ export function useMobilePointGesture(
           );
         if (active.startedPlaying) setPlaying(false);
       },
-      placement?.isCurrent,
+      () =>
+        active.current() &&
+        active.frameCurrent(hit.placementFrame) &&
+        (placement?.isCurrent() ?? true),
     );
   });
   useSceneEvent("controlsChange", () => gesture.current?.cancel());

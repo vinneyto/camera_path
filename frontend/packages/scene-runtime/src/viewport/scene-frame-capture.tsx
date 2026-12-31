@@ -22,6 +22,7 @@ import type {
   ViewportTimelineFrame,
   ViewportTimelineSource,
 } from "./viewport-timeline-frame";
+import type { PlaybackState } from "@camera-path/types/editor-state";
 import type { ScenePresentation } from "@camera-path/store/editor-store";
 import type {
   CommentFrameScope,
@@ -49,6 +50,7 @@ export function SceneFrameCapture({
   canCopyAdmittedComparison,
   readCommentScope,
   readCommentElapsed,
+  readCommentPlayback,
   retainComparisonPlacementPhoto,
   readOrdinaryCommentScope,
   canRetainOrdinaryPhoto,
@@ -81,6 +83,7 @@ export function SceneFrameCapture({
   ) => boolean;
   readCommentScope?: (selection?: object) => CommentFrameScope | undefined;
   readCommentElapsed?: () => number | undefined;
+  readCommentPlayback?: () => PlaybackState;
   /** Retain the exact comparison for timed placement without native tracks. */
   retainComparisonPlacementPhoto?: () => boolean;
   readOrdinaryCommentScope?: ReadOrdinaryCommentScope;
@@ -150,6 +153,7 @@ export function SceneFrameCapture({
     visibility?: EffectiveVisibility;
     timelineSource?: ViewportTimelineSource;
     commentElapsed?: number;
+    commentPlayback?: PlaybackState;
     pixelsReadyFor?: ReadyPixels;
     readyHandoff?: ScenePresentation;
   }>(undefined);
@@ -298,6 +302,7 @@ export function SceneFrameCapture({
         captureOnly,
         timelineSource: timeline?.source,
         commentElapsed: readCommentElapsed?.(),
+        commentPlayback: readCommentPlayback?.(),
         pixelsReadyFor,
         readyHandoff,
       };
@@ -447,6 +452,7 @@ export function SceneFrameCapture({
           !presented.captureOnly && trajectory && isCameraSourceCurrent
             ? { trajectory, isCurrent: isCameraSourceCurrent }
             : undefined,
+          presented.commentPlayback,
         );
       } else frameCapture.clearCameraSource();
       if (presented.reduced) releaseAdmitted();
