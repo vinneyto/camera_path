@@ -241,11 +241,15 @@ it.each(["scrub", "restart"])(
     expect(store.getState().playback.elapsed).toBe(10);
     expect(store.getState().touchCameraLook).not.toBeNull();
     expect(
-      actions.scrollTouchCamera(priorScroll, 7, {
-        projectId: "p",
-        revision: 1,
-        progress: 0.7,
-      }),
+      actions.scrollTouchCamera(
+        priorScroll,
+        { elapsed: 7, pathPosition: 0.7 },
+        {
+          projectId: "p",
+          revision: 1,
+          progress: 0.7,
+        },
+      ),
     ).toBe(false);
 
     function TimelineControls() {

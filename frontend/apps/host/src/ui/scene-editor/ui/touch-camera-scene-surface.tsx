@@ -7,6 +7,7 @@ import { useViewportServices } from "@camera-path/scene-runtime/viewport/viewpor
 import { useMobileScene } from "@camera-path/scene-runtime/viewport/use-mobile-scene";
 import {
   useCameraState,
+  useEditorStoreApi,
   useEditorTool,
   usePresentedMobilePoint,
   usePlaybackState,
@@ -14,12 +15,13 @@ import {
   useTouchCameraLook,
 } from "@camera-path/store";
 import { getProjectClock } from "@camera-path/trajectory-math";
-import { useLayoutEffect, type ReactNode } from "react";
+import { useEffectEvent, useLayoutEffect, type ReactNode } from "react";
 import { SceneInputSurface } from "./scene-input-surface";
 import { useTouchCameraGestures } from "./use-touch-camera-gestures";
 import { useTouchCameraScroll } from "./use-touch-camera-scroll";
 
 const PIXELS_PER_SECOND = 72;
+const WHEEL_LINE_PIXELS = 16;
 
 export function TouchCameraSceneSurface({
   children,
@@ -37,7 +39,8 @@ export function TouchCameraSceneSurface({
   const mobilePoint = usePresentedMobilePoint();
   const review = useSceneReviewActive();
   const { trajectory } = useDisplayedTrajectory();
-  const { elapsed, playing, touchRoute } = usePlaybackState();
+  const { elapsed, touchRoute } = usePlaybackState();
+  const store = useEditorStoreApi();
   const looking = useTouchCameraLook() !== null;
   const {
     getTouchScrollEpoch,
@@ -49,51 +52,130 @@ export function TouchCameraSceneSurface({
   } = useEditorActions();
   const allowed = useSceneWriteGuard();
   const clock = getProjectClock(trajectory ?? null);
+  const nativePosition = trajectory?.timeline?.camera_position;
   const eligible =
-    mobile &&
     cameraMode === "trajectory" &&
     !recording &&
     !review &&
     activeTool === null &&
-    !!trajectory?.position_segments.length &&
     clock.duration > 0 &&
-    clock.frameAt(0).cameraProgress !== null;
-  const enabled = eligible && !mobilePoint && !looking;
+    (nativePosition
+      ? nativePosition.keys.length > 1 ||
+        (trajectory?.timeline?.camera_orientation?.keys.length ?? 0) > 1 ||
+        (trajectory?.timeline?.camera_fov?.keys.length ?? 0) > 1
+      : !!trajectory?.position_segments.length &&
+        clock.frameAt(0).cameraProgress !== null);
+  const canLook = mobile && eligible;
+  const canSeek = eligible && !mobilePoint && !looking;
+  const enabled = mobile && canSeek;
   const range = Math.ceil(clock.duration * PIXELS_PER_SECOND);
-  const progress =
-    touchRoute &&
-    touchRoute.projectId === trajectory?.project_id &&
-    touchRoute.revision === trajectory.revision
-      ? touchRoute.progress
-      : (clock.frameAt(elapsed).cameraProgress ?? 0);
+  const maximumTravel = nativePosition ? clock.duration : 1;
+  const pixelsPerTravel = nativePosition ? PIXELS_PER_SECOND : range;
+
+  function travelAt(time: number, route: typeof touchRoute) {
+    const frame = clock.frameAt(time);
+    if (nativePosition) return frame.elapsed;
+    return route &&
+      route.projectId === trajectory?.project_id &&
+      route.revision === trajectory.revision
+      ? route.progress
+      : (frame.cameraProgress ?? 0);
+  }
+
+  function seek(travel: number, epoch: number) {
+    if (!trajectory || !allowed()) return false;
+    const position = Math.max(0, Math.min(maximumTravel, travel));
+    const frame = clock.frameAt(
+      nativePosition ? position : clock.duration * position,
+    );
+    // A native track already samples authored seconds (even along a curve).
+    // Only the compatibility path overrides authored progress during travel.
+    const changed = nativePosition
+      ? scrollTouchCamera(epoch, frame)
+      : scrollTouchCamera(
+          epoch,
+          { ...frame, pathPosition: position },
+          {
+            projectId: trajectory.project_id,
+            revision: trajectory.revision,
+            progress: position,
+          },
+        );
+    if (changed) events.emit("controlsChange", undefined);
+    return changed;
+  }
+
+  const top = travelAt(elapsed, touchRoute) * pixelsPerTravel;
   const { retire, ...scroll } = useTouchCameraScroll({
     enabled,
     scope: clock,
     inverted,
-    target: range * (inverted ? 1 - progress : progress),
+    target: inverted ? range - top : top,
     getEpoch: getTouchScrollEpoch,
     write(top, epoch) {
-      if (!trajectory || !allowed()) return false;
-      const ratio = Math.max(0, Math.min(1, top / range));
-      const progress = inverted ? 1 - ratio : ratio;
-      const changed = scrollTouchCamera(epoch, clock.duration * progress, {
-        projectId: trajectory.project_id,
-        revision: trajectory.revision,
-        progress,
-      });
-      if (changed) events.emit("controlsChange", undefined);
-      return changed;
+      return seek((inverted ? range - top : top) / pixelsPerTravel, epoch);
     },
   });
+
+  const wheel = useEffectEvent((event: WheelEvent, surface: HTMLDivElement) => {
+    const mode = event.deltaMode;
+    if (
+      !canSeek ||
+      mobile ||
+      !(event.target instanceof HTMLCanvasElement) ||
+      !surface.contains(event.target) ||
+      !event.cancelable ||
+      event.defaultPrevented ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.shiftKey ||
+      event.altKey ||
+      !Number.isFinite(event.deltaY) ||
+      Math.abs(event.deltaY) <= Math.abs(event.deltaX)
+    )
+      return;
+    const pixels =
+      event.deltaY *
+      (mode === WheelEvent.DOM_DELTA_LINE
+        ? WHEEL_LINE_PIXELS
+        : mode === WheelEvent.DOM_DELTA_PAGE
+          ? surface.clientHeight
+          : 1);
+    // Read through the owner: a wheel burst or playback tick can beat React's
+    // next commit. Each admitted event atomically pauses and seeks that frame.
+    const state = store.getState().playback;
+    const current = travelAt(state.elapsed, state.touchRoute);
+    const next = Math.max(
+      0,
+      Math.min(maximumTravel, current + pixels / pixelsPerTravel),
+    );
+    if (next === current && !state.playing) return;
+    if (seek(next, getTouchScrollEpoch())) {
+      event.preventDefault();
+    }
+  });
+  const scroller = scroll.ref;
+  useLayoutEffect(() => {
+    const surface = scroller.current;
+    if (!surface || mobile || !canSeek) return;
+    // React's delegated wheel listener is passive. Only a native non-passive
+    // listener can consume canvas travel without also scrolling the page.
+    const handle = (event: WheelEvent) => wheel(event, surface);
+    surface.addEventListener("wheel", handle, {
+      capture: true,
+      passive: false,
+    });
+    return () => surface.removeEventListener("wheel", handle, true);
+  }, [scroller, mobile, canSeek]);
 
   useTouchCameraGestures({
     scroller: scroll.ref,
     scope: clock,
-    eligible: eligible && !mobilePoint,
+    eligible: canLook && !mobilePoint,
     looking,
     onContact: retire,
     onTouchStart: () => {
-      if (playing && allowed()) setPlaying(false);
+      if (store.getState().playback.playing && allowed()) setPlaying(false);
     },
     onToggle: () => {
       if (allowed()) toggleTouchCameraLook();
@@ -104,8 +186,8 @@ export function TouchCameraSceneSurface({
   });
 
   useLayoutEffect(() => {
-    if (looking && !eligible) endTouchCameraLook();
-  }, [eligible, endTouchCameraLook, looking]);
+    if (looking && !canLook) endTouchCameraLook();
+  }, [canLook, endTouchCameraLook, looking]);
 
   return (
     <div
