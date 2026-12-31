@@ -22,9 +22,11 @@ import type {
   ViewportTimelineFrame,
   ViewportTimelineSource,
 } from "./viewport-timeline-frame";
+import type { PlaybackState } from "@camera-path/types/editor-state";
 import type { ScenePresentation } from "@camera-path/store/editor-store";
 import type {
   CommentFrameScope,
+  PresentedDesktopCamera,
   ReadOrdinaryCommentScope,
   ScenePixelRequest,
 } from "./viewport-frame-capture";
@@ -49,6 +51,8 @@ export function SceneFrameCapture({
   canCopyAdmittedComparison,
   readCommentScope,
   readCommentElapsed,
+  readCommentPlayback,
+  readDesktopCommentCamera,
   retainComparisonPlacementPhoto,
   readOrdinaryCommentScope,
   canRetainOrdinaryPhoto,
@@ -81,6 +85,8 @@ export function SceneFrameCapture({
   ) => boolean;
   readCommentScope?: (selection?: object) => CommentFrameScope | undefined;
   readCommentElapsed?: () => number | undefined;
+  readCommentPlayback?: () => PlaybackState;
+  readDesktopCommentCamera?: () => PresentedDesktopCamera | undefined;
   /** Retain the exact comparison for timed placement without native tracks. */
   retainComparisonPlacementPhoto?: () => boolean;
   readOrdinaryCommentScope?: ReadOrdinaryCommentScope;
@@ -150,6 +156,8 @@ export function SceneFrameCapture({
     visibility?: EffectiveVisibility;
     timelineSource?: ViewportTimelineSource;
     commentElapsed?: number;
+    commentPlayback?: PlaybackState;
+    desktopCamera?: PresentedDesktopCamera;
     pixelsReadyFor?: ReadyPixels;
     readyHandoff?: ScenePresentation;
   }>(undefined);
@@ -298,6 +306,8 @@ export function SceneFrameCapture({
         captureOnly,
         timelineSource: timeline?.source,
         commentElapsed: readCommentElapsed?.(),
+        commentPlayback: readCommentPlayback?.(),
+        desktopCamera: readDesktopCommentCamera?.(),
         pixelsReadyFor,
         readyHandoff,
       };
@@ -376,6 +386,16 @@ export function SceneFrameCapture({
         : undefined,
       () => requiresTimelineCaptureGuard(),
       canvas,
+      () => {
+        const { camera, scene } = get();
+        const pick = readViewportPickPresentation(scene);
+        if (pick?.isCurrent() === false) return;
+        try {
+          return readSceneFrameMetadata(canvas, pick?.camera ?? camera);
+        } catch {
+          // A resize or unsupported lens can retire the ray before another draw.
+        }
+      },
     );
     releaseOrdinaryPhoto.current = releasePhoto;
     const stopWatchingSurface = observeOrdinaryPhotoSurface?.(() => {
@@ -447,6 +467,8 @@ export function SceneFrameCapture({
           !presented.captureOnly && trajectory && isCameraSourceCurrent
             ? { trajectory, isCurrent: isCameraSourceCurrent }
             : undefined,
+          presented.commentPlayback,
+          presented.captureOnly ? undefined : presented.desktopCamera,
         );
       } else frameCapture.clearCameraSource();
       if (presented.reduced) releaseAdmitted();

@@ -37,6 +37,7 @@ type Submission = (
   | { kind: "append"; pinId: string; body: CommentThreadMessageCreate }
 ) & {
   serializedBody?: string;
+  placementRevision?: number;
   reviewedSessionId?: string;
   canonicalSessionBoundSend?: boolean;
 };
@@ -83,11 +84,13 @@ export function useSubmitCommentThreadMessage(
       // Plain notes keep the existing retry with the most recently read ETag.
       const hasFiles = Boolean(submission.body.file_attachments?.length);
       const expectedRevision =
+        submission.placementRevision ??
         (hasFiles ||
         submission.body.annotation ||
         submission.body.attachments?.length
           ? wireRevisions.current.get(submission)
-          : undefined) ?? getProjectRevision(projectId);
+          : undefined) ??
+        getProjectRevision(projectId);
       const url =
         submission.kind === "create"
           ? getCreateCommentThreadUrl(projectId)

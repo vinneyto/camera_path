@@ -75,3 +75,41 @@ it("irreversibly retires a selected group draft on a proposal or group round tri
   store.setState({ sceneInteraction: interaction });
   expect(second()).toBe(false);
 });
+
+it("admits a paused desktop Camera View group contact and retains it on modifier release", () => {
+  const store = createEditorStore();
+  const capture = createCaptureGroupCommentPlacement(store);
+  const path = ["group"];
+  store.setState((state) => ({
+    sceneInteraction: { ...state.sceneInteraction, groupPath: path },
+    camera: { cameraMode: "trajectory" },
+    tool: {
+      activeTool: "comment",
+      pendingCloud: null,
+      commentPlacementModifier: "Control",
+    },
+  }));
+  const contact = capture(
+    path,
+    undefined,
+    [],
+    () => true,
+    () => true,
+  );
+  expect(contact?.()).toBe(true);
+  store.setState({ tool: { activeTool: null, pendingCloud: null } });
+  expect(contact?.()).toBe(true);
+  expect(
+    capture(
+      path,
+      undefined,
+      [],
+      () => true,
+      () => true,
+    ),
+  ).toBeUndefined();
+  store.setState((state) => ({
+    playback: { ...state.playback, playing: true },
+  }));
+  expect(contact?.()).toBe(false);
+});

@@ -3,11 +3,10 @@
 import type { SceneSurfaceHit } from "@camera-path/scene-runtime/surface";
 import { useViewportServices } from "@camera-path/scene-runtime/viewport/viewport-provider";
 import { useSceneEvent } from "@camera-path/scene-runtime/viewport/use-scene-event";
-import type { DesktopCommentSelection } from "@camera-path/types/editor-state";
 import { usePointerTap } from "@camera-path/ui-kit/lib/use-pointer-tap";
 import { useOnSceneWriteRetirement } from "@camera-path/actions/use-on-scene-write-retirement";
 import { useSceneWriteGuard } from "@camera-path/actions/use-scene-write-guard";
-import { useEditorActions } from "@camera-path/actions";
+import { useEditorActions, type EditorActions } from "@camera-path/actions";
 import { addAfterEffect, useThree, type RootState } from "@react-three/fiber";
 import {
   useEffect,
@@ -24,12 +23,15 @@ type SurfacePreview = Pick<SceneSurfaceHit, "position" | "normal">;
 
 export function useDesktopCommentPlacement(
   enabled: boolean,
-  select: (selection: DesktopCommentSelection) => void,
+  select: EditorActions["selectDesktopComment"],
 ) {
   const { frameCapture } = useViewportServices();
   const canvas = useThree((state) => state.gl.domElement);
   const allowed = useSceneWriteGuard();
-  const { captureCommentSurface } = useEditorActions();
+  const { captureCommentSurface, capturePausedCameraCommentContact } =
+    useEditorActions();
+  const ownsFrame =
+    useRef<ReturnType<typeof capturePausedCameraCommentContact>>(undefined);
   const ownsHit = useRef<() => boolean>(undefined);
   const camera = useThree((state) => state.camera);
   const size = useThree((state) => state.size);
@@ -53,9 +55,22 @@ export function useDesktopCommentPlacement(
   }
   const tap = usePointerTap<SceneSurfaceHit>({
     onTap: (hit) => {
-      if (!ownsHit.current?.()) return;
+      const contact = ownsFrame.current;
+      if (!ownsHit.current?.() || !contact?.isCurrent(hit.placementFrame))
+        return;
       const placement = hit.groupCommentPlacement;
       const down = downHit.current;
+      if (
+        contact.mode === "trajectory" &&
+        (!down ||
+          down.sceneObjectId !== hit.sceneObjectId ||
+          down.commentPreview?.placementId !==
+            hit.commentPreview?.placementId ||
+          down.commentPreview?.presentation !==
+            hit.commentPreview?.presentation ||
+          down.placementRevision !== hit.placementRevision)
+      )
+        return;
       if (placement || down?.groupCommentPlacement) {
         if (
           !placement?.isCurrent() ||
@@ -69,19 +84,24 @@ export function useDesktopCommentPlacement(
           hit.placementFrame,
           !!hit.commentPreview,
         );
-      select({
+      const selection = {
         kind: "surface",
         ...(placement && {
           placementCurrent: placement.isWritable ?? placement.isCurrent,
         }),
         ...(hit.placementFrame && { placementFrame: hit.placementFrame }),
+        ...(hit.placementRevision !== undefined && {
+          placementRevision: hit.placementRevision,
+        }),
         hit: {
           position: placement?.assembledPosition ?? hit.position,
           normal: normalAt(hit),
           sceneObjectId: hit.sceneObjectId ?? null,
           ...(hit.commentPreview && { preview: hit.commentPreview }),
         },
-      });
+      } as const;
+      if (contact.mode === "trajectory") select(selection, { contact });
+      else select(selection);
     },
   });
 
@@ -89,6 +109,7 @@ export function useDesktopCommentPlacement(
     tap.cancel();
     downHit.current = null;
     ownsHit.current = undefined;
+    ownsFrame.current = undefined;
     setPreview(null);
   }
   useOnSceneWriteRetirement(clear);
@@ -274,6 +295,12 @@ export function useDesktopCommentPlacement(
     if (!accepts(nativeEvent) || nativeEvent.button !== 0) return;
     const current = captureCommentSurface();
     if (!current()) return;
+    const frame = capturePausedCameraCommentContact(
+      hit.placementFrame,
+      frameCapture.captureDesktopCameraContact(canvas, hit.placementFrame),
+    );
+    if (!frame) return;
+    ownsFrame.current = frame;
     ownsHit.current = current;
     downHit.current = hit;
     tap.handlePointerDown(hit, nativeEvent);

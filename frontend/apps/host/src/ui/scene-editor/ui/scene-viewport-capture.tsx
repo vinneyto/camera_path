@@ -25,6 +25,7 @@ import { readCommentFrameScope } from "./read-comment-frame-scope";
 import { readOrdinaryCommentScope } from "./read-ordinary-comment-scope";
 import { hasOrdinaryCommentSurface } from "./has-ordinary-comment-surface";
 import type { useSceneSuccessorReadiness } from "./use-scene-successor-readiness";
+import { useDesktopCommentCameraSource } from "./use-desktop-comment-camera-source";
 
 type DrawnVisibility = {
   presentation: ScenePresentation;
@@ -143,6 +144,13 @@ export function SceneViewportCapture({
   const store = useEditorStoreApi();
   const projectId = useProjectId();
   const { frameCapture, setMessage } = useViewportServices();
+  const readDesktopCommentCamera = useDesktopCommentCameraSource({
+    enabled: !mobile && canEdit,
+    trajectory: frameTrajectory,
+    etag: canonicalBase?.etag,
+    after,
+    pending,
+  });
   const {
     completeSceneApplyHandoff,
     recordSceneReviewFrame,
@@ -150,6 +158,8 @@ export function SceneViewportCapture({
   } = useEditorActions();
   return (
     <SceneFrameCapture
+      readDesktopCommentCamera={readDesktopCommentCamera}
+      readCommentPlayback={() => store.getState().playback}
       readCommentElapsed={() => {
         const { camera, playback } = store.getState();
         return getTimelineTrackPresence(frameTrajectory ?? undefined)
@@ -162,7 +172,7 @@ export function SceneViewportCapture({
           : undefined;
       }}
       retainComparisonPlacementPhoto={() =>
-        mobile && store.getState().camera.cameraMode === "trajectory"
+        store.getState().camera.cameraMode === "trajectory"
       }
       webGlFxaa
       canonicalVisibilityMayAffectCapture={canonicalVisibilityMayAffectCapture}

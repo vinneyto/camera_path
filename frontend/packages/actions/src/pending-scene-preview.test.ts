@@ -204,6 +204,13 @@ it("admits hits only on the drawn live Camera View preview, without granting App
   expect(hit?.surface).toEqual({ proposalId: "a", revision: 1 });
   actions.setPlaying(false);
   expect(actions.isCommentPreviewHitCurrent(hit)).toBe(true);
+  actions.setActiveTool("comment", { commentPlacementModifier: "Control" });
+  expect(actions.readCommentPreviewHit(after, ids[0])?.surface).toEqual({
+    proposalId: "a",
+    revision: 1,
+  });
+  actions.setActiveTool(null);
+  expect(actions.isCommentPreviewHitCurrent(hit)).toBe(true);
   expect(store.getState().pendingScenePreview?.rendered).toBe(false);
   expect(actions.captureCommentAfterRefresh()).toBeUndefined();
   expect(actions.beginCommentAfterRefresh("p", 7, {})).toBeUndefined();

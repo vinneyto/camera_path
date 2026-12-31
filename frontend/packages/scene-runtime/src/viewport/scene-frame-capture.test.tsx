@@ -53,7 +53,7 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-it("retains a timed comparison contact without a native visibility track", () => {
+it("keeps Screenshot on the admitted timed After raster without a visibility track and never revives it after context loss", () => {
   const capture = new ViewportFrameCapture();
   runtime.capture = capture;
   runtime.webgl = true;
@@ -115,6 +115,24 @@ it("retains a timed comparison contact without a native visibility track", () =>
   selected = { objects: [] };
   expect(() => capture.readCommentPlacementPhoto(contact, selection)).toThrow(
     /unavailable/,
+  );
+  selected = after;
+  act(() => {
+    canvas.dispatchEvent(new Event("webglcontextlost", { cancelable: true }));
+    canvas.dispatchEvent(new Event("webglcontextrestored"));
+  });
+  const restored = { pixels: document.createElement("canvas") };
+  runtime.copy.mockReturnValue(restored);
+  draw(8);
+  expect(capture.ownsCommentPlacementRenderer(contact)).toBe(false);
+  expect(() => capture.readCommentPlacementPhoto(contact, selection)).toThrow(
+    /unavailable/,
+  );
+  const freshContact = capture.createCommentPlacementFrame()!;
+  expect(capture.ownsCommentPlacementRenderer(freshContact)).toBe(true);
+  capture.retainCommentPlacement(freshContact, true);
+  expect(capture.readCommentPlacementPhoto(freshContact, selection)).toBe(
+    restored,
   );
 });
 

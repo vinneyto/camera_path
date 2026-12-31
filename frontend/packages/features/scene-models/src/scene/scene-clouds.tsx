@@ -46,6 +46,7 @@ interface SceneCloudsProps {
   transformInteraction?: SceneObjectTransformInteraction;
   explodedOffsets?: ReadonlyMap<string, Vector3>;
   groupCommentPlacement?: () => (() => boolean) | undefined;
+  desktopCameraCommentRevision?: () => number | undefined;
   scope?: ReturnType<typeof createSceneGroupScope>;
   selectedGroupId?: string | null;
   transformGroupEditable?: boolean;
@@ -114,6 +115,7 @@ export function SceneClouds({
   transformInteraction,
   explodedOffsets,
   groupCommentPlacement,
+  desktopCameraCommentRevision,
   scope,
   selectedGroupId,
   transformGroupEditable = false,
@@ -379,9 +381,21 @@ export function SceneClouds({
       function savedCommentContact(
         handler: SceneSurfacePointerHandler | undefined,
       ): SceneSurfacePointerHandler | undefined {
-        if (!handler || (!commentPickable && !timelinePlacement))
+        if (
+          !handler ||
+          (!commentPickable &&
+            !timelinePlacement &&
+            !desktopCameraCommentRevision)
+        )
           return handler;
         return (hit, event) => {
+          const placementRevision = desktopCameraCommentRevision?.();
+          if (desktopCameraCommentRevision && placementRevision === undefined)
+            return blockCommentPlacement(event);
+          hit =
+            placementRevision === undefined
+              ? hit
+              : { ...hit, placementRevision };
           const timelineFrame = timelineVisibility?.readPresented();
           const timelineCurrent =
             timelineFrame && timelineVisibility?.captureHit(event.object);
@@ -433,6 +447,9 @@ export function SceneClouds({
       ): SceneSurfacePointerHandler | undefined {
         if (!handler) return;
         return (hit, event) => {
+          const placementRevision = desktopCameraCommentRevision?.();
+          if (desktopCameraCommentRevision && placementRevision === undefined)
+            return blockCommentPlacement(event);
           const provenance = previewCommentHit?.(cloud.id);
           const timelineFrame = timelineVisibility?.readPresented();
           const timelineCurrent =
@@ -450,6 +467,7 @@ export function SceneClouds({
               ...hit,
               sceneObjectId: undefined,
               commentPreview: provenance,
+              ...(placementRevision !== undefined && { placementRevision }),
               ...(timelineCurrent && {
                 groupCommentPlacement: {
                   isCurrent: timelineCurrent,

@@ -752,3 +752,69 @@ it("responds only to the owner's accepted wheel seam and blends toward the curre
   vi.mocked(performance.now).mockReturnValue(220);
   expect(frame().orientation).toEqual(target.quaternion.toArray());
 });
+
+it("keeps the looked-around heading while a modifier-owned desktop comment is composed", () => {
+  const { actions, store, canvas, frame, seek } = mountCamera(route, true);
+  const authored = seek(2);
+  drag(canvas);
+  const looked = frame();
+  expect(looked.orientation).not.toEqual(authored.orientation);
+  act(() =>
+    actions.setActiveTool("comment", { commentPlacementModifier: "Control" }),
+  );
+  expect(frame()).toEqual(looked);
+  const placementFrame = {
+    elapsedSeconds: 2,
+    playback: store.getState().playback,
+  };
+  const contact = actions.capturePausedCameraCommentContact(
+    placementFrame,
+    (frame) => frame === placementFrame,
+  );
+  act(() =>
+    actions.selectDesktopComment(
+      {
+        kind: "surface",
+        placementFrame,
+        hit: { position: [1, 2, 3], normal: null, sceneObjectId: "model" },
+      },
+      { contact },
+    ),
+  );
+  const draft = store.getState().desktopCommentDraft!;
+  expect(draft).not.toBeNull();
+  act(() => actions.setActiveTool(null));
+  drag(canvas);
+  expect(frame()).toEqual(looked);
+  act(() => actions.closeDesktopComment(draft));
+  drag(canvas);
+  expect(frame().orientation).not.toEqual(looked.orientation);
+});
+
+it("does not reset or restart a wheel-return merely by pressing and releasing the placement modifier", () => {
+  const { actions, canvas, frame, seek, events } = mountCamera(route, true);
+  const now = vi.spyOn(performance, "now").mockReturnValue(0);
+  seek(2);
+  drag(canvas);
+  const looked = frame();
+  act(() =>
+    actions.scrollTouchCamera(actions.getTouchScrollEpoch(), {
+      elapsed: 3,
+      pathPosition: 0.5,
+    }),
+  );
+  events.emit("cameraWheelTravelAccepted", { canvas });
+  expect(frame().orientation).toEqual(looked.orientation);
+  now.mockReturnValue(50);
+  const midway = frame();
+  act(() =>
+    actions.setActiveTool("comment", { commentPlacementModifier: "Control" }),
+  );
+  act(() => actions.setActiveTool(null));
+  now.mockReturnValue(200);
+  const final = frame();
+  expect(final.orientation).not.toEqual(midway.orientation);
+  expect(final.orientation).toEqual(
+    createProjectTimeline(route).poseAt(3)!.quaternion.toArray(),
+  );
+});
