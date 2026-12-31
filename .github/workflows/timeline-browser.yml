@@ -14,7 +14,7 @@ permissions:
 jobs:
   timeline-browser:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 20
     env:
       CP_TEST_TRAJECTORY_PREVIEW: "1"
     steps:
@@ -58,6 +58,10 @@ jobs:
         working-directory: frontend
         shell: bash
         run: node scripts/viewport-fade-browser.mjs 2>&1 | tee "$RUNNER_TEMP/timeline-browser/viewport-fade.log"
+      - name: Verify mobile Camera View long press on native, legacy, grid and splat surfaces
+        env:
+          CP_TEST_CAMERA_VIEW_COMMENT: "1"
+        run: integration/.venv/bin/python -m pytest -c integration/pyproject.toml -vv -s integration/tests/test_camera_view_comment_browser.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:

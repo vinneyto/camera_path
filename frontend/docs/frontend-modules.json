@@ -15520,7 +15520,7 @@
             {
               "name": "SceneGrid",
               "file": "packages/features/scene-grid/src/scene/scene.tsx",
-              "line": 13,
+              "line": 14,
               "column": 1
             }
           ]
@@ -15572,6 +15572,25 @@
       ],
       "selectors": [
         {
+          "name": "useCameraState",
+          "kind": "store-hook",
+          "package": "@camera-path/store",
+          "definition": {
+            "file": "packages/store/src/use-camera-state.ts",
+            "line": 3,
+            "column": 1
+          },
+          "statePaths": ["camera"],
+          "usages": [
+            {
+              "file": "packages/features/scene-grid/src/scene/scene.tsx",
+              "line": 20,
+              "column": 26,
+              "expression": "useCameraState()"
+            }
+          ]
+        },
+        {
           "name": "useEditorTool",
           "kind": "store-hook",
           "package": "@camera-path/store",
@@ -15584,7 +15603,7 @@
           "usages": [
             {
               "file": "packages/features/scene-grid/src/scene/scene.tsx",
-              "line": 15,
+              "line": 16,
               "column": 26,
               "expression": "useEditorTool()"
             }
@@ -15603,7 +15622,7 @@
           "usages": [
             {
               "file": "packages/features/scene-grid/src/scene/scene.tsx",
-              "line": 20,
+              "line": 22,
               "column": 23,
               "expression": "usePlaybackState()"
             }
@@ -15622,7 +15641,7 @@
           "usages": [
             {
               "file": "packages/features/scene-grid/src/scene/scene.tsx",
-              "line": 19,
+              "line": 21,
               "column": 25,
               "expression": "useSceneInteraction()"
             }
@@ -15641,7 +15660,7 @@
           "usages": [
             {
               "file": "packages/features/scene-grid/src/scene/scene.tsx",
-              "line": 14,
+              "line": 15,
               "column": 23,
               "expression": "useUserSettings()"
             },
