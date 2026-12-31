@@ -69,6 +69,7 @@ export class ViewportFrameCapture {
   private sessionObservers = new Set<(connected: boolean) => void>();
   private captureObservers = new Set<() => void>();
   private renderedFrame?: PresentedSceneFrame;
+  private cameraSource?: { trajectory: object; isCurrent: () => boolean };
   private displayed?: Capture;
   private displayedFrame?: PresentedSceneFrame;
   private placements = new WeakMap<
@@ -135,6 +136,7 @@ export class ViewportFrameCapture {
 
   private notifyRendererSession() {
     this.rendererGeneration++;
+    this.clearCameraSource();
     this.placements = new WeakMap();
     this.sessionObservers.forEach((listener) =>
       listener(this.connection !== undefined),
@@ -205,9 +207,29 @@ export class ViewportFrameCapture {
     };
   }
 
-  recordView(view: CommentSceneView | undefined, elapsedSeconds?: number) {
+  isPresentedCameraSource(canvas: HTMLCanvasElement, trajectory: object) {
+    const rendererCurrent = this.capturePresentedRenderer(canvas);
+    const source = this.cameraSource;
+    return (
+      !!rendererCurrent &&
+      source?.trajectory === trajectory &&
+      source.isCurrent() &&
+      rendererCurrent()
+    );
+  }
+
+  clearCameraSource() {
+    this.cameraSource = undefined;
+  }
+
+  recordView(
+    view: CommentSceneView | undefined,
+    elapsedSeconds?: number,
+    cameraSource?: { trajectory: object; isCurrent: () => boolean },
+  ) {
     if (!this.connection || this.failure !== undefined) return;
     this.admitted = undefined;
+    this.cameraSource = view ? cameraSource : undefined;
     this.renderedFrame = view
       ? {
           sequence: ++this.sequence,

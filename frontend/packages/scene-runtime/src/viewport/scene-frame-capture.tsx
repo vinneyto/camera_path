@@ -41,6 +41,7 @@ export function SceneFrameCapture({
   fallbackBackground,
   vignette,
   trajectory = null,
+  isCameraSourceCurrent,
   readOnlyReview = false,
   captureOnly = false,
   pixelsReadyFor,
@@ -66,6 +67,7 @@ export function SceneFrameCapture({
   fallbackBackground?: string;
   vignette?: ViewportVignette;
   trajectory?: NonNullable<ScenePresentation["trajectory"]> | null;
+  isCameraSourceCurrent?: () => boolean;
   readOnlyReview?: boolean;
   captureOnly?: boolean;
   pixelsReadyFor?: ReadyPixels;
@@ -141,6 +143,7 @@ export function SceneFrameCapture({
     fallbackBackground?: string;
     vignette?: ViewportVignette;
     trajectory: typeof trajectory;
+    isCameraSourceCurrent?: () => boolean;
     readOnlyReview: boolean;
     captureOnly: boolean;
     reduced?: boolean;
@@ -290,6 +293,7 @@ export function SceneFrameCapture({
         fallbackBackground,
         vignette,
         trajectory,
+        isCameraSourceCurrent,
         readOnlyReview,
         captureOnly,
         timelineSource: timeline?.source,
@@ -435,8 +439,16 @@ export function SceneFrameCapture({
       }
       // The default preview uses the live camera. Pose/frame observers do
       // not need canonical pixels, while a historical review is isolated.
-      if (!presented.readOnlyReview && !presented.reduced)
-        frameCapture.recordView(view, presented.commentElapsed);
+      if (!presented.readOnlyReview && !presented.reduced) {
+        const { trajectory, isCameraSourceCurrent } = presented;
+        frameCapture.recordView(
+          view,
+          presented.commentElapsed,
+          !presented.captureOnly && trajectory && isCameraSourceCurrent
+            ? { trajectory, isCurrent: isCameraSourceCurrent }
+            : undefined,
+        );
+      } else frameCapture.clearCameraSource();
       if (presented.reduced) releaseAdmitted();
       if (
         !presented.reduced &&

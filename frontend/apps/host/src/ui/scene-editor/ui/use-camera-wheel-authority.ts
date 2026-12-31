@@ -41,20 +41,12 @@ export function useCameraWheelAuthority(
       state.trajectoryWriteEpoch !== trajectoryEpoch ||
       state.sceneApplyHandoff ||
       state.heldCommentAfter ||
-      !frameCapture.capturePresentedRenderer(canvas)
+      !frameCapture.isPresentedCameraSource(canvas, trajectory)
     )
       return false;
 
     const preview = readPreviewTrajectory(state);
     if (preview) return preview === trajectory;
-    const pending = state.pendingScenePreview;
-    if (
-      pending &&
-      !pending.before &&
-      pending.pairedCommentCamera &&
-      pending.pairedCommentCamera !== trajectory
-    )
-      return false;
     const saved = client.getQueryState<GetCompiledTrajectoryQueryResult>(
       getGetCompiledTrajectoryQueryKey(projectId),
     );

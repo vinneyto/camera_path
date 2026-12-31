@@ -60,7 +60,7 @@ export function TouchCameraSceneSurface({
     !recording &&
     clock.duration > 0 &&
     (nativePosition
-      ? hasNativeCameraMotion(trajectory?.timeline)
+      ? hasNativeCameraMotion(trajectory)
       : !!trajectory?.position_segments.length &&
         clock.frameAt(0).cameraProgress !== null);
   const eligible =

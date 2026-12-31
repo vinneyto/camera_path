@@ -343,6 +343,7 @@ it.each([
   ["mesh bounds", "held-restamp", undefined],
   ["mesh bounds", "held-visibility", undefined],
   ["mesh bounds", "playing-visibility", undefined],
+  ["default", "wheel-camera-split", undefined],
   ["custom", "held-camera-missing", { background: { dark: "#39302b" } }],
   ["custom", "held-camera-foreign", { background: { dark: "#39302b" } }],
   ["custom", "held-camera-old", { background: { dark: "#39302b" } }],
@@ -569,7 +570,9 @@ it.each([
     putProject(id, appearance);
     putScene(shape);
     const route =
-      (playing || ending.startsWith("held-")) &&
+      (playing ||
+        ending === "wheel-camera-split" ||
+        ending.startsWith("held-")) &&
       ending !== "held-matrix-loading"
         ? putRoute(7, ending === "held-matrix-empty" ? 0 : 14)
         : null;
@@ -596,6 +599,29 @@ it.each([
       expect(store.getState().pendingScenePreview?.presentation).toBe(preview);
       expect(preview.objects[0]?.download_url).toBe("/lease-old");
       expect(output.dataset.file).toBe("file");
+
+      if (ending === "wheel-camera-split") {
+        const readCamera = () => captureInputs.mock.lastCall?.[0];
+        await waitFor(() => expect(readCamera()?.trajectory?.revision).toBe(7));
+        const old = readCamera()!;
+        const pending = store.getState().pendingScenePreview!;
+        expect(old.isCameraSourceCurrent?.()).toBe(true);
+        act(() => {
+          putScene(fresh, 8);
+          putProject(id, appearance, 8);
+          // The geometry After belongs to the new revision, but the old
+          // successful camera query and last presented frame remain.
+          store.setState({ pendingScenePreview: { ...pending, etag: '"8"' } });
+          expect(old.isCameraSourceCurrent?.()).toBe(false);
+        });
+        expect(output.dataset.preview).toBe("#ff0000");
+        await waitFor(() => expect(readCamera()?.trajectory).toBeNull());
+        act(() => putRoute(8, 22));
+        await waitFor(() => expect(readCamera()?.trajectory?.revision).toBe(8));
+        expect(readCamera()?.isCameraSourceCurrent?.()).toBe(true);
+        expect(old.isCameraSourceCurrent?.()).toBe(false);
+        return;
+      }
 
       holdReviewSync = false;
       if (playing) {

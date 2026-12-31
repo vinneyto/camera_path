@@ -17624,7 +17624,7 @@
           "usages": [
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-viewport-capture.tsx",
-              "line": 288,
+              "line": 305,
               "column": 13,
               "expression": "completeSceneApplyHandoff"
             }
@@ -17912,13 +17912,13 @@
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-viewport-capture.tsx",
-              "line": 308,
+              "line": 325,
               "column": 11,
               "expression": "invalidateSceneReviewFrame"
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-viewport-capture.tsx",
-              "line": 345,
+              "line": 362,
               "column": 13,
               "expression": "invalidateSceneReviewFrame"
             }
@@ -17936,7 +17936,7 @@
           "usages": [
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-viewport-capture.tsx",
-              "line": 346,
+              "line": 363,
               "column": 11,
               "expression": "recordSceneReviewFrame"
             }
@@ -19253,7 +19253,9 @@
             "mobilePointSelection.browserDraft",
             "mobilePointSelection.kind",
             "pendingScenePreview",
+            "pendingScenePreview.before",
             "pendingScenePreview.etag",
+            "pendingScenePreview.pairedCommentCamera",
             "pendingScenePreview.presentation",
             "pendingScenePreview.publishedApply",
             "pendingScenePreview.publishedApply.retry",
@@ -20113,31 +20115,79 @@
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-viewport-capture.tsx",
+              "line": 231,
+              "column": 25,
+              "expression": "live.pendingScenePreview"
+            },
+            {
+              "file": "apps/host/src/ui/scene-editor/ui/scene-viewport-capture.tsx",
+              "line": 233,
+              "column": 12,
+              "expression": "live.sceneReview"
+            },
+            {
+              "file": "apps/host/src/ui/scene-editor/ui/scene-viewport-capture.tsx",
+              "line": 234,
+              "column": 12,
+              "expression": "live.sceneApplyHandoff"
+            },
+            {
+              "file": "apps/host/src/ui/scene-editor/ui/scene-viewport-capture.tsx",
+              "line": 235,
+              "column": 12,
+              "expression": "live.heldCommentAfter"
+            },
+            {
+              "file": "apps/host/src/ui/scene-editor/ui/scene-viewport-capture.tsx",
+              "line": 237,
+              "column": 11,
+              "expression": "preview?.presentation"
+            },
+            {
+              "file": "apps/host/src/ui/scene-editor/ui/scene-viewport-capture.tsx",
               "line": 238,
+              "column": 11,
+              "expression": "preview?.before"
+            },
+            {
+              "file": "apps/host/src/ui/scene-editor/ui/scene-viewport-capture.tsx",
+              "line": 239,
+              "column": 11,
+              "expression": "preview?.etag"
+            },
+            {
+              "file": "apps/host/src/ui/scene-editor/ui/scene-viewport-capture.tsx",
+              "line": 240,
+              "column": 11,
+              "expression": "preview?.pairedCommentCamera"
+            },
+            {
+              "file": "apps/host/src/ui/scene-editor/ui/scene-viewport-capture.tsx",
+              "line": 255,
               "column": 46,
               "expression": "store.getState()"
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-viewport-capture.tsx",
-              "line": 247,
+              "line": 264,
               "column": 10,
               "expression": "store.getState().heldCommentAfter"
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-viewport-capture.tsx",
-              "line": 292,
+              "line": 309,
               "column": 36,
               "expression": "store.getState().playback.elapsed"
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-viewport-capture.tsx",
-              "line": 304,
+              "line": 321,
               "column": 12,
               "expression": "store.getState().heldCommentAfter"
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-viewport-capture.tsx",
-              "line": 322,
+              "line": 339,
               "column": 12,
               "expression": "store.getState().heldCommentAfter"
             },
