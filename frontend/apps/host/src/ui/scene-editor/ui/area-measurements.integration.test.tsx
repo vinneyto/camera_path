@@ -109,7 +109,7 @@ it("draws only server triangles and the closed ring as tinted, non-pickable deco
   const client = new QueryClient();
   const { container } = render(mount(client));
   try {
-    const label = await screen.findByText("12.3456789012345 m²");
+    const label = await screen.findByText("12.35 m²");
     expect(
       label
         .closest("[data-world-position]")
@@ -188,7 +188,7 @@ it("keeps a translated unit square intact in world space", async () => {
   const client = new QueryClient();
   render(mount(client));
   try {
-    await screen.findByText("1 m²");
+    await screen.findByText("1.00 m²");
     expect(scene.children).toHaveLength(2);
     for (const object of scene.children) {
       if (!(object instanceof Mesh || object instanceof LineSegments)) {
@@ -233,7 +233,7 @@ it("keeps the WebGPU area pass active only while its non-pickable areas are moun
   const client = new QueryClient();
   try {
     const view = render(mount(client));
-    await screen.findAllByText("12.3456789012345 m²");
+    await screen.findAllByText("12.35 m²");
     expect(active).toBe(2);
     expect(scene.children).toHaveLength(4);
     const layer = 1 << RENDER_PIPELINE_AREA_MEASUREMENT_LAYER;
@@ -261,7 +261,7 @@ it("refreshes the saved area within its project and disposes removed decoration"
   const client = new QueryClient();
   const view = render(mount(client));
   try {
-    await screen.findByText("12.3456789012345 m²");
+    await screen.findByText("12.35 m²");
     const fill = scene.children.find(
       (object) => object instanceof Mesh,
     ) as Mesh;
@@ -283,25 +283,25 @@ it("refreshes the saved area within its project and disposes removed decoration"
     await act(() =>
       client.invalidateQueries({ queryKey: listKey(projectId), exact: true }),
     );
-    const label = await screen.findByText("20 m²");
+    const label = await screen.findByText("20.00 m²");
     expect(disposed).toHaveBeenCalledOnce();
     list = [{ ...list[0], tint: null }];
     await act(() =>
       client.invalidateQueries({ queryKey: listKey(projectId), exact: true }),
     );
     await waitFor(() => expect(label.style.borderColor).toBe("#38bdf8"));
-    expect(label.textContent).toBe("20 m²");
+    expect(label.textContent).toBe("20.00 m²");
     view.rerender(mount(client, otherId));
-    expect(screen.queryByText("20 m²")).toBeNull();
+    expect(screen.queryByText("20.00 m²")).toBeNull();
     expect(scene.children).toEqual([]);
     view.rerender(mount(client));
-    await screen.findByText("20 m²");
+    await screen.findByText("20.00 m²");
     list = [];
     await act(() =>
       client.invalidateQueries({ queryKey: listKey(projectId), exact: true }),
     );
     await waitFor(() => expect(scene.children).toEqual([]));
-    expect(screen.queryByText("20 m²")).toBeNull();
+    expect(screen.queryByText("20.00 m²")).toBeNull();
   } finally {
     client.clear();
   }
