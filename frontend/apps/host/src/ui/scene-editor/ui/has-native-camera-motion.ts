@@ -1,5 +1,6 @@
 import { Vector3, type Quaternion } from "three";
 import { createProjectTimeline } from "@camera-path/trajectory-math/lib/create-project-timeline";
+import { interpolationWeight } from "@camera-path/trajectory-math/lib/interpolation-weight";
 import { sampleNativePosition } from "@camera-path/trajectory-math/lib/sample-native-position";
 import { sampleNativeOrientation } from "@camera-path/trajectory-math/lib/sample-native-orientation";
 import type { CompiledTrajectory } from "@camera-path/types/trajectory";
@@ -70,18 +71,59 @@ export function hasNativeCameraMotion(trajectory: CompiledTrajectory) {
       const authored = timeline?.orientation;
       if (!authored || authored === "legacy" || authored.keys.length < 2)
         return false;
-      // A fixed native position can still inherit the legacy route's
-      // quaternion. Evaluate at the authored orientation boundaries with the
-      // same pose evaluator as Play, not merely by the presence of the track.
+      // Use Play's resolved pose for both held cuts and continuous spans.
       const playback = createProjectTimeline(trajectory);
       const initial = playback.poseAt(0)?.quaternion;
-      return (
-        !!initial &&
-        authored.keys.some(({ time_seconds }) => {
-          const rotation = playback.poseAt(time_seconds)?.quaternion;
-          return !!rotation && rotationChanged(initial, rotation);
-        })
-      );
+      if (!initial) return false;
+      const rotatesAt = (seconds: number) => {
+        const rotation = playback.poseAt(seconds)?.quaternion;
+        return !!rotation && rotationChanged(initial, rotation);
+      };
+      if (authored.keys.some(({ time_seconds }) => rotatesAt(time_seconds)))
+        return true;
+
+      for (let i = 1; i < authored.keys.length; i++) {
+        const left = authored.keys[i - 1];
+        const right = authored.keys[i];
+        // The API materializes smoothstep by default; an omitted value in a
+        // compiled snapshot uses the seconds sampler's hold default.
+        const interpolation = left.interpolation_to_next ?? "hold";
+        const span = right.time_seconds - left.time_seconds;
+        const start = Math.max(0, left.time_seconds);
+        const end = Math.min(playback.duration, right.time_seconds);
+        if (interpolation === "hold" || !(span > 0 && end > start)) continue;
+
+        const degrees = Math.max(
+          ...(["yaw_deg", "pitch_deg", "roll_deg"] as const).map((axis) =>
+            Math.abs(
+              (right.orientation[axis] ?? 0) - (left.orientation[axis] ?? 0),
+            ),
+          ),
+        );
+        if (!(degrees > 0 && Number.isFinite(degrees))) continue;
+        let low = (start - left.time_seconds) / span;
+        let high = (end - left.time_seconds) / span;
+        const from = interpolationWeight(low, interpolation);
+        const to = interpolationWeight(high, interpolation);
+        // Equivalent endpoint quaternions can hide a whole turn. Inspect
+        // within the clipped span, no more than 90° into its largest channel,
+        // so a double (or larger) turn cannot alias at a fixed midpoint.
+        const target = from + Math.min((to - from) / 2, 90 / degrees);
+        if (!(target > from && target < to)) continue;
+        if (interpolation === "linear") low = high = target;
+        else {
+          // Invert the sampler's monotone smoothstep at a bounded cost.
+          for (let step = 0; step < 48; step++) {
+            const middle = (low + high) / 2;
+            if (interpolationWeight(middle, interpolation) < target)
+              low = middle;
+            else high = middle;
+          }
+        }
+        if (rotatesAt(left.time_seconds + ((low + high) / 2) * span))
+          return true;
+      }
+      return false;
     }
 
     const point = points[0];

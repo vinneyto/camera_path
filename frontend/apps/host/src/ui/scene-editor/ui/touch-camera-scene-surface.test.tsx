@@ -379,20 +379,86 @@ it.each(["look-at ray", "world-to-route point"] as const)(
   },
 );
 
+const hybridCases: {
+  variant: string;
+  yaw: number;
+  quarterYaw?: number;
+  middleYaw?: number;
+  endYaw?: number;
+  interpolation?: "linear" | "smoothstep" | "hold";
+  duration?: number;
+  startAt?: number;
+  nativeOverride?: boolean;
+  disabled?: boolean;
+}[] = [
+  {
+    variant: "rotating fallback",
+    yaw: 90,
+    quarterYaw: 22.5,
+    middleYaw: 45,
+    endYaw: 90,
+  },
+  {
+    variant: "linear full turn",
+    yaw: 360,
+    quarterYaw: 90,
+    middleYaw: 180,
+    endYaw: 360,
+  },
+  {
+    variant: "linear double turn",
+    yaw: 720,
+    quarterYaw: 180,
+    middleYaw: 360,
+    endYaw: 720,
+  },
+  {
+    variant: "smoothstep double turn",
+    yaw: 720,
+    interpolation: "smoothstep",
+    quarterYaw: 112.5,
+    middleYaw: 360,
+    endYaw: 720,
+  },
+  {
+    variant: "clipped double turn",
+    yaw: 720,
+    duration: 22,
+    quarterYaw: 90,
+    middleYaw: 180,
+    endYaw: 360,
+  },
+  {
+    variant: "held differing jump",
+    yaw: 90,
+    interpolation: "hold",
+    endYaw: 90,
+  },
+  { variant: "held full turn", yaw: 360, interpolation: "hold" },
+  { variant: "fixed heading", yaw: 0 },
+  { variant: "future full turn", yaw: 360, startAt: 33, duration: 22 },
+  { variant: "native override", yaw: 720, nativeOverride: true },
+  { variant: "disabled legacy pose", yaw: 720, disabled: true },
+];
+
 it.each(
-  (
-    [
-      "rotating fallback",
-      "fixed heading",
-      "native override",
-      "disabled legacy pose",
-    ] as const
-  ).flatMap((variant) =>
-    [false, true].map((desktop) => ({ variant, desktop })),
+  hybridCases.flatMap((variant) =>
+    [false, true].map((desktop) => ({ ...variant, desktop })),
   ),
 )(
   "uses the effective quaternion for hybrid fixed positions: $variant (desktop=$desktop)",
-  ({ variant, desktop }) => {
+  ({
+    yaw,
+    quarterYaw = 0,
+    middleYaw = 0,
+    endYaw = 0,
+    interpolation = "linear",
+    duration = 44,
+    startAt = 0,
+    nativeOverride,
+    disabled,
+    desktop,
+  }) => {
     const source = stationaryNativeTrajectory();
     const timeline = source.timeline!;
     source.total_length = 8;
@@ -426,8 +492,8 @@ it.each(
       orientation_keyframes: [],
     };
     source.motion_profile = { default_speed: 1, keyframes: [] };
-    timeline.camera_progress =
-      variant === "disabled legacy pose" ? null : "legacy";
+    timeline.duration_seconds = duration;
+    timeline.camera_progress = disabled ? null : "legacy";
     timeline.camera_position!.keys[0].value = {
       kind: "world",
       position: [8, 0, 0],
@@ -442,30 +508,36 @@ it.each(
       keys: [
         {
           id: "heading-start",
-          time_seconds: 0,
-          interpolation_to_next: "linear",
+          time_seconds: startAt,
+          interpolation_to_next: interpolation,
           orientation: { yaw_deg: 0 },
         },
         {
           id: "heading-end",
           time_seconds: 44,
-          orientation: { yaw_deg: variant === "fixed heading" ? 0 : 90 },
+          orientation: { yaw_deg: yaw },
         },
       ],
     };
-    if (variant !== "native override") delete timeline.camera_orientation;
+    if (!nativeOverride) delete timeline.camera_orientation;
     const playback = createProjectTimeline(source);
     const first = playback.poseAt(0)!;
-    const middle = playback.poseAt(22)!;
-    const moving = variant === "rotating fallback";
-    expect(first.position.toArray()).toEqual([8, 0, 0]);
-    expect(middle.position).toEqual(first.position);
-    expect(playback.poseAt(44)!.position).toEqual(first.position);
-    expect(Math.abs(first.quaternion.dot(middle.quaternion))).toBeCloseTo(
-      moving ? Math.cos(Math.PI / 8) : 1,
+    const moving = [quarterYaw, middleYaw, endYaw].some(
+      (angle) => angle % 360 !== 0,
     );
-    if (variant === "native override")
-      expect(Math.abs(middle.quaternion.w)).toBeCloseTo(1);
+    expect(first.position.toArray()).toEqual([8, 0, 0]);
+    for (const [seconds, expectedYaw] of [
+      [duration / 4, quarterYaw],
+      [duration / 2, middleYaw],
+      [duration, endYaw],
+    ]) {
+      const pose = playback.poseAt(seconds)!;
+      expect(pose.position).toEqual(first.position);
+      expect(Math.abs(first.quaternion.dot(pose.quaternion))).toBeCloseTo(
+        Math.abs(Math.cos((expectedYaw * Math.PI) / 360)),
+      );
+      if (nativeOverride) expect(Math.abs(pose.quaternion.w)).toBeCloseTo(1);
+    }
     const { canvas, pan, scroll, scroller, store } = mount({ desktop, source });
     expect(scroller.hasAttribute("data-touch-camera-scroll")).toBe(
       moving && !desktop,
