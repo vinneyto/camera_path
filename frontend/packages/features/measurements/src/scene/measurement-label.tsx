@@ -7,6 +7,11 @@ import { SCENE_BADGE_CLASS } from "./scene-badge-class";
 
 // Keep read-only measurements below interactive scene markers and controls.
 const MEASUREMENT_LABEL_Z_INDEX_RANGE: [number, number] = [999, 900];
+const measurementNumberFormat = new Intl.NumberFormat("en-US", {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+  useGrouping: false,
+});
 
 interface MeasurementLabelProps {
   anchor: Vec3;
@@ -24,9 +29,6 @@ export function MeasurementLabel({
   placement = "above",
 }: MeasurementLabelProps) {
   const badgeRef = useTimelineBadge();
-  // Hide floating-point noise from the server's triangle area sum in the label
-  // only. Keep the saved scalar and distance label formatting unchanged.
-  const displayValue = unit === "m²" ? Number(value.toPrecision(15)) : value;
   return (
     <Html
       position={anchor}
@@ -39,7 +41,7 @@ export function MeasurementLabel({
         className={`pointer-events-none absolute left-0 -translate-x-1/2 select-none whitespace-nowrap ${SCENE_BADGE_CLASS} tabular-nums ${placement === "center" ? "top-0 -translate-y-1/2" : "bottom-1.5"}`}
         style={{ borderColor: tint }}
       >
-        {`${displayValue} ${unit}`}
+        {`${measurementNumberFormat.format(value)} ${unit}`}
       </span>
     </Html>
   );

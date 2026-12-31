@@ -38,7 +38,7 @@ const saved: DistanceMeasurement = {
   project_id: projectId,
   start: [0, 0, 0],
   end: [3, 0, 4],
-  distance_m: 12.3456789012345,
+  distance_m: 3.0200000000000005,
   midpoint: [2, 3, 7],
   tint: "#ce3377",
 };
@@ -93,7 +93,7 @@ it("renders the server value, server anchor and exact endpoints with no editing 
   vi.stubGlobal("fetch", fetch);
   const client = new QueryClient();
   const { container } = render(mount(client));
-  const label = await screen.findByText("12.3456789012345 m");
+  const label = await screen.findByText("3.02 m");
   expect(
     label.closest("[data-world-position]")?.getAttribute("data-world-position"),
   ).toBe("2,3,7");
@@ -138,7 +138,7 @@ it("updates geometry and tint and removes the annotation on refresh or project s
   );
   const client = new QueryClient();
   const view = render(mount(client));
-  await screen.findByText("12.3456789012345 m");
+  await screen.findByText("3.02 m");
   const original = segment();
   const geometryDisposed = vi.fn();
   const materialDisposed = vi.fn();
@@ -149,13 +149,13 @@ it("updates geometry and tint and removes the annotation on refresh or project s
     ...saved,
     end: [6, 0, 8],
     midpoint: [4, 5, 6],
-    distance_m: 9.25,
+    distance_m: 2.865,
   };
   snapshot = [moved];
   await act(() =>
     client.invalidateQueries({ queryKey: [path(projectId)], exact: true }),
   );
-  const label = await screen.findByText("9.25 m");
+  const label = await screen.findByText("2.87 m");
   expect(
     label.closest("[data-world-position]")?.getAttribute("data-world-position"),
   ).toBe("4,5,6");
@@ -168,23 +168,23 @@ it("updates geometry and tint and removes the annotation on refresh or project s
     client.invalidateQueries({ queryKey: [path(projectId)], exact: true }),
   );
   await waitFor(() => expect(label.style.borderColor).toBe("#a0b1c2"));
-  expect(label.textContent).toBe("9.25 m");
+  expect(label.textContent).toBe("2.87 m");
   expect(segment().material.color.getHexString()).toBe("a0b1c2");
 
   view.rerender(mount(client, otherId));
-  expect(screen.queryByText("9.25 m")).toBeNull();
+  expect(screen.queryByText("2.87 m")).toBeNull();
   expect(viewport.scene.children).toEqual([]);
   await waitFor(() =>
     expect(client.getQueryData([path(otherId)])).toBeDefined(),
   );
   view.rerender(mount(client));
-  await screen.findByText("9.25 m");
+  await screen.findByText("2.87 m");
 
   snapshot = [];
   await act(() =>
     client.invalidateQueries({ queryKey: [path(projectId)], exact: true }),
   );
-  await waitFor(() => expect(screen.queryByText("9.25 m")).toBeNull());
+  await waitFor(() => expect(screen.queryByText("2.87 m")).toBeNull());
   expect(viewport.scene.children).toEqual([]);
   client.clear();
 });
