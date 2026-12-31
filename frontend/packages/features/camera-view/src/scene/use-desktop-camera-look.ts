@@ -18,6 +18,7 @@ export function useDesktopCameraLook(enabled: boolean) {
   const { trajectoryScope: scope, cameraInput } = useTrajectoryCameraDrive();
   const returnTimeline = createProjectTimeline(scope);
   const camera = useThree((state) => state.camera);
+  const get = useThree((state) => state.get);
   const canvas = useThree((state) => state.gl.domElement);
   const { events, frameCapture } = useViewportServices();
   const mobile = useMobileScene();
@@ -297,7 +298,11 @@ export function useDesktopCameraLook(enabled: boolean) {
           if (!canLook() || !flight.isReturning() || !rendererCurrent())
             return reset();
           if (cameraInput.hasOpenComment()) return;
+          // A stale or fallback draw cannot release the clock. Wait for the
+          // next ordinary draw of the same authored source and terminal pose.
           if (
+            get().camera !== camera ||
+            !frameCapture.isPresentedCameraSource(canvas, scope, frame) ||
             frame.elapsedSeconds !== heldTime ||
             !frame.sceneView.view_matrix.every(
               (value, i) => Math.abs(value - expected[i]!) < 1e-6,
@@ -398,6 +403,7 @@ export function useDesktopCameraLook(enabled: boolean) {
     frameCapture,
     flight,
     connectDesktopCameraFlight,
+    get,
     setPlaying,
     look,
     mobile,

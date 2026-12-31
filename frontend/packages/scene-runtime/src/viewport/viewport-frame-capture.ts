@@ -211,11 +211,17 @@ export class ViewportFrameCapture {
     };
   }
 
-  isPresentedCameraSource(canvas: HTMLCanvasElement, trajectory: object) {
+  /** A frame acknowledgement must not borrow a newer draw's source. */
+  isPresentedCameraSource(
+    canvas: HTMLCanvasElement,
+    trajectory: object,
+    frame?: PresentedSceneFrame,
+  ) {
     const rendererCurrent = this.capturePresentedRenderer(canvas);
     const source = this.cameraSource;
     return (
       !!rendererCurrent &&
+      (frame === undefined || frame === this.renderedFrame) &&
       source?.trajectory === trajectory &&
       source.isCurrent() &&
       rendererCurrent()

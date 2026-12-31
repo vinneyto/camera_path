@@ -30,22 +30,26 @@ const tick = vi.hoisted(() => ({
   canvas: null as HTMLCanvasElement | null,
   callbacks: new Map<number, () => void>(),
 }));
-vi.mock("@react-three/fiber", () => ({
-  useThree: (
-    select: (state: {
-      camera: PerspectiveCamera | null;
-      gl: { domElement: HTMLCanvasElement | null };
-    }) => unknown,
-  ) => select({ camera: tick.camera, gl: { domElement: tick.canvas } }),
-  useFrame: (frame: () => void, priority: number) => {
-    useLayoutEffect(() => {
-      tick.callbacks.set(priority, frame);
-      return () => {
-        tick.callbacks.delete(priority);
-      };
-    }, [frame, priority]);
-  },
-}));
+vi.mock("@react-three/fiber", () => {
+  const get = () => ({ camera: tick.camera });
+  return {
+    useThree: (
+      select: (state: {
+        camera: PerspectiveCamera | null;
+        gl: { domElement: HTMLCanvasElement | null };
+        get: typeof get;
+      }) => unknown,
+    ) => select({ camera: tick.camera, gl: { domElement: tick.canvas }, get }),
+    useFrame: (frame: () => void, priority: number) => {
+      useLayoutEffect(() => {
+        tick.callbacks.set(priority, frame);
+        return () => {
+          tick.callbacks.delete(priority);
+        };
+      }, [frame, priority]);
+    },
+  };
+});
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
@@ -132,6 +136,7 @@ function mountCamera(initial = route, allowDesktopLook = false) {
       </EditorActionsProvider>
     </EditorStoreProvider>
   );
+  let committedTrajectory = initial;
   const mount = render(view(initial, true), { container });
   const frame = () => {
     tick.callbacks.get(-2)?.();
@@ -144,7 +149,15 @@ function mountCamera(initial = route, allowDesktopLook = false) {
     manual,
     pose,
     frame,
-    present: (wrong = false) =>
+    present: (
+      wrong = false,
+      source: NonNullable<
+        Parameters<ViewportFrameCapture["recordView"]>[2]
+      > | null = {
+        trajectory: committedTrajectory,
+        isCurrent: () => true,
+      },
+    ) =>
       capture.recordView(
         {
           version: 1,
@@ -159,6 +172,7 @@ function mountCamera(initial = route, allowDesktopLook = false) {
           ndc_depth: "minus_one_to_one",
         },
         store.getState().playback.elapsed,
+        source ?? undefined,
       ),
     overlay,
     surface,
@@ -175,11 +189,14 @@ function mountCamera(initial = route, allowDesktopLook = false) {
       const previous = tick.canvas!;
       tick.canvas = canvas();
       camera = tick.camera = new PerspectiveCamera();
+      committedTrajectory = next;
       mount.rerender(view(next, true));
       return previous;
     },
-    update: (trajectory: CompiledTrajectory, active = true) =>
-      mount.rerender(view(trajectory, active)),
+    update: (trajectory: CompiledTrajectory, active = true) => {
+      committedTrajectory = trajectory;
+      mount.rerender(view(trajectory, active));
+    },
     seek: (elapsed: number) => {
       store.setState((state) => ({ playback: { ...state.playback, elapsed } }));
       return frame();
@@ -915,6 +932,61 @@ it.each([route, nativeRoute])(
     );
   },
 );
+
+it.each([
+  "camera replaced before commit",
+  "trajectory changed after the draw",
+  "After changed before the draw",
+  "different trajectory with the same pose",
+  "source-less fallback",
+  "a stale receipt followed by a newer draw of the wrong pose",
+] as const)("keeps flight return paused for %s", async (reason) => {
+  const { actions, canvas, store, frame, seek, present, camera } = mountCamera(
+    nativeRoute,
+    true,
+  );
+  const now = vi.spyOn(performance, "now").mockReturnValue(0);
+  const authored = seek(2);
+  present();
+  fireEvent.pointerMove(canvas, { ...mouse, buttons: 0 });
+  fireEvent.keyDown(window, { code: "KeyW", key: "w" });
+  now.mockReturnValue(100);
+  expect(frame().position).not.toEqual(authored.position);
+  const paused = store.getState().playback;
+  act(() => actions.setPlaying(true));
+  frame();
+  now.mockReturnValue(500);
+  expect(frame().position).toEqual(authored.position);
+  let sourceCurrent = true;
+  await act(async () => {
+    if (reason === "camera replaced before commit")
+      tick.camera = camera.clone();
+    if (reason === "After changed before the draw") sourceCurrent = false;
+    present(
+      false,
+      reason === "source-less fallback" ||
+        reason === "a stale receipt followed by a newer draw of the wrong pose"
+        ? null
+        : {
+            trajectory:
+              reason === "different trajectory with the same pose"
+                ? { ...nativeRoute }
+                : nativeRoute,
+            isCurrent: () => sourceCurrent,
+          },
+    );
+    if (reason === "trajectory changed after the draw") sourceCurrent = false;
+    if (reason === "a stale receipt followed by a newer draw of the wrong pose")
+      present(true);
+  });
+  expect(store.getState().playback).toBe(paused);
+
+  tick.camera = camera;
+  frame();
+  await act(async () => present());
+  expect(store.getState().playback.playing).toBe(true);
+  expect(store.getState().playback.elapsed).toBe(2);
+});
 
 it("ignores editable, modal, and competing-tool keys and retires held flight on mode exit", () => {
   const { actions, canvas, surface, frame, seek } = mountCamera(route, true);
