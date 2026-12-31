@@ -339,6 +339,13 @@ export class ViewportFrameCapture {
     if (isCurrent(down)) return isCurrent;
   }
 
+  /** Draws may change during composition, but a retired renderer cannot own the hit. */
+  ownsCommentPlacementRenderer(placement: CommentPlacementFrame) {
+    this.checkRenderer();
+    // The map is replaced on every renderer loss, restore and replacement.
+    return this.placements.has(placement);
+  }
+
   retainCommentPlacement(placement: CommentPlacementFrame, comparison = false) {
     this.checkRenderer();
     const receipt = this.placements.get(placement);
