@@ -891,16 +891,27 @@ function setup({
         actions.setActiveTool("comment", {
           commentPlacementModifier: "Control",
         });
-        actions.selectDesktopComment({
-          kind: "surface",
-          placementFrame: { elapsedSeconds: 2 },
-          placementRevision: revision,
-          hit: {
-            position: [3, 4, 5],
-            normal: [0, 1, 0],
-            sceneObjectId: "instance-a",
+        const placementFrame = {
+          elapsedSeconds: 2,
+          playback: store.getState().playback,
+        };
+        const contact = actions.capturePausedCameraCommentContact(
+          placementFrame,
+          (frame) => frame === placementFrame,
+        );
+        actions.selectDesktopComment(
+          {
+            kind: "surface",
+            placementFrame,
+            placementRevision: revision,
+            hit: {
+              position: [3, 4, 5],
+              normal: [0, 1, 0],
+              sceneObjectId: "instance-a",
+            },
           },
-        });
+          { contact },
+        );
         actions.setActiveTool(null);
       });
     },

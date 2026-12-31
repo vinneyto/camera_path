@@ -14,6 +14,7 @@ import {
   type listSceneObjectsResponseSuccess,
 } from "@camera-path/api/client/generated/client";
 import { AuthProvider } from "@camera-path/api/identity/auth-provider";
+import { useDesktopCommentPlacement } from "@camera-path/feature-anchors/desktop/use-desktop-comment-placement";
 import { resolveSceneObjectTransforms } from "@camera-path/feature-scene-models/scene/resolve-scene-object-transforms";
 import { useReportMeshBounds } from "@camera-path/feature-scene-models/scene/use-report-mesh-bounds";
 import { PlaybackControls } from "@camera-path/feature-playback/ui/controls";
@@ -25,6 +26,7 @@ import {
 import { useSubmitCommentThreadMessage } from "@camera-path/actions/mutations/comment-pins/use-submit-comment-thread-message";
 import { editorSessionQueryKey } from "@camera-path/api/identity/editor-session-query-key";
 import { useSceneServices } from "@camera-path/scene-runtime/viewport/scene-services-provider";
+import { useSurfaceEvents } from "@camera-path/scene-runtime/viewport/use-surface-events";
 import type { SceneFrameCapture } from "@camera-path/scene-runtime/viewport/scene-frame-capture";
 import type { SceneSurfaceBounds } from "@camera-path/scene-runtime/surface";
 import {
@@ -34,7 +36,11 @@ import {
 import type { ViewportFrameCapture } from "@camera-path/scene-runtime/viewport/viewport-frame-capture";
 import { readViewportPickPresentation } from "@camera-path/render-pipeline";
 import { SlotProvider } from "@camera-path/slots";
-import { ResourceScopeProvider, createEditorStore } from "@camera-path/store";
+import {
+  ResourceScopeProvider,
+  createEditorStore,
+  useEditorTool,
+} from "@camera-path/store";
 import { EditorStoreProvider } from "@camera-path/store/store-provider";
 import { createUserSettingsStore } from "@camera-path/store/user-settings-store";
 import { UserSettingsStoreProvider } from "@camera-path/store/user-settings-store-provider";
@@ -65,6 +71,7 @@ import {
 import { Matrix4 } from "three";
 import { useSceneModelSources } from "@camera-path/scene-runtime/surface/ui/scene-surface-provider";
 import { sceneModelSourceKey } from "@camera-path/types/scene-model-source-key";
+import { useThree } from "@react-three/fiber";
 
 const graphics = vi.hoisted(() => ({
   frames: vi.fn(),
@@ -75,6 +82,7 @@ const graphics = vi.hoisted(() => ({
   mobile: false,
   cameraX: 0,
   capture: undefined as ViewportFrameCapture | undefined,
+  canvas: undefined as HTMLCanvasElement | undefined,
 }));
 
 vi.mock("@camera-path/scene-runtime/viewport/use-mobile-scene", () => ({
@@ -115,7 +123,7 @@ vi.mock("@react-three/fiber", async (load) => {
     scene,
     invalidate: vi.fn(),
   };
-  const state = { ...renderer, get: () => renderer };
+  const state = { ...renderer, get: () => renderer, events: {} };
   return {
     ...(await load<typeof import("@react-three/fiber")>()),
     useThree: (select: (s: typeof state) => unknown) => select(state),
@@ -252,6 +260,37 @@ function CaptureProbe() {
   return null;
 }
 
+function DesktopContactProbe() {
+  const { activeTool } = useEditorTool();
+  const { selectDesktopComment } = useEditorActions();
+  const canvas = useThree((state) => state.gl.domElement);
+  useDesktopCommentPlacement(activeTool === "comment", selectDesktopComment);
+  const { onSurfacePointerDown, onSurfacePointerUp } = useSurfaceEvents();
+  useLayoutEffect(() => {
+    graphics.canvas = canvas;
+    const hit = {
+      position: [1, 0, 0] as [number, number, number],
+      normal: [0, 1, 0] as [number, number, number],
+      sceneObjectId: shape.id,
+    };
+    const down = (nativeEvent: PointerEvent) =>
+      onSurfacePointerDown?.(hit, {
+        nativeEvent,
+      } as Parameters<NonNullable<typeof onSurfacePointerDown>>[1]);
+    const up = (nativeEvent: PointerEvent) =>
+      onSurfacePointerUp?.(hit, {
+        nativeEvent,
+      } as Parameters<NonNullable<typeof onSurfacePointerUp>>[1]);
+    canvas.addEventListener("pointerdown", down);
+    canvas.addEventListener("pointerup", up);
+    return () => {
+      canvas.removeEventListener("pointerdown", down);
+      canvas.removeEventListener("pointerup", up);
+    };
+  }, [canvas, onSurfacePointerDown, onSurfacePointerUp]);
+  return null;
+}
+
 const localMeshBounds: SceneSurfaceBounds = {
   center: [0, 0, 0],
   min: [-1, -1, -1],
@@ -326,6 +365,7 @@ afterEach(() => {
   graphics.mobile = false;
   graphics.cameraX = 0;
   graphics.capture = undefined;
+  graphics.canvas = undefined;
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   forgetProjectRevision(id);
@@ -344,6 +384,13 @@ it.each([
   ["mesh bounds", "held-visibility", undefined],
   ["mesh bounds", "playing-visibility", undefined],
   ["default", "wheel-camera-split", undefined],
+  ["mesh bounds", "desktop-old-mode", undefined],
+  ["mesh bounds", "desktop-mode-round-trip", undefined],
+  ["mesh bounds", "desktop-split-before-down", undefined],
+  ["mesh bounds", "desktop-split-before-up", undefined],
+  ["mesh bounds", "desktop-route-round-trip", undefined],
+  ["mesh bounds", "desktop-changed-draw-round-trip", undefined],
+  ["mesh bounds", "desktop-direct-action", undefined],
   ["custom", "held-camera-missing", { background: { dark: "#39302b" } }],
   ["custom", "held-camera-foreign", { background: { dark: "#39302b" } }],
   ["custom", "held-camera-old", { background: { dark: "#39302b" } }],
@@ -371,12 +418,20 @@ it.each([
     const store = createEditorStore();
     const actions = createEditorActions(store);
     const settings = createUserSettingsStore();
+    const desktopContact = ending.startsWith("desktop-");
     const client = new QueryClient({
-      defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+      defaultOptions: {
+        queries: {
+          retry: false,
+          staleTime: Infinity,
+          ...(desktopContact && { structuralSharing: false }),
+        },
+      },
     });
     const withBounds = mode === "mesh bounds";
     const playing = ending === "playing-visibility";
-    const withVisibility = playing || ending === "held-visibility";
+    const withVisibility =
+      playing || ending === "held-visibility" || desktopContact;
     graphics.mountCapture = withVisibility;
     graphics.mobile = playing;
     const renderVisibility = () =>
@@ -391,6 +446,7 @@ it.each([
                 ReplyProbe,
                 MeshBoundsProbe,
                 ...(withVisibility ? [CaptureProbe, PlaybackControls] : []),
+                ...(desktopContact ? [DesktopContactProbe] : []),
               ]
             : [RenderProbe, ReplyProbe],
         },
@@ -571,6 +627,7 @@ it.each([
     putScene(shape);
     const route =
       (playing ||
+        desktopContact ||
         ending === "wheel-camera-split" ||
         ending.startsWith("held-")) &&
       ending !== "held-matrix-loading"
@@ -620,6 +677,141 @@ it.each([
         await waitFor(() => expect(readCamera()?.trajectory?.revision).toBe(8));
         expect(readCamera()?.isCameraSourceCurrent?.()).toBe(true);
         expect(old.isCameraSourceCurrent?.()).toBe(false);
+        return;
+      }
+
+      if (desktopContact) {
+        const key = getGetCompiledTrajectoryQueryKey(id);
+        const original =
+          client.getQueryData<getCompiledTrajectoryResponseSuccess>(key)!;
+        expect(original.data).toBe(route);
+        const canvas = graphics.canvas!;
+        document.body.appendChild(canvas);
+        const frameCapture = graphics.capture!;
+        const arm = () =>
+          actions.setActiveTool("comment", {
+            commentPlacementModifier: "Control",
+          });
+        const cameraView = () => {
+          actions.setCameraMode("trajectory");
+          arm();
+        };
+        const pointer = (type: "pointerdown" | "pointerup") =>
+          canvas.dispatchEvent(
+            new PointerEvent(type, {
+              bubbles: true,
+              button: 0,
+              buttons: type === "pointerdown" ? 1 : 0,
+              isPrimary: true,
+              pointerType: "mouse",
+              pointerId: 1,
+              ctrlKey: true,
+              metaKey: true,
+              clientX: 50,
+              clientY: 50,
+            }),
+          );
+        const tap = () => {
+          pointer("pointerdown");
+          pointer("pointerup");
+        };
+        const draft = () => store.getState().desktopCommentDraft;
+        const split = () => putRoute(8, 14);
+        try {
+          act(() => {
+            arm();
+            actions.setPlaybackFrame({ elapsed: 1, pathPosition: 0 });
+            if (ending !== "desktop-old-mode") cameraView();
+          });
+          renderVisibility();
+          expect(graphics.draw).toHaveBeenCalled();
+          expect(frameCapture.readFrame()?.elapsedSeconds).toBe(1);
+          if (ending === "desktop-old-mode") {
+            act(() => {
+              cameraView();
+              tap();
+            });
+          } else if (ending === "desktop-direct-action") {
+            act(() =>
+              actions.selectDesktopComment({
+                kind: "surface",
+                placementFrame: frameCapture.createCommentPlacementFrame(),
+                hit: {
+                  sceneObjectId: shape.id,
+                  position: [1, 0, 0],
+                  normal: null,
+                },
+              }),
+            );
+          } else if (ending === "desktop-split-before-down") {
+            act(() => {
+              split();
+              tap();
+            });
+          } else if (ending === "desktop-route-round-trip") {
+            act(() => {
+              pointer("pointerdown");
+              putRoute(7, 14, 3);
+              client.setQueryData(key, original);
+              expect(client.getQueryData(key)).toBe(original);
+              pointer("pointerup");
+              expect.soft(draft()).toBeNull();
+              tap();
+            });
+          } else {
+            act(() => pointer("pointerdown"));
+            if (ending === "desktop-changed-draw-round-trip") {
+              graphics.cameraX = 1;
+              renderVisibility();
+              graphics.cameraX = 0;
+              renderVisibility();
+            }
+            act(() => {
+              if (ending === "desktop-mode-round-trip") {
+                actions.setCameraMode("orbit");
+                cameraView();
+              }
+              if (ending === "desktop-split-before-up") split();
+              pointer("pointerup");
+              if (ending === "desktop-mode-round-trip") {
+                expect.soft(draft()).toBeNull();
+                tap();
+              }
+            });
+          }
+          expect.soft(draft()).toBeNull();
+          act(() => {
+            if (draft()) actions.closeDesktopComment(draft()!);
+            if (
+              ending === "desktop-split-before-down" ||
+              ending === "desktop-split-before-up"
+            ) {
+              putScene(fresh, 8);
+              putProject(id, appearance, 8);
+            }
+          });
+          await waitFor(() =>
+            expect(captureInputs.mock.lastCall?.[0]?.trajectory?.revision).toBe(
+              ending.startsWith("desktop-split") ? 8 : 7,
+            ),
+          );
+          renderVisibility();
+          const first = frameCapture.readFrame()!;
+          expect(structuredClone(first)).toEqual(first); // window.editor metadata stays wire-safe
+          act(() => pointer("pointerdown"));
+          renderVisibility();
+          expect(frameCapture.readFrame()!.sequence).toBeGreaterThan(
+            first.sequence,
+          );
+          expect(frameCapture.readFrame()!.sceneView).toEqual(first.sceneView);
+          act(() => pointer("pointerup"));
+          expect(draft()).toMatchObject({
+            kind: "surface",
+            hit: { sceneObjectId: shape.id },
+          });
+        } finally {
+          canvas.remove();
+        }
         return;
       }
 

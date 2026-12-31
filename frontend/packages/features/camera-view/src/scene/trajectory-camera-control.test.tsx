@@ -763,12 +763,23 @@ it("keeps the looked-around heading while a modifier-owned desktop comment is co
     actions.setActiveTool("comment", { commentPlacementModifier: "Control" }),
   );
   expect(frame()).toEqual(looked);
+  const placementFrame = {
+    elapsedSeconds: 2,
+    playback: store.getState().playback,
+  };
+  const contact = actions.capturePausedCameraCommentContact(
+    placementFrame,
+    (frame) => frame === placementFrame,
+  );
   act(() =>
-    actions.selectDesktopComment({
-      kind: "surface",
-      placementFrame: { elapsedSeconds: 2 },
-      hit: { position: [1, 2, 3], normal: null, sceneObjectId: "model" },
-    }),
+    actions.selectDesktopComment(
+      {
+        kind: "surface",
+        placementFrame,
+        hit: { position: [1, 2, 3], normal: null, sceneObjectId: "model" },
+      },
+      { contact },
+    ),
   );
   const draft = store.getState().desktopCommentDraft!;
   expect(draft).not.toBeNull();

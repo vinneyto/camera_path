@@ -3,12 +3,10 @@
 import type { SceneSurfaceHit } from "@camera-path/scene-runtime/surface";
 import { useViewportServices } from "@camera-path/scene-runtime/viewport/viewport-provider";
 import { useSceneEvent } from "@camera-path/scene-runtime/viewport/use-scene-event";
-import type { DesktopCommentSelection } from "@camera-path/types/editor-state";
 import { usePointerTap } from "@camera-path/ui-kit/lib/use-pointer-tap";
 import { useOnSceneWriteRetirement } from "@camera-path/actions/use-on-scene-write-retirement";
 import { useSceneWriteGuard } from "@camera-path/actions/use-scene-write-guard";
-import { useCameraState } from "@camera-path/store";
-import { useEditorActions } from "@camera-path/actions";
+import { useEditorActions, type EditorActions } from "@camera-path/actions";
 import { addAfterEffect, useThree, type RootState } from "@react-three/fiber";
 import {
   useEffect,
@@ -25,10 +23,9 @@ type SurfacePreview = Pick<SceneSurfaceHit, "position" | "normal">;
 
 export function useDesktopCommentPlacement(
   enabled: boolean,
-  select: (selection: DesktopCommentSelection) => void,
+  select: EditorActions["selectDesktopComment"],
 ) {
   const { frameCapture } = useViewportServices();
-  const { cameraMode } = useCameraState();
   const canvas = useThree((state) => state.gl.domElement);
   const allowed = useSceneWriteGuard();
   const { captureCommentSurface, capturePausedCameraCommentContact } =
@@ -58,21 +55,20 @@ export function useDesktopCommentPlacement(
   }
   const tap = usePointerTap<SceneSurfaceHit>({
     onTap: (hit) => {
-      if (!ownsHit.current?.() || !ownsFrame.current?.(hit.placementFrame))
+      const contact = ownsFrame.current;
+      if (!ownsHit.current?.() || !contact?.isCurrent(hit.placementFrame))
         return;
       const placement = hit.groupCommentPlacement;
       const down = downHit.current;
       if (
-        cameraMode === "trajectory" &&
+        contact.mode === "trajectory" &&
         (!down ||
           down.sceneObjectId !== hit.sceneObjectId ||
           down.commentPreview?.placementId !==
             hit.commentPreview?.placementId ||
           down.commentPreview?.presentation !==
             hit.commentPreview?.presentation ||
-          down.placementRevision !== hit.placementRevision ||
-          !down.placementFrame ||
-          !frameCapture.matchesCommentPlacementView(down.placementFrame))
+          down.placementRevision !== hit.placementRevision)
       )
         return;
       if (placement || down?.groupCommentPlacement) {
@@ -88,7 +84,7 @@ export function useDesktopCommentPlacement(
           hit.placementFrame,
           !!hit.commentPreview,
         );
-      select({
+      const selection = {
         kind: "surface",
         ...(placement && {
           placementCurrent: placement.isWritable ?? placement.isCurrent,
@@ -103,7 +99,9 @@ export function useDesktopCommentPlacement(
           sceneObjectId: hit.sceneObjectId ?? null,
           ...(hit.commentPreview && { preview: hit.commentPreview }),
         },
-      });
+      } as const;
+      if (contact.mode === "trajectory") select(selection, { contact });
+      else select(selection);
     },
   });
 
@@ -296,8 +294,12 @@ export function useDesktopCommentPlacement(
     clear();
     if (!accepts(nativeEvent) || nativeEvent.button !== 0) return;
     const current = captureCommentSurface();
-    const frame = capturePausedCameraCommentContact();
-    if (!current() || !frame(hit.placementFrame)) return;
+    if (!current()) return;
+    const frame = capturePausedCameraCommentContact(
+      hit.placementFrame,
+      frameCapture.captureDesktopCameraContact(canvas, hit.placementFrame),
+    );
+    if (!frame) return;
     ownsFrame.current = frame;
     ownsHit.current = current;
     downHit.current = hit;
