@@ -121,6 +121,7 @@ import type {
   PendingCommentSceneDiffs,
   ProjectCoverUpdate,
   ProjectCreate,
+  ProjectDuplicate,
   ProjectMetadata,
   ProjectTimelineCapability,
   ProjectTimelinePatch,
@@ -174,6 +175,7 @@ import type {
 import { orvalFetch } from '../orval-fetch';
 import { orvalFetchWithReviewedRevision } from '../orval-fetch';
 import { orvalFetchProposalOnly } from '../orval-fetch';
+import { orvalFetchForNewProject } from '../orval-fetch';
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
 
 
@@ -16522,6 +16524,135 @@ export const useUpdateDistanceMeasurement = <TError = void | ErrorResponse,
         TContext
       > => {
       return useMutation(getUpdateDistanceMeasurementMutationOptions(options), queryClient);
+    }
+
+export type duplicateProjectResponse201 = {
+  data: ProjectMetadata
+  status: 201
+}
+
+export type duplicateProjectResponse401 = {
+  data: void
+  status: 401
+}
+
+export type duplicateProjectResponse404 = {
+  data: ErrorResponse
+  status: 404
+}
+
+export type duplicateProjectResponse409 = {
+  data: ErrorResponse
+  status: 409
+}
+
+export type duplicateProjectResponse422 = {
+  data: ErrorResponse
+  status: 422
+}
+
+export type duplicateProjectResponse428 = {
+  data: ErrorResponse
+  status: 428
+}
+
+export type duplicateProjectResponseSuccess = (duplicateProjectResponse201) & {
+  headers: Headers;
+};
+export type duplicateProjectResponseError = (duplicateProjectResponse401 | duplicateProjectResponse404 | duplicateProjectResponse409 | duplicateProjectResponse422 | duplicateProjectResponse428) & {
+  headers: Headers;
+};
+
+export type duplicateProjectResponse = (duplicateProjectResponseSuccess | duplicateProjectResponseError)
+
+export const getDuplicateProjectUrl = (projectId: string,) => {
+
+
+
+
+  return `/api/v1/projects/${projectId}/duplicate`
+}
+
+/**
+ * Create a new project from the source revision in If-Match, reusing its public Library files without copying comments, chat, jobs, undo history or proposals. Retry with the same request_id, name and original If-Match to get the same project's current metadata, even if the source has changed. A deleted copy is not recreated.
+ * @summary Duplicate a saved project
+ */
+export const duplicateProject = async (projectId: string,
+    projectDuplicate: ProjectDuplicate, options?: Parameters<typeof orvalFetchForNewProject>[1]): Promise<duplicateProjectResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return orvalFetchForNewProject<duplicateProjectResponse>(getDuplicateProjectUrl(projectId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(projectDuplicate)
+  }
+);}
+
+
+
+
+
+export const getDuplicateProjectMutationKey = () => ['duplicateProject'] as const;
+
+export const getDuplicateProjectMutationOptions = <TError = void | ErrorResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof duplicateProject>>, TError,DuplicateProjectMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetchForNewProject>}
+): UseMutationOptions<Awaited<ReturnType<typeof duplicateProject>>, TError,DuplicateProjectMutationVariables, TContext> => {
+
+const mutationKey = getDuplicateProjectMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof duplicateProject>>, DuplicateProjectMutationVariables> = (props) => {
+          const {projectId,data} = props ?? {};
+
+          return  duplicateProject(projectId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type DuplicateProjectMutationResult = NonNullable<Awaited<ReturnType<typeof duplicateProject>>>
+    export type DuplicateProjectMutationBody = ProjectDuplicate
+    export type DuplicateProjectMutationError = void | ErrorResponse
+    export type DuplicateProjectMutationVariables = {projectId: string;data: ProjectDuplicate}
+
+    /**
+ * @summary Duplicate a saved project
+ */
+export const useDuplicateProject = <TError = void | ErrorResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof duplicateProject>>, TError,DuplicateProjectMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetchForNewProject>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof duplicateProject>>,
+        TError,
+        DuplicateProjectMutationVariables,
+        TContext
+      > => {
+      return useMutation(getDuplicateProjectMutationOptions(options), queryClient);
     }
 
 export type streamProjectUpdatesResponse200 = {

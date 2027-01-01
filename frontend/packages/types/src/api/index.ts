@@ -241,6 +241,7 @@ export * from './pendingCommentSceneDiffs';
 export * from './pointSceneLight';
 export * from './projectCoverUpdate';
 export * from './projectCreate';
+export * from './projectDuplicate';
 export * from './projectedCompiledTrajectory';
 export * from './projectedFile';
 export * from './projectedFileFormat';

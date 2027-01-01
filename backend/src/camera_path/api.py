@@ -110,6 +110,7 @@ JOB_SKILL_FILE = (
 )
 ETAG_OPERATION_IDS = {
     "createProject",
+    "duplicateProject",
     "getProject",
     "listAnchors",
     "updateProject",

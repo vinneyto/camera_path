@@ -7,12 +7,15 @@ import asyncio
 import json
 from pathlib import Path
 from urllib.parse import quote
-from uuid import NAMESPACE_URL, uuid5
 
 from sqlalchemy import select, text
 
 from camera_path.models.project import Project
-from camera_path.models.trajectory_object import BezierControls, TrajectoryObject
+from camera_path.models.trajectory_object import (
+    BezierControls,
+    TrajectoryObject,
+    legacy_trajectory_v1_id,
+)
 from camera_path.persistence.records import ProjectRecord
 from camera_path.repositories.project import ProjectRepository
 from camera_path.services.revisions import advance_project_revision
@@ -23,7 +26,7 @@ from camera_path.trajectory.compiler import compile_project
 def plan_conversion(project: Project) -> TrajectoryObject | None:
     if not project.segments:
         return None
-    object_id = str(uuid5(NAMESPACE_URL, f"camera-path:trajectory:v1:{project.id}"))
+    object_id = legacy_trajectory_v1_id(project.id)
     existing = next((curve for curve in project.trajectory_objects if curve.id == object_id), None)
     if existing:
         if existing.legacy_source and existing.legacy_source.get("migration") == 1:

@@ -1,5 +1,6 @@
 import * as api from "@camera-path/api/client/generated/client";
 import { DEFAULT_PROJECT_DURATION_SECONDS } from "@camera-path/types/timeline-views";
+import { PROJECT_DUPLICATE_SESSION_HEADER } from "@camera-path/api/identity/project-duplicate-session";
 import { readProjectTimelineCapability } from "./read-project-timeline-capability";
 import {
   forgetProjectRevision,
@@ -30,6 +31,31 @@ export const projectApi = {
     });
     if (response.status !== 201) throw new Error("Could not create project");
     rememberProjectRevision(response.data.id, response.data.revision);
+    return response.data;
+  },
+  duplicate: async ({
+    projectId,
+    revision,
+    requestId,
+    sessionId,
+  }: {
+    projectId: string;
+    revision: number;
+    requestId: string;
+    sessionId: string;
+  }) => {
+    const response = await api.duplicateProject(
+      encodeURIComponent(projectId),
+      { request_id: requestId },
+      {
+        headers: {
+          "If-Match": `"${revision}"`,
+          [PROJECT_DUPLICATE_SESSION_HEADER]: sessionId,
+        },
+      },
+    );
+    if (response.status !== 201) throw new Error("Could not duplicate project");
+    // The active action owner accepts this receipt before publishing it.
     return response.data;
   },
   delete: async (id: string) => {

@@ -6,9 +6,9 @@ export async function verifyEditorSession(
   token: string | undefined,
   expectedSessionId: string | null,
   signal: AbortSignal,
-): Promise<boolean> {
+): Promise<"verified" | "denied" | "unavailable"> {
   if (!token || !expectedSessionId || !sessionIdPattern.test(expectedSessionId))
-    return false;
+    return "denied";
 
   try {
     // The expectation is not authentication. Ask the authority to validate the
@@ -22,10 +22,16 @@ export async function verifyEditorSession(
       redirect: "error",
       signal,
     });
-    if (!response.ok) return false;
+    if (response.status === 401) return "denied";
+    if (response.status !== 200) return "unavailable";
     const session = (await response.json()) as { session_id?: unknown } | null;
-    return session?.session_id === expectedSessionId;
+    if (
+      typeof session?.session_id !== "string" ||
+      !sessionIdPattern.test(session.session_id)
+    )
+      return "unavailable";
+    return session.session_id === expectedSessionId ? "verified" : "denied";
   } catch {
-    return false;
+    return "unavailable";
   }
 }

@@ -51,6 +51,23 @@ to `0087` is supported only when no new-format history remains. Do not start the
 older Draft against a database with newer history; use a pre-upgrade backup if
 rollback is required.
 
+### Duplicate a saved project
+
+`POST /api/v1/projects/{project_id}/duplicate` accepts an editor session or agent
+API key, the source's `If-Match` revision, and `{"request_id":"<client UUIDv4>"}`.
+You can supply `name`; otherwise the server uses the saved source name plus
+` (copy)`, shortening the base if needed. The returned metadata and ETag are
+for the copy, which starts at revision zero. The public scene reuses the saved
+public Library files. Comments, pending proposals, chat, jobs, undo history,
+and credentials are not copied.
+
+If the response is lost, resend the original request body and `If-Match` with
+the same actor. An exact replay returns the same copy's current metadata, even
+after a source edit. A different request or a deleted copy cannot silently reuse
+that receipt. The source's deletion removes its receipts without deleting its
+copies; a copy's deletion leaves a tombstone until the source is deleted. This
+additive migration refuses schema downgrade while any receipt is retained.
+
 ## Source layout
 
 The public resource API is composed in `src/camera_path/routers/resources/__init__.py`.

@@ -2,6 +2,7 @@
 
 from collections.abc import Sequence
 from typing import Any
+from uuid import NAMESPACE_URL, uuid5
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -12,6 +13,11 @@ from camera_path.models.camera_animation import TrajectoryId, WorldPoint
 MAX_TRAJECTORY_OBJECTS = 128
 MAX_TRAJECTORY_SEGMENTS = 256
 MAX_TRAJECTORY_ARC_SAMPLES = 32_768
+
+
+def legacy_trajectory_v1_id(project_id: str) -> str:
+    """The project-scoped identity used by the legacy trajectory v1 migration."""
+    return str(uuid5(NAMESPACE_URL, f"camera-path:trajectory:v1:{project_id}"))
 
 
 class BezierControls(BaseModel):

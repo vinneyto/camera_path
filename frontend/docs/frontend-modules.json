@@ -60,6 +60,7 @@
         "packages/actions/src/mutations/library/use-upload-library-file.ts",
         "packages/actions/src/mutations/lidar/use-lidar-timeline.ts",
         "packages/actions/src/mutations/projects/use-create-project.ts",
+        "packages/actions/src/mutations/projects/use-duplicate-project.ts",
         "packages/actions/src/mutations/projects/use-patch-project-timeline.ts",
         "packages/actions/src/mutations/projects/use-set-project-cover.ts",
         "packages/actions/src/mutations/scene-models/matches-scene-object-transform.ts",
@@ -219,6 +220,42 @@
               "line": 224,
               "column": 43,
               "expression": "abort"
+            }
+          ]
+        },
+        {
+          "name": "accept",
+          "kind": "action",
+          "package": "@camera-path/actions",
+          "definition": {
+            "file": "packages/actions/src/mutations/projects/use-duplicate-project.ts",
+            "line": 23,
+            "column": 3
+          },
+          "usages": [
+            {
+              "file": "packages/actions/src/mutations/projects/use-duplicate-project.ts",
+              "line": 69,
+              "column": 7,
+              "expression": "accept"
+            }
+          ]
+        },
+        {
+          "name": "accept",
+          "kind": "action",
+          "package": "@camera-path/actions",
+          "definition": {
+            "file": "packages/actions/src/mutations/projects/use-duplicate-project.ts",
+            "line": 138,
+            "column": 49
+          },
+          "usages": [
+            {
+              "file": "packages/actions/src/mutations/projects/use-duplicate-project.ts",
+              "line": 161,
+              "column": 9,
+              "expression": "accept"
             }
           ]
         },
@@ -3415,6 +3452,30 @@
           ]
         },
         {
+          "name": "forgetAttempt",
+          "kind": "action",
+          "package": "@camera-path/actions",
+          "definition": {
+            "file": "packages/actions/src/mutations/projects/use-duplicate-project.ts",
+            "line": 103,
+            "column": 3
+          },
+          "usages": [
+            {
+              "file": "packages/actions/src/mutations/projects/use-duplicate-project.ts",
+              "line": 63,
+              "column": 49,
+              "expression": "forgetAttempt"
+            },
+            {
+              "file": "packages/actions/src/mutations/projects/use-duplicate-project.ts",
+              "line": 71,
+              "column": 7,
+              "expression": "forgetAttempt"
+            }
+          ]
+        },
+        {
           "name": "frameAt",
           "kind": "action",
           "package": "@camera-path/actions",
@@ -3899,6 +3960,42 @@
           "kind": "action",
           "package": "@camera-path/actions",
           "definition": {
+            "file": "packages/actions/src/mutations/projects/use-duplicate-project.ts",
+            "line": 22,
+            "column": 3
+          },
+          "usages": [
+            {
+              "file": "packages/actions/src/mutations/projects/use-duplicate-project.ts",
+              "line": 55,
+              "column": 12,
+              "expression": "isCurrent"
+            },
+            {
+              "file": "packages/actions/src/mutations/projects/use-duplicate-project.ts",
+              "line": 63,
+              "column": 13,
+              "expression": "isCurrent"
+            },
+            {
+              "file": "packages/actions/src/mutations/projects/use-duplicate-project.ts",
+              "line": 66,
+              "column": 12,
+              "expression": "isCurrent"
+            },
+            {
+              "file": "packages/actions/src/mutations/projects/use-duplicate-project.ts",
+              "line": 76,
+              "column": 11,
+              "expression": "request.isCurrent"
+            }
+          ]
+        },
+        {
+          "name": "isCurrent",
+          "kind": "action",
+          "package": "@camera-path/actions",
+          "definition": {
             "file": "packages/actions/src/scene-preview-types.ts",
             "line": 15,
             "column": 3
@@ -4239,6 +4336,30 @@
               "line": 440,
               "column": 11,
               "expression": "isCurrent"
+            }
+          ]
+        },
+        {
+          "name": "isDefinitive",
+          "kind": "action",
+          "package": "@camera-path/actions",
+          "definition": {
+            "file": "packages/actions/src/mutations/projects/use-duplicate-project.ts",
+            "line": 117,
+            "column": 3
+          },
+          "usages": [
+            {
+              "file": "packages/actions/src/mutations/projects/use-duplicate-project.ts",
+              "line": 63,
+              "column": 28,
+              "expression": "isDefinitive"
+            },
+            {
+              "file": "packages/actions/src/mutations/projects/use-duplicate-project.ts",
+              "line": 134,
+              "column": 11,
+              "expression": "isDefinitive"
             }
           ]
         },
@@ -5541,6 +5662,30 @@
               "line": 323,
               "column": 27,
               "expression": "read"
+            }
+          ]
+        },
+        {
+          "name": "readAttempt",
+          "kind": "action",
+          "package": "@camera-path/actions",
+          "definition": {
+            "file": "packages/actions/src/mutations/projects/use-duplicate-project.ts",
+            "line": 80,
+            "column": 3
+          },
+          "usages": [
+            {
+              "file": "packages/actions/src/mutations/projects/use-duplicate-project.ts",
+              "line": 104,
+              "column": 19,
+              "expression": "readAttempt"
+            },
+            {
+              "file": "packages/actions/src/mutations/projects/use-duplicate-project.ts",
+              "line": 150,
+              "column": 23,
+              "expression": "readAttempt"
             }
           ]
         },
@@ -6927,6 +7072,24 @@
               "line": 278,
               "column": 12,
               "expression": "save"
+            }
+          ]
+        },
+        {
+          "name": "saveAttempt",
+          "kind": "action",
+          "package": "@camera-path/actions",
+          "definition": {
+            "file": "packages/actions/src/mutations/projects/use-duplicate-project.ts",
+            "line": 93,
+            "column": 3
+          },
+          "usages": [
+            {
+              "file": "packages/actions/src/mutations/projects/use-duplicate-project.ts",
+              "line": 165,
+              "column": 9,
+              "expression": "saveAttempt"
             }
           ]
         },
@@ -8382,6 +8545,12 @@
             "column": 1
           },
           "usages": [
+            {
+              "file": "packages/actions/src/mutations/projects/use-duplicate-project.ts",
+              "line": 33,
+              "column": 34,
+              "expression": "useAuth()"
+            },
             {
               "file": "packages/actions/src/mutations/projects/use-patch-project-timeline.ts",
               "line": 22,
@@ -10604,6 +10773,7 @@
         "packages/api/src/identity/create-editor-settings-auth.ts",
         "packages/api/src/identity/editor-session-query-key.ts",
         "packages/api/src/identity/editor-settings-session.ts",
+        "packages/api/src/identity/project-duplicate-session.ts",
         "packages/api/src/identity/project-timeline-session.ts",
         "packages/api/src/identity/read-editor-session.ts",
         "packages/api/src/identity/reviewed-comment-session.ts",
@@ -10749,7 +10919,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 9078,
+            "line": 9080,
             "column": 1
           },
           "usages": [
@@ -10773,7 +10943,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 13921,
+            "line": 13923,
             "column": 1
           },
           "usages": [
@@ -10791,7 +10961,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 21073,
+            "line": 21204,
             "column": 1
           },
           "usages": [
@@ -10815,7 +10985,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 9447,
+            "line": 9449,
             "column": 1
           },
           "usages": [
@@ -10839,7 +11009,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 4512,
+            "line": 4514,
             "column": 1
           },
           "usages": [
@@ -10857,7 +11027,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 6100,
+            "line": 6102,
             "column": 1
           },
           "usages": [
@@ -10875,7 +11045,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 10563,
+            "line": 10565,
             "column": 1
           },
           "usages": [
@@ -10893,7 +11063,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 10932,
+            "line": 10934,
             "column": 1
           },
           "usages": [
@@ -10917,7 +11087,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 7430,
+            "line": 7432,
             "column": 1
           },
           "usages": [
@@ -10935,7 +11105,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 13437,
+            "line": 13439,
             "column": 1
           },
           "usages": [
@@ -10953,7 +11123,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 16973,
+            "line": 17104,
             "column": 1
           },
           "usages": [
@@ -10977,7 +11147,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 20813,
+            "line": 20944,
             "column": 1
           },
           "usages": [
@@ -11043,7 +11213,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 7680,
+            "line": 7682,
             "column": 1
           },
           "usages": [
@@ -11067,7 +11237,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 8323,
+            "line": 8325,
             "column": 1
           },
           "usages": [
@@ -11085,7 +11255,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 12026,
+            "line": 12028,
             "column": 1
           },
           "usages": [
@@ -11109,7 +11279,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 12519,
+            "line": 12521,
             "column": 1
           },
           "usages": [
@@ -11127,7 +11297,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 15966,
+            "line": 15968,
             "column": 1
           },
           "usages": [
@@ -11145,7 +11315,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 4125,
+            "line": 4127,
             "column": 1
           },
           "usages": [
@@ -11163,7 +11333,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 5644,
+            "line": 5646,
             "column": 1
           },
           "usages": [
@@ -11181,7 +11351,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 16733,
+            "line": 16864,
             "column": 1
           },
           "usages": [
@@ -11199,7 +11369,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 7067,
+            "line": 7069,
             "column": 1
           },
           "usages": [
@@ -11223,7 +11393,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 18277,
+            "line": 18408,
             "column": 1
           },
           "usages": [
@@ -11241,7 +11411,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 19029,
+            "line": 19160,
             "column": 1
           },
           "usages": [
@@ -11265,7 +11435,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 19545,
+            "line": 19676,
             "column": 1
           },
           "usages": [
@@ -14683,7 +14853,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 1658,
+            "line": 1660,
             "column": 1
           },
           "usages": [
@@ -14701,7 +14871,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 271,
+            "line": 273,
             "column": 1
           },
           "usages": [
@@ -15527,13 +15697,31 @@
             {
               "name": "ProjectsContent",
               "file": "packages/features/projects/src/ui/content.tsx",
-              "line": 10,
+              "line": 13,
               "column": 1
             }
           ]
         }
       },
       "actions": [
+        {
+          "name": "useDuplicateProject.duplicate",
+          "kind": "action",
+          "package": "@camera-path/actions",
+          "definition": {
+            "file": "packages/actions/src/mutations/projects/use-duplicate-project.ts",
+            "line": 138,
+            "column": 5
+          },
+          "usages": [
+            {
+              "file": "packages/features/projects/src/ui/content.tsx",
+              "line": 60,
+              "column": 16,
+              "expression": "duplication.duplicate"
+            }
+          ]
+        },
         {
           "name": "useCreateProjectMutation",
           "kind": "hook",
@@ -15546,7 +15734,7 @@
           "usages": [
             {
               "file": "packages/features/projects/src/ui/content.tsx",
-              "line": 13,
+              "line": 16,
               "column": 18,
               "expression": "useCreateProjectMutation"
             }
@@ -15564,9 +15752,27 @@
           "usages": [
             {
               "file": "packages/features/projects/src/ui/content.tsx",
-              "line": 14,
+              "line": 17,
               "column": 20,
               "expression": "useDeleteProjectMutation"
+            }
+          ]
+        },
+        {
+          "name": "useDuplicateProject",
+          "kind": "hook",
+          "package": "@camera-path/actions",
+          "definition": {
+            "file": "packages/actions/src/mutations/projects/use-duplicate-project.ts",
+            "line": 31,
+            "column": 1
+          },
+          "usages": [
+            {
+              "file": "packages/features/projects/src/ui/content.tsx",
+              "line": 18,
+              "column": 23,
+              "expression": "useDuplicateProject"
             }
           ]
         },
@@ -15608,13 +15814,13 @@
             },
             {
               "file": "packages/features/projects/src/ui/content.tsx",
-              "line": 12,
+              "line": 15,
               "column": 19,
               "expression": "useAuth()"
             },
             {
               "file": "packages/features/projects/src/ui/project-list.tsx",
-              "line": 24,
+              "line": 28,
               "column": 23,
               "expression": "useAuth()"
             },
@@ -15632,7 +15838,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 7430,
+            "line": 7432,
             "column": 1
           },
           "usages": [
@@ -15674,7 +15880,7 @@
           "usages": [
             {
               "file": "packages/features/projects/src/ui/content.tsx",
-              "line": 11,
+              "line": 14,
               "column": 17,
               "expression": "useProjectsCatalog()"
             }
@@ -18912,7 +19118,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 7430,
+            "line": 7432,
             "column": 1
           },
           "usages": [
@@ -18966,7 +19172,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 7680,
+            "line": 7682,
             "column": 1
           },
           "usages": [

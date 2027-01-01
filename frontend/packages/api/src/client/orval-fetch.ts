@@ -1,5 +1,6 @@
 import { API_URL } from "@camera-path/api/config";
 import { EDITOR_SETTINGS_PATH } from "@camera-path/api/identity/editor-settings-session";
+import { PROJECT_DUPLICATE_SESSION_HEADER } from "@camera-path/api/identity/project-duplicate-session";
 import { SCENE_HISTORY_PATH } from "@camera-path/api/identity/scene-history-session";
 import type { ErrorResponse } from "@camera-path/types/api";
 
@@ -109,11 +110,23 @@ export function orvalFetchProposalOnly<T>(
   return fetchResource<T>(url, { ...options, headers }, false, false);
 }
 
+export function orvalFetchForNewProject<T>(
+  url: string,
+  options: RequestInit,
+): Promise<T> {
+  // The URL and If-Match name the source; the response and ETag name the copy.
+  const bound = new Headers(options.headers).has(
+    PROJECT_DUPLICATE_SESSION_HEADER,
+  );
+  return fetchResource<T>(url, options, false, false, !bound);
+}
+
 async function fetchResource<T>(
   url: string,
   options: RequestInit,
   useCachedRevision: boolean,
   rememberRevision = true,
+  notifyAuthExpired = true,
 ): Promise<T> {
   const projectId = /^\/api\/v1\/projects\/([^/]+)/.exec(url)?.[1];
   const method = options.method?.toUpperCase() ?? "GET";
@@ -156,6 +169,7 @@ async function fetchResource<T>(
   if (!response.ok) {
     if (
       response.status === 401 &&
+      notifyAuthExpired &&
       typeof window !== "undefined" &&
       !SCENE_HISTORY_PATH.test(url) &&
       ![

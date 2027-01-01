@@ -16,6 +16,12 @@ export default defineConfig({
           name: "orvalFetch",
         },
         operations: {
+          duplicateProject: {
+            mutator: {
+              path: "packages/api/src/client/orval-fetch.ts",
+              name: "orvalFetchForNewProject",
+            },
+          },
           patchProjectTimeline: {
             // Track replacement must use the revision of the edited snapshot.
             mutator: {

@@ -3,6 +3,7 @@ import {
   EDITOR_SETTINGS_PATH,
   EDITOR_SETTINGS_SESSION_HEADER,
 } from "@camera-path/api/identity/editor-settings-session";
+import { PROJECT_DUPLICATE_SESSION_HEADER } from "@camera-path/api/identity/project-duplicate-session";
 import {
   REVIEWED_COMMENT_SESSION_HEADER,
   REVIEWED_COMMENT_SESSION_UNVERIFIED,
@@ -29,8 +30,25 @@ export async function proxyApiRequest(
       path,
     );
   const sessionBoundHistory = SCENE_HISTORY_PATH.test(path);
+  // FastAPI matches decoded paths; the wire authority must also cover encoded aliases.
+  const sessionBoundDuplicate =
+    request.method === "POST" &&
+    /^\/api\/v1\/projects\/[^/]+\/duplicate\/?$/.test(
+      path
+        .split("/")
+        .map((segment) => {
+          try {
+            return decodeURIComponent(segment);
+          } catch {
+            return segment;
+          }
+        })
+        .join("/"),
+    );
   const cacheControl =
-    commentReceipt || sessionBoundHistory ? "private, no-store" : "no-store";
+    commentReceipt || sessionBoundHistory || sessionBoundDuplicate
+      ? "private, no-store"
+      : "no-store";
   const editorSettings = path === EDITOR_SETTINGS_PATH;
   const writing = !["GET", "HEAD", "OPTIONS"].includes(request.method);
   const origin = request.headers.get("origin");
@@ -65,12 +83,34 @@ export async function proxyApiRequest(
       { detail: "Same-origin request required" },
       {
         status: 403,
-        ...(commentReceipt && { headers: { "Cache-Control": cacheControl } }),
+        ...((commentReceipt || sessionBoundDuplicate) && {
+          headers: { "Cache-Control": cacheControl },
+        }),
       },
     );
   }
   const backend = new URL(backendAddress);
   const token = request.cookies.get(SESSION_COOKIE)?.value;
+  const duplicateSessionError = (status: 401 | 503) =>
+    NextResponse.json(
+      {
+        detail:
+          status === 401
+            ? "Could not verify the editor session for this project copy."
+            : "Could not check the editor session for this project copy.",
+      },
+      { status, headers: { "Cache-Control": cacheControl } },
+    );
+  if (sessionBoundDuplicate) {
+    const verification = await verifyEditorSession(
+      backend,
+      token,
+      request.headers.get(PROJECT_DUPLICATE_SESSION_HEADER),
+      request.signal,
+    );
+    if (verification !== "verified")
+      return duplicateSessionError(verification === "denied" ? 401 : 503);
+  }
   const canonicalPath = path.endsWith(REVIEWED_COMMENT_SUFFIX)
     ? path.slice(0, -REVIEWED_COMMENT_SUFFIX.length)
     : path;
@@ -126,24 +166,24 @@ export async function proxyApiRequest(
   }
   if (
     (sessionBoundComment || sessionBoundTimeline) &&
-    !(await verifyEditorSession(
+    (await verifyEditorSession(
       backend,
       token,
       sessionBoundTimeline
         ? request.headers.get(PROJECT_TIMELINE_SESSION_HEADER)
         : expectedCommentSession,
       request.signal,
-    ))
+    )) !== "verified"
   )
     return sessionUnverified();
   if (
     sessionBoundHistory &&
-    !(await verifyEditorSession(
+    (await verifyEditorSession(
       backend,
       token,
       request.headers.get(SCENE_HISTORY_SESSION_HEADER),
       request.signal,
-    ))
+    )) !== "verified"
   )
     return historyUnauthorized();
   const target = new URL(
@@ -187,12 +227,16 @@ export async function proxyApiRequest(
       { detail: "Backend unavailable" },
       {
         status: 502,
-        ...(commentReceipt && { headers: { "Cache-Control": cacheControl } }),
+        ...((commentReceipt || sessionBoundDuplicate) && {
+          headers: { "Cache-Control": cacheControl },
+        }),
       },
     );
   }
   // Upstream rechecks authentication itself. Revocation between the checks
   // must not clear a replacement cookie or expire the replacement editor UI.
+  if (sessionBoundDuplicate && upstream.status === 401)
+    return duplicateSessionError(401);
   if (sessionBoundHistory && upstream.status === 401)
     return historyUnauthorized();
   if ((sessionBoundComment || sessionBoundTimeline) && upstream.status === 401)

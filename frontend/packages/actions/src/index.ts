@@ -22,6 +22,7 @@ export { useDeleteLibraryAssets as useDeleteLibraryAssetsMutation } from "./muta
 export { useUploadLibraryFile as useUploadLibraryFileMutation } from "./mutations/library/use-upload-library-file";
 export { useLidarTimeline as useSetLidarTimelineMutation } from "./mutations/lidar/use-lidar-timeline";
 export { useCreateProject as useCreateProjectMutation } from "./mutations/projects/use-create-project";
+export { useDuplicateProject } from "./mutations/projects/use-duplicate-project";
 export { usePatchProjectTimeline } from "./mutations/projects/use-patch-project-timeline";
 export { useSceneObjectActions as useSceneObjectActionMutation } from "./mutations/scene-models/use-scene-object-actions";
 export type { SceneObjectReview } from "./mutations/scene-models/use-scene-object-actions";
