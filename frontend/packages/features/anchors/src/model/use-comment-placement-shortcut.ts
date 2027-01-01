@@ -2,21 +2,16 @@
 
 import { useSetActiveEditorTool } from "@camera-path/actions";
 import { useMobileScene } from "@camera-path/scene-runtime/viewport/use-mobile-scene";
-import {
-  useCameraState,
-  useEditorTool,
-  usePlaybackState,
-} from "@camera-path/store";
+import { useEditorTool, usePlaybackState } from "@camera-path/store";
 import { useEffect, useEffectEvent, useRef } from "react";
 import { getAnchorToolModifier } from "../lib/get-anchor-tool-modifier";
 
 export function useCommentPlacementShortcut(canvas: HTMLCanvasElement) {
-  const { cameraMode } = useCameraState();
   const { activeTool } = useEditorTool();
   const { playing } = usePlaybackState();
   const mobile = useMobileScene();
   const setActiveTool = useSetActiveEditorTool();
-  const desktop = !mobile && !playing && cameraMode === "orbit";
+  const desktop = !mobile && !playing;
   const overCanvas = useRef(false);
   const cancelled = useRef(false);
 

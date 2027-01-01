@@ -18,6 +18,8 @@ export type CommentPlacementFrame = Readonly<{
 }>;
 type GroupSurfaceDraft = {
   placementFrame?: CommentPlacementFrame;
+  /** Canonical project revision of the raycast, not the later Send revision. */
+  placementRevision?: number;
   /** Client-only validity of the exact assembled point picked on a group part. */
   placementCurrent?: () => boolean;
 };

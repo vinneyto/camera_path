@@ -2,8 +2,12 @@ import type {
   CommentAnnotationCreate,
   CommentSceneView,
 } from "@camera-path/types/api";
-import type { CommentPlacementFrame } from "@camera-path/types/editor-state";
+import type {
+  CommentPlacementFrame,
+  PlaybackState,
+} from "@camera-path/types/editor-state";
 import type { ScenePresentation } from "@camera-path/store/editor-store";
+import type { CompiledTrajectory } from "@camera-path/types/trajectory";
 import {
   MAX_COMMENT_RASTER_PIXELS,
   MAX_COMMENT_RASTER_SIDE,
@@ -41,6 +45,13 @@ export interface PresentedSceneFrame extends CommentFramePlayback {
   elapsedSeconds?: number;
 }
 
+export type PresentedDesktopCamera = Readonly<{
+  trajectory: CompiledTrajectory;
+  playback: PlaybackState;
+  sourceEpoch: object;
+  isCurrent: () => boolean;
+}>;
+
 export type CommentFrameScope = Readonly<{
   presentation?: ScenePresentation;
   isCurrent: () => boolean;
@@ -69,12 +80,18 @@ export class ViewportFrameCapture {
     readCommentScope?: (selection?: object) => CommentFrameScope | undefined;
     readOrdinaryCommentScope?: ReadOrdinaryCommentScope;
     requiresTimelineCaptureGuard?: () => boolean;
+    readCommentRayView?: () => CommentSceneView | undefined;
     disconnect: () => void;
   };
   private sessionObservers = new Set<(connected: boolean) => void>();
   private captureObservers = new Set<() => void>();
   private renderedFrame?: PresentedSceneFrame;
   private cameraSource?: { trajectory: object; isCurrent: () => boolean };
+  private desktopCameraView?: { source: object; view: string };
+  private desktopCamera?: {
+    frame: PresentedSceneFrame;
+    camera: PresentedDesktopCamera;
+  };
   private displayed?: Capture;
   private displayedFrame?: PresentedSceneFrame;
   private placements = new WeakMap<
@@ -155,6 +172,7 @@ export class ViewportFrameCapture {
     readOrdinaryCommentScope?: ReadOrdinaryCommentScope,
     requiresTimelineCaptureGuard?: () => boolean,
     canvas?: HTMLCanvasElement,
+    readCommentRayView?: () => CommentSceneView | undefined,
   ) {
     this.connection?.disconnect();
     this.failure = undefined;
@@ -165,6 +183,7 @@ export class ViewportFrameCapture {
       readCommentScope,
       readOrdinaryCommentScope,
       requiresTimelineCaptureGuard,
+      readCommentRayView,
       disconnect: () => {
         if (this.connection !== connection) return;
         this.connection = undefined;
@@ -212,11 +231,17 @@ export class ViewportFrameCapture {
     };
   }
 
-  isPresentedCameraSource(canvas: HTMLCanvasElement, trajectory: object) {
+  /** A frame acknowledgement must not borrow a newer draw's source. */
+  isPresentedCameraSource(
+    canvas: HTMLCanvasElement,
+    trajectory: object,
+    frame?: PresentedSceneFrame,
+  ) {
     const rendererCurrent = this.capturePresentedRenderer(canvas);
     const source = this.cameraSource;
     return (
       !!rendererCurrent &&
+      (frame === undefined || frame === this.renderedFrame) &&
       source?.trajectory === trajectory &&
       source.isCurrent() &&
       rendererCurrent()
@@ -225,6 +250,8 @@ export class ViewportFrameCapture {
 
   clearCameraSource() {
     this.cameraSource = undefined;
+    this.desktopCameraView = undefined;
+    this.desktopCamera = undefined;
   }
 
   recordView(
@@ -232,10 +259,32 @@ export class ViewportFrameCapture {
     elapsedSeconds?: number,
     cameraSource?: { trajectory: object; isCurrent: () => boolean },
     playback?: CommentFramePlayback,
+    desktopCamera?: PresentedDesktopCamera,
   ) {
     if (!this.connection || this.failure !== undefined) return;
     this.admitted = undefined;
     this.cameraSource = view ? cameraSource : undefined;
+    const camera =
+      view &&
+      desktopCamera &&
+      desktopCamera.playback === playback?.playback &&
+      desktopCamera.playback.elapsed === elapsedSeconds &&
+      desktopCamera.isCurrent()
+        ? desktopCamera
+        : undefined;
+    if (camera) {
+      const signature = JSON.stringify(view);
+      // Continuity is lost on the first different submission, even if a
+      // later frame returns to the original view. Identical redraws are valid.
+      if (
+        this.desktopCameraView?.source !== camera.sourceEpoch ||
+        this.desktopCameraView.view !== signature
+      )
+        this.desktopCameraView = {
+          source: camera.sourceEpoch,
+          view: signature,
+        };
+    } else this.desktopCameraView = undefined;
     this.renderedFrame = view
       ? {
           sequence: ++this.sequence,
@@ -244,6 +293,10 @@ export class ViewportFrameCapture {
           ...playback,
         }
       : undefined;
+    this.desktopCamera =
+      this.renderedFrame && camera
+        ? { frame: this.renderedFrame, camera }
+        : undefined;
     if (this.renderedFrame) {
       const frame = this.renderedFrame;
       this.waiters.forEach((finish) => finish(frame));
@@ -268,6 +321,42 @@ export class ViewportFrameCapture {
     };
     this.placements.set(placement, { stamp });
     return placement;
+  }
+
+  /** Read the live receipt for the exact draw; never serialize its authority. */
+  readPresentedDesktopCamera(frame: PresentedSceneFrame | undefined) {
+    const receipt = this.desktopCamera;
+    if (receipt && receipt.frame === frame && receipt.camera.isCurrent())
+      return receipt.camera;
+  }
+
+  captureDesktopCameraContact(
+    canvas: HTMLCanvasElement,
+    down?: CommentPlacementFrame,
+  ) {
+    const view = this.desktopCameraView;
+    if (!view) return;
+    const rendererCurrent = this.capturePresentedRenderer(canvas);
+    if (!rendererCurrent) return;
+    const isCurrent = (placement?: CommentPlacementFrame) => {
+      const frame = this.renderedFrame;
+      return (
+        !!placement &&
+        this.placements.get(placement)?.stamp === frame &&
+        this.desktopCameraView === view &&
+        !!this.readPresentedDesktopCamera(frame) &&
+        rendererCurrent() &&
+        JSON.stringify(this.connection?.readCommentRayView?.()) === view.view
+      );
+    };
+    if (isCurrent(down)) return isCurrent;
+  }
+
+  /** Draws may change during composition, but a retired renderer cannot own the hit. */
+  ownsCommentPlacementRenderer(placement: CommentPlacementFrame) {
+    this.checkRenderer();
+    // The map is replaced on every renderer loss, restore and replacement.
+    return this.placements.has(placement);
   }
 
   retainCommentPlacement(placement: CommentPlacementFrame, comparison = false) {

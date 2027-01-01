@@ -2,6 +2,10 @@ import type { Dispatch, SetStateAction } from "react";
 import type { CompiledTrajectory } from "@camera-path/types/trajectory";
 import type { ProjectedCompiledTrajectory } from "@camera-path/types/api";
 import { useEditorActions } from "@camera-path/actions";
+import {
+  getGetCompiledTrajectoryQueryKey,
+  type GetCompiledTrajectoryQueryResult,
+} from "@camera-path/api/client/generated/client";
 import { useProjectId } from "@camera-path/store";
 import { useEditorStoreApi } from "@camera-path/store/store-provider";
 import type {
@@ -21,10 +25,12 @@ import type {
 import { SceneFrameCapture } from "@camera-path/scene-runtime/viewport/scene-frame-capture";
 import { useViewportServices } from "@camera-path/scene-runtime/viewport/viewport-provider";
 import { getTimelineTrackPresence } from "@camera-path/trajectory-math/lib/get-timeline-track-presence";
+import { useQueryClient } from "@tanstack/react-query";
 import { readCommentFrameScope } from "./read-comment-frame-scope";
 import { readOrdinaryCommentScope } from "./read-ordinary-comment-scope";
 import { hasOrdinaryCommentSurface } from "./has-ordinary-comment-surface";
 import type { useSceneSuccessorReadiness } from "./use-scene-successor-readiness";
+import { useDesktopCommentCameraSource } from "./use-desktop-comment-camera-source";
 
 type DrawnVisibility = {
   presentation: ScenePresentation;
@@ -141,8 +147,16 @@ export function SceneViewportCapture({
     setTakeover,
   } = successorFrame;
   const store = useEditorStoreApi();
+  const client = useQueryClient();
   const projectId = useProjectId();
   const { frameCapture, setMessage } = useViewportServices();
+  const readDesktopCommentCamera = useDesktopCommentCameraSource({
+    enabled: !mobile && canEdit,
+    trajectory: frameTrajectory,
+    etag: canonicalBase?.etag,
+    after,
+    pending,
+  });
   const {
     completeSceneApplyHandoff,
     recordSceneReviewFrame,
@@ -151,6 +165,7 @@ export function SceneViewportCapture({
   } = useEditorActions();
   return (
     <SceneFrameCapture
+      readDesktopCommentCamera={readDesktopCommentCamera}
       readCommentPlayback={() => {
         const { playback, camera } = store.getState();
         return mobile && camera.cameraMode === "trajectory"
@@ -169,7 +184,7 @@ export function SceneViewportCapture({
           : undefined;
       }}
       retainComparisonPlacementPhoto={() =>
-        mobile && store.getState().camera.cameraMode === "trajectory"
+        store.getState().camera.cameraMode === "trajectory"
       }
       webGlFxaa
       canonicalVisibilityMayAffectCapture={canonicalVisibilityMayAffectCapture}
@@ -236,16 +251,34 @@ export function SceneViewportCapture({
         // SceneContents for this draw, including its deliberate After gaps.
         const live = store.getState();
         const preview = live.pendingScenePreview;
+        if (
+          !frameTrajectory ||
+          handoff ||
+          live.sceneReview ||
+          live.sceneApplyHandoff ||
+          live.heldCommentAfter ||
+          frameCapture.readPixelRequest() ||
+          preview?.presentation !== pending?.presentation ||
+          preview?.before !== pending?.before ||
+          preview?.etag !== pending?.etag ||
+          preview?.pairedCommentCamera !== pending?.pairedCommentCamera ||
+          (pending && !pending.before && !evidenceCurrent())
+        )
+          return false;
+        const projected =
+          after?.trajectory ??
+          (exactNormalAfter ? pending?.pairedCommentCamera : undefined);
+        if (projected) return frameTrajectory === projected;
+
+        // The saved camera can change in the cache while the committed scene
+        // and R3F callbacks still hold its predecessor.
+        const saved = client.getQueryState<GetCompiledTrajectoryQueryResult>(
+          getGetCompiledTrajectoryQueryKey(projectId),
+        );
         return (
-          !live.sceneReview &&
-          !live.sceneApplyHandoff &&
-          !live.heldCommentAfter &&
-          !frameCapture.readPixelRequest() &&
-          preview?.presentation === pending?.presentation &&
-          preview?.before === pending?.before &&
-          preview?.etag === pending?.etag &&
-          preview?.pairedCommentCamera === pending?.pairedCommentCamera &&
-          (!pending || !!pending.before || evidenceCurrent())
+          saved?.status === "success" &&
+          saved.data?.status === 200 &&
+          saved.data.data === frameTrajectory
         );
       }}
       // Stamp the sampled graph as read-only, even if the bridge ends

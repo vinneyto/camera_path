@@ -26,6 +26,7 @@ import type { ScenePresentation } from "@camera-path/store/editor-store";
 import type {
   CommentFramePlayback,
   CommentFrameScope,
+  PresentedDesktopCamera,
   ReadOrdinaryCommentScope,
   ScenePixelRequest,
 } from "./viewport-frame-capture";
@@ -51,6 +52,7 @@ export function SceneFrameCapture({
   readCommentScope,
   readCommentElapsed,
   readCommentPlayback,
+  readDesktopCommentCamera,
   retainComparisonPlacementPhoto,
   readOrdinaryCommentScope,
   canRetainOrdinaryPhoto,
@@ -84,6 +86,7 @@ export function SceneFrameCapture({
   readCommentScope?: (selection?: object) => CommentFrameScope | undefined;
   readCommentElapsed?: () => number | undefined;
   readCommentPlayback?: () => CommentFramePlayback;
+  readDesktopCommentCamera?: () => PresentedDesktopCamera | undefined;
   /** Retain the exact comparison for timed placement without native tracks. */
   retainComparisonPlacementPhoto?: () => boolean;
   readOrdinaryCommentScope?: ReadOrdinaryCommentScope;
@@ -154,6 +157,7 @@ export function SceneFrameCapture({
     timelineSource?: ViewportTimelineSource;
     commentElapsed?: number;
     commentPlayback?: CommentFramePlayback;
+    desktopCamera?: PresentedDesktopCamera;
     pixelsReadyFor?: ReadyPixels;
     readyHandoff?: ScenePresentation;
   }>(undefined);
@@ -303,6 +307,7 @@ export function SceneFrameCapture({
         timelineSource: timeline?.source,
         commentElapsed: readCommentElapsed?.(),
         commentPlayback: readCommentPlayback?.(),
+        desktopCamera: readDesktopCommentCamera?.(),
         pixelsReadyFor,
         readyHandoff,
       };
@@ -381,6 +386,16 @@ export function SceneFrameCapture({
         : undefined,
       () => requiresTimelineCaptureGuard(),
       canvas,
+      () => {
+        const { camera, scene } = get();
+        const pick = readViewportPickPresentation(scene);
+        if (pick?.isCurrent() === false) return;
+        try {
+          return readSceneFrameMetadata(canvas, pick?.camera ?? camera);
+        } catch {
+          // A resize or unsupported lens can retire the ray before another draw.
+        }
+      },
     );
     releaseOrdinaryPhoto.current = releasePhoto;
     const stopWatchingSurface = observeOrdinaryPhotoSurface?.(() => {
@@ -456,6 +471,7 @@ export function SceneFrameCapture({
           presented.captureOnly
             ? { playback: presented.commentPlayback?.playback }
             : presented.commentPlayback,
+          presented.captureOnly ? undefined : presented.desktopCamera,
         );
       } else frameCapture.clearCameraSource();
       if (presented.reduced) releaseAdmitted();

@@ -16,6 +16,8 @@ import {
 } from "@camera-path/actions";
 import { createEditorStore, EditorStoreProvider } from "@camera-path/store";
 import type { PropsWithChildren } from "react";
+import type { CompiledTrajectory } from "@camera-path/types/trajectory";
+import type { CommentSceneView } from "@camera-path/types/api";
 
 type CanvasState = Pick<RootState, "camera" | "size"> & {
   gl: Pick<RootState["gl"], "domElement">;
@@ -85,6 +87,7 @@ function mount(enabled = true) {
       preview: useDesktopCommentPlacement(armed, select),
       events: useSurfaceEvents(),
       sceneEvents: useViewportServices().events,
+      capture: useViewportServices().frameCapture,
     }),
     { initialProps: { armed: enabled }, wrapper: Wrapper },
   );
@@ -113,6 +116,8 @@ function mount(enabled = true) {
   }
   return {
     result,
+    actions,
+    store,
     camera,
     canvas,
     surface,
@@ -306,4 +311,82 @@ it("does not refresh or sample while dragging or off the scene", () => {
   frame();
   expect(update).not.toHaveBeenCalled();
   expect(result.current.preview).toBeNull();
+});
+
+it("admits Camera View taps only from one presented view and one clock contact", () => {
+  const { actions, canvas, result, select, store, surface } = mount();
+  const capture = result.current.capture;
+  const view: CommentSceneView = {
+    version: 1,
+    raster_width: 800,
+    raster_height: 400,
+    css_width: 800,
+    css_height: 400,
+    view_matrix: Array(16).fill(0),
+    projection_matrix: Array(16).fill(0),
+    ndc_depth: "minus_one_to_one" as const,
+  };
+  let rayView = view;
+  const disconnect = capture.connect(
+    () => {},
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    canvas,
+    () => rayView,
+  );
+  const trajectory = {
+    project_id: "project",
+    revision: 5,
+  } as CompiledTrajectory;
+  const sourceEpoch = {};
+  function draw(view: CommentSceneView, elapsed: number) {
+    rayView = view;
+    const playback = store.getState().playback;
+    capture.recordView(
+      view,
+      elapsed,
+      undefined,
+      { playback },
+      {
+        trajectory,
+        playback,
+        sourceEpoch,
+        isCurrent: () => store.getState().playback === playback,
+      },
+    );
+  }
+  const hit = { ...meshHit, sceneObjectId: "model", placementRevision: 5 };
+  act(() => {
+    actions.setCameraMode("trajectory");
+    actions.setPlaybackFrame({ elapsed: 2, pathPosition: 0.5 });
+    draw(view, 1); // pointer arrives before the seek is drawn
+  });
+  surface("pointerdown", hit, { buttons: 1 });
+  draw(view, 2);
+  surface("pointerup", hit);
+  expect(select).not.toHaveBeenCalled();
+  surface("pointerdown", hit, { buttons: 1 });
+  draw({ ...view, view_matrix: Array(16).fill(1) }, 2);
+  surface("pointerup", hit);
+  expect(select).not.toHaveBeenCalled();
+  draw(view, 2);
+  surface("pointerdown", hit, { buttons: 1 });
+  act(() => actions.setPlaybackFrame({ elapsed: 3, pathPosition: 0.75 }));
+  act(() => actions.setPlaybackFrame({ elapsed: 2, pathPosition: 0.5 }));
+  draw(view, 2);
+  surface("pointerup", hit);
+  expect(select).not.toHaveBeenCalled();
+  surface("pointerdown", hit, { buttons: 1 });
+  rayView = { ...view, css_width: 900 }; // ray lens changed without a draw
+  surface("pointerup", hit);
+  expect(select).not.toHaveBeenCalled();
+  draw(view, 2);
+  surface("pointerdown", hit, { buttons: 1 });
+  draw(view, 2); // equivalent redraw is safe
+  surface("pointerup", hit);
+  expect(select).toHaveBeenCalledTimes(1);
+  expect(select.mock.calls[0]![0]).toMatchObject({ placementRevision: 5 });
+  disconnect();
 });

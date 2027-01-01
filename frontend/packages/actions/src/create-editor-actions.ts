@@ -25,10 +25,25 @@ import { readPreviewTrajectory } from "@camera-path/store/read-preview-trajector
 import { hasProjectCameraView } from "@camera-path/trajectory-math";
 import { trajectoryObjectId } from "@camera-path/types/trajectory-object-id";
 const TOUCH_LOOK_PITCH_LIMIT = Math.PI / 2 - 0.001;
+type DesktopCommentContact = Readonly<{
+  mode: CameraMode;
+  isCurrent: (frame?: CommentPlacementFrame) => boolean;
+}>;
 /** Stable, ordinary Zustand actions, owned by the same project lifetime as the store. */
 export function createEditorActions(store: EditorStoreApi) {
   let touchScrollEpoch = 0;
+  let desktopFlight:
+    | {
+        isActive: () => boolean;
+        beginReturn: (restartAt?: {
+          pathPosition: number;
+          elapsed: number;
+        }) => boolean;
+        reset: () => void;
+      }
+    | undefined;
   const commentSurfaceEpochs = new WeakMap<object, number>();
+  const desktopCameraContacts = new WeakSet<DesktopCommentContact>();
   function captureCommentSurface(hit?: object) {
     const { heldCommentAfter, commentSurfaceEpoch } = store.getState();
     const epoch = (hit && commentSurfaceEpochs.get(hit)) ?? commentSurfaceEpoch;
@@ -187,6 +202,12 @@ export function createEditorActions(store: EditorStoreApi) {
   }
   return {
     ...createSceneReviewActions(store),
+    connectDesktopCameraFlight: (owner: NonNullable<typeof desktopFlight>) => {
+      desktopFlight = owner;
+      return () => {
+        if (desktopFlight === owner) desktopFlight = undefined;
+      };
+    },
     captureDeferredObjectSelection,
     captureGroupCommentPlacement: createCaptureGroupCommentPlacement(store),
     toggleSceneObjectSelection: (id: string) => {
@@ -551,7 +572,7 @@ export function createEditorActions(store: EditorStoreApi) {
         state.sceneReview ||
         (activeTool === "comment" &&
           commentPlacementModifier &&
-          state.tool.activeTool !== null)
+          (state.tool.activeTool !== null || state.playback.playing))
           ? state
           : {
               tool: {
@@ -589,18 +610,31 @@ export function createEditorActions(store: EditorStoreApi) {
       {
         fromCoordinates = false,
         restoreDraft = false,
-      }: { fromCoordinates?: boolean; restoreDraft?: boolean } = {},
+        contact,
+      }: {
+        fromCoordinates?: boolean;
+        restoreDraft?: boolean;
+        contact?: DesktopCommentContact;
+      } = {},
     ) => {
       if (selection.kind === "comment") {
         selectSceneTarget({ target: selection });
         return;
       }
+      if (
+        contact &&
+        (!desktopCameraContacts.delete(contact) ||
+          !contact.isCurrent(selection.placementFrame))
+      )
+        return;
       store.setState((state) => {
         if (
           state.sceneReview ||
           (state.tool.activeTool !== "comment" &&
             !(fromCoordinates && state.tool.activeTool === null)) ||
-          state.camera.cameraMode !== "orbit" ||
+          (state.camera.cameraMode === "trajectory" &&
+            !restoreDraft &&
+            (fromCoordinates || !contact)) ||
           state.playback.playing ||
           state.desktopCommentDraft ||
           (fromCoordinates &&
@@ -802,6 +836,34 @@ export function createEditorActions(store: EditorStoreApi) {
         },
       };
     },
+    capturePausedCameraCommentContact: (
+      down?: CommentPlacementFrame,
+      presented?: (frame?: CommentPlacementFrame) => boolean,
+    ): DesktopCommentContact | undefined => {
+      const initial = store.getState();
+      const mode = initial.camera.cameraMode;
+      const epoch = touchScrollEpoch;
+      const contact: DesktopCommentContact = {
+        mode,
+        isCurrent(frame) {
+          const state = store.getState();
+          return (
+            state.camera.cameraMode === mode &&
+            !state.playback.playing &&
+            (mode === "orbit" ||
+              (touchScrollEpoch === epoch &&
+                state.tool === initial.tool &&
+                state.playback === initial.playback &&
+                frame?.playback === state.playback &&
+                frame.elapsedSeconds === state.playback.elapsed &&
+                presented?.(frame) === true))
+          );
+        },
+      };
+      if (!contact.isCurrent(down)) return;
+      if (mode === "trajectory") desktopCameraContacts.add(contact);
+      return contact;
+    },
     closeMobilePoint: (selection: MobilePointSelection) =>
       store.setState((state) =>
         state.mobilePointSelection === selection
@@ -863,6 +925,7 @@ export function createEditorActions(store: EditorStoreApi) {
           : state,
       ),
     resetPlayback: () => {
+      desktopFlight?.reset();
       touchScrollEpoch++;
       store.setState({
         touchCameraLook: null,
@@ -877,8 +940,10 @@ export function createEditorActions(store: EditorStoreApi) {
         if (
           state.sceneReview ||
           (state.camera.cameraMode === "trajectory" &&
-            state.mobilePointSelection &&
-            state.mobilePointPresentedInCameraView) ||
+            (desktopFlight?.isActive() ||
+              state.desktopCommentDraft ||
+              (state.mobilePointSelection &&
+                state.mobilePointPresentedInCameraView))) ||
           (source === "sync" &&
             (state.playback.touchRoute || state.touchCameraLook))
         )
@@ -902,7 +967,10 @@ export function createEditorActions(store: EditorStoreApi) {
         state.sceneReview ||
         state.touchCameraLook ||
         state.tool.activeTool ||
-        (state.mobilePointSelection && state.mobilePointPresentedInCameraView)
+        (state.mobilePointSelection &&
+          state.mobilePointPresentedInCameraView) ||
+        state.desktopCommentDraft ||
+        desktopFlight?.isActive()
       )
         return false;
       store.setState({
@@ -940,8 +1008,14 @@ export function createEditorActions(store: EditorStoreApi) {
         if (!playing) return { playback: { ...state.playback, playing } };
         if (
           state.camera.cameraMode === "trajectory" &&
-          state.mobilePointSelection &&
-          state.mobilePointPresentedInCameraView
+          (state.desktopCommentDraft ||
+            (state.mobilePointSelection &&
+              state.mobilePointPresentedInCameraView))
+        )
+          return state;
+        if (
+          state.camera.cameraMode === "trajectory" &&
+          desktopFlight?.beginReturn(restartAt)
         )
           return state;
         touchScrollEpoch++;

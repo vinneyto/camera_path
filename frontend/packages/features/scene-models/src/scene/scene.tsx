@@ -344,6 +344,17 @@ export function SceneModels() {
         timelineVisibility={services.timelineVisibility}
         scope={scope ?? undefined}
         explodedOffsets={exploded.offsets}
+        desktopCameraCommentRevision={
+          canPickDesktopComment && mode === "trajectory"
+            ? () => {
+                const revision = Number(nativeSceneRevision);
+                return Number.isSafeInteger(revision) &&
+                  revision === getLatestObservedProjectRevision(projectId)
+                  ? revision
+                  : undefined;
+              }
+            : undefined
+        }
         groupCommentPlacement={
           scope?.activeGroupId && (canPickDesktopComment || canPickMobilePoint)
             ? () =>
@@ -437,13 +448,14 @@ export function SceneModels() {
         }
         interactive={
           canPickMobilePoint ||
-          (mode === "orbit" &&
-            (canPickDesktopComment || tool.activeTool === "cloud"))
+          canPickDesktopComment ||
+          (mode === "orbit" && tool.activeTool === "cloud")
         }
         surfaceEvents={
           canPickMobilePoint
             ? { onSurfacePointerDown: surfaceEvents.onSurfacePointerDown }
-            : canEdit && mode === "orbit" && tool.activeTool !== "cloud"
+            : canPickDesktopComment ||
+                (canEdit && mode === "orbit" && tool.activeTool !== "cloud")
               ? surfaceEvents
               : {}
         }

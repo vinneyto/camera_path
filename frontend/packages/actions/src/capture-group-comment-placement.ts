@@ -22,7 +22,11 @@ export function createCaptureGroupCommentPlacement(store: EditorStoreApi) {
       (pending?.objects === saved ? undefined : pending) !== rendered ||
       state.sceneReview ||
       state.sceneApplyHandoff ||
-      state.camera.cameraMode !== "orbit" ||
+      (state.camera.cameraMode === "trajectory" &&
+        !(
+          state.tool.activeTool === "comment" &&
+          state.tool.commentPlacementModifier
+        )) ||
       state.playback.playing ||
       (state.tool.activeTool !== null && state.tool.activeTool !== "comment") ||
       !revisionIsCurrent() ||
