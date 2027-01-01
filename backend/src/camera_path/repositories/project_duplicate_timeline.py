@@ -5,6 +5,7 @@ from copy import deepcopy
 from camera_path.models.common import new_id
 from camera_path.models.timeline import StoredProjectTimeline
 from camera_path.models.timeline_tracks import OBJECT_EFFECT_FIELDS, timeline_target_key
+from camera_path.models.trajectory_object import legacy_trajectory_v1_id
 from camera_path.repositories.exceptions import ReferenceConflictError
 
 
@@ -21,17 +22,26 @@ def duplicate_curves(
     curve_ids: dict[str, str],
     segment_ids: dict[str, str],
     anchor_ids: dict[str, str],
+    *,
+    source_id: str,
+    copy_id: str,
 ) -> list[dict] | None:
     curves = deepcopy(curves)
     for curve in curves or []:
-        curve["id"] = remapped(curve_ids, curve["id"])
-        # The v1 migration kept an archival geometry snapshot, not an undo
-        # stack. Preserve it, but rewrite its IDs too (including deleted rows).
+        old_id = curve["id"]
         provenance = curve.get("legacy_source")
+        if provenance is not None:
+            if provenance.get("migration") != 1:
+                raise ReferenceConflictError("Cannot duplicate unknown trajectory provenance")
+            # Only the actual migrated curve claims the copy's stable slot.
+            # The migration then skips it, even after the legacy route is edited.
+            if old_id == legacy_trajectory_v1_id(source_id):
+                curve_ids[old_id] = legacy_trajectory_v1_id(copy_id)
+        curve["id"] = remapped(curve_ids, old_id)
+
+        # Preserve archival geometry, remapping even IDs of deleted rows.
         if provenance is None:
             continue
-        if provenance.get("migration") != 1:
-            raise ReferenceConflictError("Cannot duplicate unknown trajectory provenance")
         provenance["anchors"] = {
             remapped(anchor_ids, key): {**anchor, "id": remapped(anchor_ids, anchor["id"])}
             for key, anchor in provenance["anchors"].items()

@@ -1,11 +1,15 @@
 """Project duplication through authenticated loopback HTTP and migrated SQLite."""
 
+import json
 import sqlite3
+import subprocess
+import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from threading import Barrier
-from uuid import uuid4
+from uuid import NAMESPACE_URL, uuid4, uuid5
 
+import pytest
 from conftest import Project
 from test_api_keys import KEYS, issue
 from test_comment_scene_decomposition import command, two_branches
@@ -122,6 +126,286 @@ def test_duplicate_parallel_and_actor_scope(editor):
     }
     default = source.mutate("POST", "/duplicate", 201, json={"request_id": str(uuid4())})
     assert default.json()["name"] == "x" * 121 + " (copy)"
+
+
+@pytest.mark.parametrize("credential", ["editor", "agent"])
+@pytest.mark.parametrize("retirement", ["revoked", "expired"])
+def test_duplicate_rechecks_exact_credential_at_sqlite_writer(editor, credential, retirement):
+    source = editor.project("Source")
+    source_before = source.get()
+    operation = source.path + "/duplicate"
+    headers = {"If-Match": source_before.headers["etag"]}
+    if credential == "editor":
+        table = "editor_sessions"
+        session_before = editor.request("GET", "/api/v1/auth/session").json()
+        retired_id = session_before["session_id"]
+        bearer = {"Authorization": f"Bearer {editor.token}"}
+        editor.login()
+        session_after = editor.request("GET", "/api/v1/auth/session").json()
+        assert session_after["session_id"] != retired_id
+        assert session_after["user_id"] == session_before["user_id"]
+    else:
+        table = "api_keys"
+        key_info, bearer = issue(editor, "agent")
+        retired_id = key_info["id"]
+
+    saved_request = str(uuid4())
+    new_request = str(uuid4())
+
+    def send(request_id):
+        return editor.client.post(
+            operation,
+            headers={**bearer, **headers},
+            json={
+                "request_id": request_id,
+            },
+        )
+
+    first, replay = send(saved_request), send(saved_request)
+    assert (first.status_code, replay.status_code) == (201, 201)
+    assert replay.json() == first.json()
+
+    # Mark arrival at the real writer statement, after ordinary HTTP auth.
+    # The second connection hides the retirement until both requests get here.
+    marker = editor.directory / "duplicate-writer"
+    editor.stop()
+    editor.command = [
+        editor.command[0],
+        "-c",
+        """
+import sys
+from contextvars import ContextVar
+from pathlib import Path
+import uvicorn
+from sqlalchemy import event
+from camera_path.api import app
+
+marker = Path(sys.argv[1])
+watch = ContextVar('watch_duplicate', default=False)
+
+@app.middleware('http')
+async def observe_duplicate(request, call_next):
+    token = watch.set(request.url.path.endswith('/duplicate'))
+    try:
+        return await call_next(request)
+    finally:
+        watch.reset(token)
+
+@event.listens_for(app.state.project_repository.engine.sync_engine, 'before_cursor_execute')
+def observe_writer(conn, cursor, statement, params, context, executemany):
+    if watch.get() and statement == 'BEGIN IMMEDIATE':
+        with marker.open('ab') as stream:
+            stream.write(b'1')
+
+uvicorn.run(app, host='127.0.0.1', port=int(sys.argv[2]))
+""",
+        str(marker),
+        str(editor.port),
+    ]
+    editor.start()
+    assert not marker.exists()
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        with closing(sqlite3.connect(editor.directory / "db.sqlite3")) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            if retirement == "revoked":
+                db.execute(f"DELETE FROM {table} WHERE id = ?", (retired_id,))
+            else:
+                db.execute(f"UPDATE {table} SET expires_at = 0 WHERE id = ?", (retired_id,))
+            assert db.execute("SELECT changes()").fetchone() == (1,)
+            pending = [pool.submit(send, request_id) for request_id in (new_request, saved_request)]
+            deadline = time.monotonic() + 4
+            while not marker.exists() or marker.read_bytes() != b"11":
+                assert not any(job.done() for job in pending), "request finished before writer wait"
+                assert time.monotonic() < deadline, "requests did not reach the writer"
+                time.sleep(0.01)
+            assert not any(job.done() for job in pending)
+            db.commit()
+        denied = [job.result() for job in pending]
+    assert [response.status_code for response in denied] == [401, 401]
+    assert all(response.headers["www-authenticate"] == "Bearer" for response in denied)
+    editor.request(
+        "POST",
+        operation,
+        401,
+        auth=False,
+        headers={**bearer, **headers},
+        json={
+            "request_id": new_request,
+        },
+    )
+    assert {row["id"] for row in editor.request("GET", PROJECTS).json()} == {
+        source.id,
+        first.json()["id"],
+    }
+    assert source.get().json() == source_before.json()
+    with closing(sqlite3.connect(editor.directory / "db.sqlite3")) as db:
+        assert db.execute(
+            "SELECT source_id, request_id, copy_id FROM project_duplicate_receipts"
+        ).fetchall() == [(source.id, saved_request, first.json()["id"])]
+
+    if credential == "editor":
+        # The replacement session retains same-actor replay, but it doesn't
+        # rescue requests admitted under the retired session.
+        recovered = editor.request(
+            "POST",
+            operation,
+            201,
+            headers=headers,
+            json={
+                "request_id": saved_request,
+            },
+        )
+        assert recovered.json() == first.json()
+
+
+def test_duplicate_keeps_legacy_curve_migration_idempotent(editor):
+    source = editor.project("Migrated camera route")
+    anchors = [source.anchor(f"Anchor {x}", (x, 0, 0))["id"] for x in (0, 5)]
+    source.mutate("POST", "/segments/spline", 201, json={"anchor_ids": anchors})
+    # Use an ordinary curve with an anchor's ID to exercise separate type maps.
+    authored = {**CURVE, "id": anchors[0]}
+    source.mutate("PUT", "/trajectory-objects", json={"trajectory_objects": [authored]})
+
+    def migration_id(project):
+        return str(uuid5(NAMESPACE_URL, f"camera-path:trajectory:v1:{project.id}"))
+
+    def migrate(project, *flags):
+        result = subprocess.run(
+            [
+                editor.command[0],
+                "-m",
+                "camera_path.migrate_trajectory_objects_v1",
+                "--database",
+                str(editor.directory / "db.sqlite3"),
+                "--project",
+                project.id,
+                *flags,
+            ],
+            cwd=editor.directory,
+            env=editor.env,
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        return json.loads(result.stdout)
+
+    editor.stop()
+    assert migrate(source, "--apply") == {
+        "dry_run": False,
+        "migrated": [{"project_id": source.id, "trajectory_id": migration_id(source)}],
+        "skipped": [],
+        "failed": [],
+    }
+    editor.start()
+
+    def camera_track(kind, curve_id):
+        return {
+            "kind": kind,
+            "keys": [
+                {
+                    "id": f"{kind}-key",
+                    "time_seconds": 0,
+                    "value": {"kind": "trajectory", "trajectory_id": curve_id, "u": 0.3},
+                }
+            ],
+        }
+
+    source.mutate(
+        "PATCH",
+        "/timeline",
+        json={
+            "duration_seconds": 5,
+            "camera_position": camera_track("camera_position", migration_id(source)),
+            "camera_orientation": camera_track("camera_orientation", authored["id"]),
+        },
+    )
+    source_before = source.get(COMPILED)
+    copy = Project(
+        editor,
+        source.mutate(
+            "POST",
+            "/duplicate",
+            201,
+            json={
+                "request_id": str(uuid4()),
+            },
+        ).json()["id"],
+    )
+    copy_before = copy.get(COMPILED)
+
+    # A user-authored curve at the generator's address is not migrated.
+    authored_source = editor.project("Authored at the stable ID")
+    authored_anchors = [authored_source.anchor(position=(x, 0, 0))["id"] for x in (0, 5)]
+    authored_source.mutate("POST", "/segments/spline", 201, json={"anchor_ids": authored_anchors})
+    authored_source.mutate(
+        "PUT",
+        "/trajectory-objects",
+        json={
+            "trajectory_objects": [{**CURVE, "id": migration_id(authored_source)}],
+        },
+    )
+    authored_copy = Project(
+        editor,
+        authored_source.mutate(
+            "POST",
+            "/duplicate",
+            201,
+            json={
+                "request_id": str(uuid4()),
+            },
+        ).json()["id"],
+    )
+
+    editor.stop()
+    # Run both documented modes and compare the persisted scene after restart.
+    dry_run = migrate(copy)
+    applied = migrate(copy, "--apply")
+    authored_plan = migrate(authored_copy)
+    editor.start()
+    assert [dry_run, applied] == [
+        {"dry_run": dry, "migrated": [], "skipped": [copy.id], "failed": []}
+        for dry in (True, False)
+    ]
+    assert authored_plan == {
+        "dry_run": True,
+        "migrated": [
+            {"project_id": authored_copy.id, "trajectory_id": migration_id(authored_copy)}
+        ],
+        "skipped": [],
+        "failed": [],
+    }
+    source_after, copy_after = source.get(COMPILED), copy.get(COMPILED)
+    assert (source_after.headers["etag"], source_after.json()) == (
+        source_before.headers["etag"],
+        source_before.json(),
+    )
+    assert (copy_after.headers["etag"], copy_after.json()) == ('"0"', copy_before.json())
+
+    with closing(sqlite3.connect(editor.directory / "db.sqlite3")) as db:
+        (raw_curves,) = db.execute(
+            "SELECT trajectory_objects FROM projects WHERE id = ?", (copy.id,)
+        ).fetchone()
+        (raw_timeline,) = db.execute(
+            "SELECT data FROM project_timelines WHERE project_id = ?", (copy.id,)
+        ).fetchone()
+    copied_manual, copied_legacy = json.loads(raw_curves)
+    assert copied_manual["id"] != authored["id"]
+    assert copied_legacy["id"] == migration_id(copy) != migration_id(source)
+    (copied_segment,) = copy.get("/trajectory").json()["segments"]
+    mapped_anchors = copied_segment["anchor_ids"]
+    assert set(anchors).isdisjoint(mapped_anchors)
+    assert copied_manual["id"] not in mapped_anchors
+    provenance = copied_legacy["legacy_source"]
+    assert provenance["migration"] == 1
+    assert set(provenance["anchors"]) == set(mapped_anchors)
+    assert all(id_ == anchor["id"] for id_, anchor in provenance["anchors"].items())
+    assert provenance["segments"] == [copied_segment]
+    timeline = json.loads(raw_timeline)
+    for kind, mapped in (("camera_position", copied_legacy), ("camera_orientation", copied_manual)):
+        (key,) = timeline[kind]["keys"]
+        assert key["id"] != f"{kind}-key"
+        assert key["value"]["trajectory_id"] == mapped["id"]
 
 
 def test_duplicate_copies_renderable_geometry_and_remaps_playback(editor):

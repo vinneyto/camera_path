@@ -1,6 +1,9 @@
 """Atomic duplication of a saved project, independent of source writes and history."""
 
+from collections.abc import Awaitable, Callable
+
 from sqlalchemy import select, text
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from camera_path.models.common import new_id
 from camera_path.models.project import PROJECT_NAME_MAX_LENGTH, ProjectDuplicate, ProjectMetadata
@@ -20,14 +23,18 @@ async def duplicate_project(
     repository: ProjectRepository,
     source_id: str,
     expected_revision: int,
-    actor_id: str,
     data: ProjectDuplicate,
+    *,
+    authorize: Callable[[AsyncSession], Awaitable[str]],
 ) -> ProjectMetadata:
     await repository.initialize()
     async with repository.session_factory.begin() as session:
         # Serialize first attempts, replays, and other SQLite writers before any
         # reads. Unlike a normal project write this must not bump the source.
         await session.execute(text("BEGIN IMMEDIATE"))
+        # Admission can precede a revocation while SQLite grants the writer lock.
+        # Recheck the same credential here, before even returning an old receipt.
+        actor_id = await authorize(session)
         key = (source_id, actor_id, str(data.request_id))
         receipt = await session.get(ProjectDuplicateReceipt, key)
         if receipt is not None:

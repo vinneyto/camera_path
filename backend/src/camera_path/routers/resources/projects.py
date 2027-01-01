@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import Annotated
 
 from fastapi import APIRouter, Header, Request, Response, status
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from camera_path.models.project import (
     ProjectCoverUpdate,
@@ -14,7 +15,9 @@ from camera_path.models.project import (
 from camera_path.models.timeline import ProjectTimelineCapability
 from camera_path.routers.auth import (
     AuthenticatedRoute,
+    AuthServiceDep,
     ClientActor,
+    Credentials,
     client_authenticated,
     destructive_client_operation,
 )
@@ -98,20 +101,33 @@ async def create_project(
 async def duplicate_saved_project(
     project_id: str,
     data: ProjectDuplicate,
+    request: Request,
     actor: ClientActor,
+    auth: AuthServiceDep,
+    credentials: Credentials,
     service: ProjectServiceDep,
     response: Response,
     if_match: Annotated[str | None, Header(alias="If-Match")] = None,
 ) -> ProjectMetadata:
     if if_match is None:
         raise PreconditionRequiredError("If-Match is required for this mutation")
-    actor_id = (
-        f"agent:{actor.key_id}"
-        if isinstance(actor, AgentKeyPrincipal)
-        else f"editor:{actor.user_id}"
-    )
+    token = credentials.credentials if credentials else None
+
+    async def authorize(session: AsyncSession) -> str:
+        if isinstance(actor, AgentKeyPrincipal):
+            if token is None:
+                raise auth.unauthorized()
+            key = await request.app.state.api_key_service.agent_principal(token, session=session)
+            if (key.user_id, key.key_id) == (actor.user_id, actor.key_id):
+                return f"agent:{actor.key_id}"
+        else:
+            editor = await auth.editor_principal(token, session=session)
+            if (editor.user_id, editor.session_id) == (actor.user_id, actor.session_id):
+                return f"editor:{actor.user_id}"
+        raise auth.unauthorized()
+
     project = await duplicate_project(
-        service.repository, project_id, parse_if_match(if_match), actor_id, data
+        service.repository, project_id, parse_if_match(if_match), data, authorize=authorize
     )
     response.headers["Cache-Control"] = "no-store"
     _with_revision(response, project)

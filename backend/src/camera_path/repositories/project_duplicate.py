@@ -91,7 +91,14 @@ async def copy_saved_project(
     segments = await read(TrajectorySegmentRecord)
     anchor_ids, point_ids, segment_ids = allocate(anchors), allocate(points), allocate(segments)
     curve_ids: dict[str, str] = {}
-    curves = duplicate_curves(source.trajectory_objects, curve_ids, segment_ids, anchor_ids)
+    curves = duplicate_curves(
+        source.trajectory_objects,
+        curve_ids,
+        segment_ids,
+        anchor_ids,
+        source_id=source.id,
+        copy_id=copy_id,
+    )
     await session.execute(
         insert(ProjectRecord.__table__).values(
             id=copy_id,
