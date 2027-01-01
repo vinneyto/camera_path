@@ -39,7 +39,12 @@ afterEach(() => {
 
 it("links by project name and shows a versioned cover without selection controls", () => {
   render(
-    <ProjectList projects={[project]} loading={false} onDelete={vi.fn()} />,
+    <ProjectList
+      projects={[project]}
+      loading={false}
+      onDelete={vi.fn()}
+      onDuplicate={vi.fn()}
+    />,
   );
   expect(
     screen.getByRole("link", { name: project.name }).getAttribute("href"),
@@ -59,6 +64,7 @@ it("renders the same thumbnail frame without an image for a project without a co
       projects={[project, plain]}
       loading={false}
       onDelete={vi.fn()}
+      onDuplicate={vi.fn()}
     />,
   );
   const [covered, fallback] = screen.getAllByRole("listitem");
@@ -69,20 +75,36 @@ it("renders the same thumbnail frame without an image for a project without a co
   );
 });
 
-it("preserves the delete context action from the card thumbnail and hides it from viewers", () => {
+it("dispatches distinct editor-only duplicate and delete actions for the selected card", () => {
   const onDelete = vi.fn();
-  const { rerender } = render(
+  const onDuplicate = vi.fn();
+  const list = (
     <ContextMenuProvider>
-      <ProjectList projects={[project]} loading={false} onDelete={onDelete} />
-    </ContextMenuProvider>,
+      <ProjectList
+        projects={[project]}
+        loading={false}
+        onDelete={onDelete}
+        onDuplicate={onDuplicate}
+      />
+    </ContextMenuProvider>
   );
+  const { rerender } = render(list);
+  fireEvent.contextMenu(screen.getByRole("img"));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Duplicate project" }));
+  expect(onDuplicate).toHaveBeenCalledExactlyOnceWith(project);
+  expect(onDelete).not.toHaveBeenCalled();
   fireEvent.contextMenu(screen.getByRole("img"));
   fireEvent.click(screen.getByRole("menuitem", { name: "Delete project" }));
   expect(onDelete).toHaveBeenCalledWith(project);
   editor.active = false;
   rerender(
     <ContextMenuProvider>
-      <ProjectList projects={[project]} loading={false} onDelete={onDelete} />
+      <ProjectList
+        projects={[project]}
+        loading={false}
+        onDelete={onDelete}
+        onDuplicate={onDuplicate}
+      />
     </ContextMenuProvider>,
   );
   fireEvent.contextMenu(screen.getByRole("img"));

@@ -1,7 +1,7 @@
 "use client";
 import { useAuth } from "@camera-path/api/identity/auth-provider";
 
-import { LoaderCircle } from "lucide-react";
+import { Copy, LoaderCircle } from "lucide-react";
 
 import type { ProjectMetadata } from "@camera-path/types/api";
 import { getGetProjectCoverUrl } from "@camera-path/api/client/generated/client";
@@ -10,15 +10,19 @@ import { ListCard } from "@camera-path/ui-kit/list-card";
 
 interface ProjectListProps {
   deletingProjectId?: string;
+  duplicatingProjectId?: string;
   loading: boolean;
   onDelete: (project: ProjectMetadata) => void;
+  onDuplicate: (project: ProjectMetadata) => void;
   projects: ProjectMetadata[];
 }
 
 export function ProjectList({
   deletingProjectId,
+  duplicatingProjectId,
   loading,
   onDelete,
+  onDuplicate,
   projects,
 }: ProjectListProps) {
   const { canEdit } = useAuth();
@@ -40,7 +44,9 @@ export function ProjectList({
   return (
     <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2">
       {projects.map((project) => {
-        const busy = deletingProjectId === project.id;
+        const busy =
+          deletingProjectId === project.id ||
+          duplicatingProjectId === project.id;
         return (
           <li key={project.id}>
             <ContextMenu
@@ -48,13 +54,22 @@ export function ProjectList({
               enabled={canEdit}
               items={[
                 {
+                  id: "duplicate",
+                  label: "Duplicate project",
+                  icon: <Copy className="size-3.5" />,
+                  disabled: busy || !!duplicatingProjectId,
+                },
+                {
                   id: "delete",
                   label: "Delete project",
                   destructive: true,
                   disabled: busy,
                 },
               ]}
-              onSelect={() => onDelete(project)}
+              onSelect={(action) => {
+                if (action === "duplicate") onDuplicate(project);
+                if (action === "delete") onDelete(project);
+              }}
               trigger={
                 <ListCard
                   href={`/projects/${project.id}`}

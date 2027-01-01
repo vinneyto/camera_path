@@ -19,6 +19,7 @@ import {
   orvalFetch,
   rememberProjectRevision,
 } from "@camera-path/api/client/orval-fetch";
+import { projectApi } from "@camera-path/api/project";
 
 const projectId = "revision-test";
 const path = `/api/v1/projects/${projectId}/anchors`;
@@ -48,6 +49,45 @@ it("lets the session query decide whether a 401 is still authoritative", async (
 });
 
 describe("resource revision transport", () => {
+  it("replays a duplicate with the original If-Match and tracks only the copy's ETag", async () => {
+    const copyId = "duplicate-result";
+    const attempt = { projectId, revision: 7, requestId: "stable-attempt" };
+    const endpoint = `/api/v1/projects/${projectId}/duplicate`;
+    const requests: { body: unknown; etag: string | null }[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init: RequestInit) => {
+        assertRequest(url, init);
+        requests.push({
+          body: JSON.parse(String(init.body)),
+          etag: new Headers(init.headers).get("If-Match"),
+        });
+        return Response.json(
+          { id: copyId, revision: 8 },
+          { status: 201, headers: { ETag: '"8"' } },
+        );
+      }),
+    );
+    function assertRequest(url: string, init: RequestInit) {
+      expect(url).toContain(endpoint);
+      expect(init.method).toBe("POST");
+    }
+    try {
+      await expect(projectApi.duplicate(attempt)).resolves.toMatchObject({
+        id: copyId,
+      });
+      expect(getProjectRevision(projectId)).toBeUndefined();
+      expect(getProjectRevision(copyId)).toBe(8);
+      rememberProjectRevision(projectId, 20);
+      await projectApi.duplicate(attempt);
+      const request = { body: { request_id: "stable-attempt" }, etag: '"7"' };
+      expect(requests).toEqual([request, request]);
+      expect(getProjectRevision(projectId)).toBe(20);
+    } finally {
+      forgetProjectRevision(copyId);
+    }
+  });
+
   it("keeps the edited timeline's ETag even with newer cached project metadata", async () => {
     const matches: (string | null)[] = [];
     vi.stubGlobal(

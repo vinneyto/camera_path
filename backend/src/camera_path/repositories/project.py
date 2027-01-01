@@ -117,12 +117,16 @@ class ProjectRepository:
     async def get_metadata(self, project_id: str) -> ProjectMetadata:
         await self.initialize()
         async with self.session_factory() as session:
-            row = (
-                await session.execute(self._metadata_query().where(ProjectRecord.id == project_id))
-            ).one_or_none()
-            if row is None:
-                raise ProjectNotFoundError(project_id)
-            return self._metadata(row._mapping)
+            return await self.read_metadata(session, project_id)
+
+    @classmethod
+    async def read_metadata(cls, session: AsyncSession, project_id: str) -> ProjectMetadata:
+        row = (
+            await session.execute(cls._metadata_query().where(ProjectRecord.id == project_id))
+        ).one_or_none()
+        if row is None:
+            raise ProjectNotFoundError(project_id)
+        return cls._metadata(row._mapping)
 
     @staticmethod
     def _metadata(values) -> ProjectMetadata:

@@ -1,16 +1,20 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Request, Response, status
+from typing import Annotated
+
+from fastapi import APIRouter, Header, Request, Response, status
 
 from camera_path.models.project import (
     ProjectCoverUpdate,
     ProjectCreate,
+    ProjectDuplicate,
     ProjectMetadata,
     ProjectUpdateBody,
 )
 from camera_path.models.timeline import ProjectTimelineCapability
 from camera_path.routers.auth import (
     AuthenticatedRoute,
+    ClientActor,
     client_authenticated,
     destructive_client_operation,
 )
@@ -21,10 +25,14 @@ from camera_path.routers.contract import (
 )
 from camera_path.routers.dependencies import (
     MutationGuard,
+    PreconditionRequiredError,
     ProjectServiceDep,
+    parse_if_match,
 )
 from camera_path.routers.resources.common import _metadata, _with_revision
+from camera_path.services.api_keys import AgentKeyPrincipal
 from camera_path.services.project_covers import get_cover, set_cover
+from camera_path.services.project_duplicate import duplicate_project
 
 router = APIRouter(route_class=AuthenticatedRoute)
 
@@ -69,6 +77,45 @@ async def create_project(
     project = await service.create_project(data)
     _with_revision(response, project)
     return _metadata(project)
+
+
+@router.post(
+    "/projects/{project_id}/duplicate",
+    response_model=ProjectMetadata,
+    status_code=status.HTTP_201_CREATED,
+    tags=["Projects"],
+    summary="Duplicate a saved project",
+    description=(
+        "Create a new project from the source revision in If-Match, reusing its public Library "
+        "files without copying comments, chat, jobs, undo history or proposals. Retry with the "
+        "same request_id, name and original If-Match to get the same project's current metadata, "
+        "even if the source has changed. A deleted copy is not recreated."
+    ),
+    operation_id="duplicateProject",
+    responses=MUTATION_ERROR_RESPONSES,
+)
+@client_authenticated
+async def duplicate_saved_project(
+    project_id: str,
+    data: ProjectDuplicate,
+    actor: ClientActor,
+    service: ProjectServiceDep,
+    response: Response,
+    if_match: Annotated[str | None, Header(alias="If-Match")] = None,
+) -> ProjectMetadata:
+    if if_match is None:
+        raise PreconditionRequiredError("If-Match is required for this mutation")
+    actor_id = (
+        f"agent:{actor.key_id}"
+        if isinstance(actor, AgentKeyPrincipal)
+        else f"editor:{actor.user_id}"
+    )
+    project = await duplicate_project(
+        service.repository, project_id, parse_if_match(if_match), actor_id, data
+    )
+    response.headers["Cache-Control"] = "no-store"
+    _with_revision(response, project)
+    return project
 
 
 @router.get(

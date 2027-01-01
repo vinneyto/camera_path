@@ -50,6 +50,7 @@
   "deleteSpeedKeyframe": {"method": "DELETE", "path": "projects/{project_id}/motion/keyframes/{keyframe_id}", "summary": "Delete a speed keyframe", "path_parameters": ["project_id", "keyframe_id"], "revision": true},
   "deleteSpeedTimeline": {"method": "DELETE", "path": "projects/{project_id}/motion", "summary": "Delete the speed timeline", "path_parameters": ["project_id"], "revision": true},
   "deleteTrajectorySegment": {"method": "DELETE", "path": "projects/{project_id}/segments/{segment_id}", "summary": "Delete a trajectory segment", "path_parameters": ["project_id", "segment_id"], "revision": true},
+  "duplicateProject": {"method": "POST", "path": "projects/{project_id}/duplicate", "summary": "Duplicate a saved project", "path_parameters": ["project_id"], "revision": true, "body": true},
   "failJobPass": {"method": "POST", "path": "jobs/{job_id}/passes/{pass_id}/fail", "summary": "Fail Job Pass", "path_parameters": ["job_id", "pass_id"], "body": true},
   "getAimTimeline": {"method": "GET", "path": "projects/{project_id}/camera", "summary": "Get the aim timeline", "path_parameters": ["project_id"]},
   "getAreaMeasurement": {"method": "GET", "path": "projects/{project_id}/area-measurements/{measurement_id}", "summary": "Get an area measurement", "path_parameters": ["project_id", "measurement_id"]},

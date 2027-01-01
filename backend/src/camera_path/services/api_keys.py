@@ -66,6 +66,7 @@ class ApprovedLocalAgent:
 class AgentKeyPrincipal:
     user_id: str
     allow_destructive: bool
+    key_id: str
 
 
 class ApiKeyService:
@@ -189,7 +190,7 @@ class ApiKeyService:
         if row is None:
             raise self.editor_auth.unauthorized()
         key, user_id = row
-        return AgentKeyPrincipal(user_id, key.allow_destructive)
+        return AgentKeyPrincipal(user_id, key.allow_destructive, key.id)
 
     def _active_key(self, token: str, role: ApiKeyRole):
         if not token.startswith(API_KEY_PREFIX) or len(token) != len(API_KEY_PREFIX) + 43:

@@ -128,6 +128,22 @@ class ProjectTimelineRecord(Base):
     data: Mapped[dict] = mapped_column(JSON, nullable=False)
 
 
+class ProjectDuplicateReceipt(Base):
+    __tablename__ = "project_duplicate_receipts"
+
+    source_id: Mapped[str] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), primary_key=True
+    )
+    actor_id: Mapped[str] = mapped_column(Text, primary_key=True)
+    request_id: Mapped[str] = mapped_column(Text, primary_key=True)
+    source_revision: Mapped[int] = mapped_column(Integer)
+    requested_name: Mapped[str | None] = mapped_column(Text)
+    # Keep a tombstone if the result is deleted: an old retry is not a new copy.
+    copy_id: Mapped[str | None] = mapped_column(
+        ForeignKey("projects.id", ondelete="SET NULL"), index=True
+    )
+
+
 class LegacyChatTurnReceipt(Base):
     __tablename__ = "legacy_chat_turn_receipts"
 

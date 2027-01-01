@@ -109,6 +109,14 @@ export function orvalFetchProposalOnly<T>(
   return fetchResource<T>(url, { ...options, headers }, false, false);
 }
 
+export function orvalFetchForNewProject<T>(
+  url: string,
+  options: RequestInit,
+): Promise<T> {
+  // The URL and If-Match name the source; the response and ETag name the copy.
+  return fetchResource<T>(url, options, false, false);
+}
+
 async function fetchResource<T>(
   url: string,
   options: RequestInit,

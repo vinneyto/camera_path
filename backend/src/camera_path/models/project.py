@@ -4,6 +4,7 @@ from typing import Annotated
 from uuid import UUID
 
 from pydantic import (
+    UUID4,
     AfterValidator,
     BaseModel,
     ConfigDict,
@@ -40,6 +41,8 @@ from camera_path.models.trajectory import (
 from camera_path.models.trajectory_object import TrajectoryObject
 from camera_path.viewport_appearance import ViewportAppearance, ViewportAppearancePatch
 
+PROJECT_NAME_MAX_LENGTH = 128
+
 
 class Project(BaseModel):
     # Persisted, but not part of the legacy aggregate wire contract.
@@ -55,7 +58,9 @@ class Project(BaseModel):
         default_factory=ViewportAppearance, exclude=True
     )
     id: str = Field(default_factory=new_id)
-    name: str = Field(default="Untitled camera path", min_length=1, max_length=128)
+    name: str = Field(
+        default="Untitled camera path", min_length=1, max_length=PROJECT_NAME_MAX_LENGTH
+    )
     revision: int = 0
     anchors: dict[str, Anchor] = Field(default_factory=dict)
     scene_points: dict[str, ScenePoint] = Field(default_factory=dict)
@@ -66,19 +71,33 @@ class Project(BaseModel):
 
 
 class ProjectCreate(BaseModel):
-    name: str = Field(default="Untitled camera path", min_length=1, max_length=128)
+    name: str = Field(
+        default="Untitled camera path", min_length=1, max_length=PROJECT_NAME_MAX_LENGTH
+    )
     timeline_duration_seconds: ProjectDuration | None = Field(
         default=None, description="Start with a seconds timeline and no camera-progress track."
     )
 
 
 class LegacyProjectRename(BaseModel):
-    name: str = Field(min_length=1, max_length=128)
+    name: str = Field(min_length=1, max_length=PROJECT_NAME_MAX_LENGTH)
+
+
+class ProjectDuplicate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    request_id: UUID4 = Field(description="Client-generated UUID; reuse it for the same attempt.")
+    name: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=PROJECT_NAME_MAX_LENGTH,
+        description="Defaults to the saved source name plus ' (copy)', within 128 characters.",
+    )
 
 
 @with_config(ConfigDict(extra="forbid", json_schema_extra={"minProperties": 1}))
 class ProjectUpdate(TypedDict, total=False):
-    name: Annotated[str, Field(min_length=1, max_length=128)]
+    name: Annotated[str, Field(min_length=1, max_length=PROJECT_NAME_MAX_LENGTH)]
     viewport_appearance: ViewportAppearancePatch
 
 

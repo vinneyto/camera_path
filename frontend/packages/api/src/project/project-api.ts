@@ -32,6 +32,24 @@ export const projectApi = {
     rememberProjectRevision(response.data.id, response.data.revision);
     return response.data;
   },
+  duplicate: async ({
+    projectId,
+    revision,
+    requestId,
+  }: {
+    projectId: string;
+    revision: number;
+    requestId: string;
+  }) => {
+    const response = await api.duplicateProject(
+      encodeURIComponent(projectId),
+      { request_id: requestId },
+      { headers: { "If-Match": `"${revision}"` } },
+    );
+    if (response.status !== 201) throw new Error("Could not duplicate project");
+    rememberProjectRevision(response.data.id, response.data.revision);
+    return response.data;
+  },
   delete: async (id: string) => {
     await api.deleteProject(id);
     forgetProjectRevision(id);
