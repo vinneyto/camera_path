@@ -4,6 +4,7 @@ import {
   applyCommentSceneDiff,
   createAnchor,
   createCommentSceneProposal,
+  duplicateProject,
   getProjectCover,
   getProject,
   groupSceneObjects,
@@ -48,12 +49,40 @@ it("lets the session query decide whether a 401 is still authoritative", async (
   );
 });
 
+it("keeps a bound duplicate denial local to the initiating request", async () => {
+  const dispatchEvent = vi.fn();
+  vi.stubGlobal("window", { dispatchEvent });
+  vi.stubGlobal("fetch", async () => Response.json({}, { status: 401 }));
+  const body = { request_id: "stable-attempt" };
+  await expect(
+    duplicateProject(projectId, body, {
+      headers: { "X-Camera-Path-Duplicate-Session": "initiating-session" },
+    }),
+  ).rejects.toMatchObject({ status: 401 });
+  expect(dispatchEvent).not.toHaveBeenCalled();
+  await expect(duplicateProject(projectId, body)).rejects.toMatchObject({
+    status: 401,
+  });
+  expect(dispatchEvent).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ type: "camera-path-auth-expired" }),
+  );
+});
+
 describe("resource revision transport", () => {
-  it("replays a duplicate with the original If-Match and tracks only the copy's ETag", async () => {
+  it("replays a duplicate with the original If-Match without publishing an unaccepted revision", async () => {
     const copyId = "duplicate-result";
-    const attempt = { projectId, revision: 7, requestId: "stable-attempt" };
+    const attempt = {
+      projectId,
+      revision: 7,
+      requestId: "stable-attempt",
+      sessionId: "initiating-session",
+    };
     const endpoint = `/api/v1/projects/${projectId}/duplicate`;
-    const requests: { body: unknown; etag: string | null }[] = [];
+    const requests: {
+      body: unknown;
+      etag: string | null;
+      session: string | null;
+    }[] = [];
     vi.stubGlobal(
       "fetch",
       vi.fn(async (url: string, init: RequestInit) => {
@@ -61,6 +90,9 @@ describe("resource revision transport", () => {
         requests.push({
           body: JSON.parse(String(init.body)),
           etag: new Headers(init.headers).get("If-Match"),
+          session: new Headers(init.headers).get(
+            "X-Camera-Path-Duplicate-Session",
+          ),
         });
         return Response.json(
           { id: copyId, revision: 8 },
@@ -77,12 +109,17 @@ describe("resource revision transport", () => {
         id: copyId,
       });
       expect(getProjectRevision(projectId)).toBeUndefined();
-      expect(getProjectRevision(copyId)).toBe(8);
+      expect(getProjectRevision(copyId)).toBeUndefined();
       rememberProjectRevision(projectId, 20);
       await projectApi.duplicate(attempt);
-      const request = { body: { request_id: "stable-attempt" }, etag: '"7"' };
+      const request = {
+        body: { request_id: "stable-attempt" },
+        etag: '"7"',
+        session: "initiating-session",
+      };
       expect(requests).toEqual([request, request]);
       expect(getProjectRevision(projectId)).toBe(20);
+      expect(getProjectRevision(copyId)).toBeUndefined();
     } finally {
       forgetProjectRevision(copyId);
     }

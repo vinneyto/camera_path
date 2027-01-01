@@ -55,10 +55,11 @@ export function ProjectsContent() {
         projects={query.data?.data ?? []}
         deletingProjectId={deletion.isPending ? deletion.variables : undefined}
         duplicatingProjectId={duplication.projectId}
-        onDuplicate={async (project) => {
+        onDuplicate={(project) => {
           if (!canEdit) return;
-          const copy = await duplication.duplicate(project);
-          if (copy) go(`/projects/${encodeURIComponent(copy.id)}`);
+          void duplication.duplicate(project, (copy) => {
+            go(`/projects/${encodeURIComponent(copy.id)}`);
+          });
         }}
         onDelete={(project) => {
           if (
