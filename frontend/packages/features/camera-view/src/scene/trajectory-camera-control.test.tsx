@@ -173,7 +173,7 @@ function mountCamera(initial = route, allowDesktopLook = false) {
         },
         store.getState().playback.elapsed,
         source ?? undefined,
-        store.getState().playback,
+        { playback: store.getState().playback },
       ),
     createCommentPlacementFrame: () => capture.createCommentPlacementFrame(),
     overlay,

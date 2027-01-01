@@ -34,11 +34,15 @@ export type ReadOrdinaryCommentScope = (
   selection?: object,
 ) => (() => boolean) | false | undefined;
 
-export interface PresentedSceneFrame {
+export type CommentFramePlayback = Pick<
+  CommentPlacementFrame,
+  "playback" | "playbackEpoch"
+>;
+
+export interface PresentedSceneFrame extends CommentFramePlayback {
   sequence: number;
   sceneView: CommentSceneView;
   elapsedSeconds?: number;
-  playback?: PlaybackState;
 }
 
 export type PresentedDesktopCamera = Readonly<{
@@ -254,7 +258,7 @@ export class ViewportFrameCapture {
     view: CommentSceneView | undefined,
     elapsedSeconds?: number,
     cameraSource?: { trajectory: object; isCurrent: () => boolean },
-    playback?: PlaybackState,
+    playback?: CommentFramePlayback,
     desktopCamera?: PresentedDesktopCamera,
   ) {
     if (!this.connection || this.failure !== undefined) return;
@@ -263,7 +267,7 @@ export class ViewportFrameCapture {
     const camera =
       view &&
       desktopCamera &&
-      desktopCamera.playback === playback &&
+      desktopCamera.playback === playback?.playback &&
       desktopCamera.playback.elapsed === elapsedSeconds &&
       desktopCamera.isCurrent()
         ? desktopCamera
@@ -286,7 +290,7 @@ export class ViewportFrameCapture {
           sequence: ++this.sequence,
           sceneView: view,
           ...(elapsedSeconds !== undefined && { elapsedSeconds }),
-          ...(playback && { playback }),
+          ...playback,
         }
       : undefined;
     this.desktopCamera =
@@ -311,6 +315,9 @@ export class ViewportFrameCapture {
       elapsedSeconds: stamp.elapsedSeconds,
       sceneView: this.readView(),
       ...(stamp.playback && { playback: stamp.playback }),
+      ...(stamp.playbackEpoch !== undefined && {
+        playbackEpoch: stamp.playbackEpoch,
+      }),
     };
     this.placements.set(placement, { stamp });
     return placement;

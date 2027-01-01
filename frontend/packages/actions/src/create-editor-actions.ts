@@ -793,6 +793,49 @@ export function createEditorActions(store: EditorStoreApi) {
         };
       }),
     captureCommentSurface,
+    captureMobileCameraCommentContact: () => {
+      const initial = store.getState();
+      const epoch = touchScrollEpoch;
+      function isCurrent(frame?: CommentPlacementFrame) {
+        if (initial.camera.cameraMode !== "trajectory") return true;
+        const state = store.getState();
+        if (
+          state.camera.cameraMode !== "trajectory" ||
+          touchScrollEpoch !== epoch
+        )
+          return false;
+        if (initial.playback.playing) {
+          // A tick (or the scroller's pause) can move the live clock ahead of
+          // the displayed ray. A seek retires that ray even at the same time.
+          return (
+            frame?.playbackEpoch === epoch &&
+            frame.playback?.playing === true &&
+            frame.elapsedSeconds === frame.playback.elapsed
+          );
+        }
+        return (
+          !state.playback.playing &&
+          state.playback === initial.playback &&
+          frame?.elapsedSeconds === state.playback.elapsed &&
+          (!frame.playback || frame.playback === state.playback)
+        );
+      }
+      return {
+        isCurrent,
+        pauseAt(frame?: CommentPlacementFrame) {
+          if (
+            initial.camera.cameraMode !== "trajectory" ||
+            !initial.playback.playing
+          )
+            return;
+          if (!frame?.playback || !isCurrent(frame)) return;
+          const { elapsed, pathPosition } = frame.playback;
+          store.setState({
+            playback: { elapsed, pathPosition, playing: false },
+          });
+        },
+      };
+    },
     capturePausedCameraCommentContact: (
       down?: CommentPlacementFrame,
       presented?: (frame?: CommentPlacementFrame) => boolean,

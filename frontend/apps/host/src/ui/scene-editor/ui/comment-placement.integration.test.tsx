@@ -591,7 +591,15 @@ it.each([
           ndc_depth: "minus_one_to_one",
         };
         const photo = { ...view, pixels: document.createElement("canvas") };
-        frameCapture.recordView(view, elapsed);
+        const { playback } = store.getState();
+        frameCapture.recordView(
+          view,
+          elapsed,
+          undefined,
+          playback.elapsed === elapsed
+            ? { playback, playbackEpoch: actions.getTouchScrollEpoch() }
+            : undefined,
+        );
         frameCapture.recordAdmittedCopy(
           frameCapture.readFrame(),
           () => photo,
@@ -624,6 +632,7 @@ it.each([
           pathPosition: 0,
         })),
       );
+      expect(store.getState().playback.elapsed).toBe(2);
       vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
       await pointer("pointerdown");
       expect(admitted).toHaveBeenCalledTimes(1);
@@ -642,7 +651,7 @@ it.each([
       }
       expect(placement.isCurrent()).toBe(true);
       expect(store.getState().playback).toMatchObject({
-        elapsed: 2,
+        elapsed: 1,
         playing: false,
       });
       expect(store.getState().mobilePointSelection).toBeNull();

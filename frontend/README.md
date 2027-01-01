@@ -95,6 +95,14 @@ repeats only that read and load without applying the proposal again. The header
 trash button deletes that thread, not shared changes linked to other active
 threads or any saved scene changes.
 
+## Mobile Camera View comments
+
+A stationary long press on a model or the visible grid can open a comment
+draft in Camera View. During Play, an admitted contact pauses at the time and
+camera pose of the rendered frame it hit. A timeline seek invalidates an
+unfinished hold and any older frame: touch again after the new frame appears.
+Placement does not save a comment until you send it.
+
 ## Comment annotations
 
 The **Screenshot** camera button in an ordinary comment composer freezes the

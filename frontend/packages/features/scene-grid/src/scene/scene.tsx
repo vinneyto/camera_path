@@ -1,5 +1,6 @@
 "use client";
 import {
+  useCameraState,
   useEditorTool,
   usePlaybackState,
   useSceneInteraction,
@@ -16,16 +17,22 @@ export function SceneGrid() {
   const services = useSceneServices();
   const events = useSurfaceEvents();
   const mobile = useMobileScene();
+  const { cameraMode } = useCameraState();
   const { groupPath } = useSceneInteraction();
   const { playing } = usePlaybackState();
-  const commentPlacement =
-    activeTool === "comment" ||
-    (mobile && services.canEdit && !playing && activeTool === null);
+  const mobilePlacement =
+    mobile && services.canEdit && !playing && activeTool === null;
+  const commentPlacement = activeTool === "comment" || mobilePlacement;
   return preferences.showGrid ? (
     <SceneGridView
       dark={services.dark}
       interactive={
-        services.interactive && (commentPlacement || activeTool === "cloud")
+        (services.interactive &&
+          (commentPlacement || activeTool === "cloud")) ||
+        (cameraMode === "trajectory" &&
+          mobilePlacement &&
+          !services.capturePresentation &&
+          !services.applyHandoff)
       }
       // In group focus, a comment must hit a saved part. Empty space (including
       // where an exploded part used to be) is not a group contact.

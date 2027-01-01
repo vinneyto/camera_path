@@ -378,7 +378,7 @@ function setup({
       readSceneFrameMetadata(canvas, new PerspectiveCamera()),
       playback.elapsed,
       undefined,
-      playback,
+      { playback },
     );
   }
   const groupRenderer = new ViewportFrameCapture();

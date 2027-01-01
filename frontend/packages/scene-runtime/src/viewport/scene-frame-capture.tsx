@@ -22,9 +22,9 @@ import type {
   ViewportTimelineFrame,
   ViewportTimelineSource,
 } from "./viewport-timeline-frame";
-import type { PlaybackState } from "@camera-path/types/editor-state";
 import type { ScenePresentation } from "@camera-path/store/editor-store";
 import type {
+  CommentFramePlayback,
   CommentFrameScope,
   PresentedDesktopCamera,
   ReadOrdinaryCommentScope,
@@ -85,7 +85,7 @@ export function SceneFrameCapture({
   ) => boolean;
   readCommentScope?: (selection?: object) => CommentFrameScope | undefined;
   readCommentElapsed?: () => number | undefined;
-  readCommentPlayback?: () => PlaybackState;
+  readCommentPlayback?: () => CommentFramePlayback;
   readDesktopCommentCamera?: () => PresentedDesktopCamera | undefined;
   /** Retain the exact comparison for timed placement without native tracks. */
   retainComparisonPlacementPhoto?: () => boolean;
@@ -156,7 +156,7 @@ export function SceneFrameCapture({
     visibility?: EffectiveVisibility;
     timelineSource?: ViewportTimelineSource;
     commentElapsed?: number;
-    commentPlayback?: PlaybackState;
+    commentPlayback?: CommentFramePlayback;
     desktopCamera?: PresentedDesktopCamera;
     pixelsReadyFor?: ReadyPixels;
     readyHandoff?: ScenePresentation;
@@ -467,7 +467,10 @@ export function SceneFrameCapture({
           !presented.captureOnly && trajectory && isCameraSourceCurrent
             ? { trajectory, isCurrent: isCameraSourceCurrent }
             : undefined,
-          presented.commentPlayback,
+          // A capture-only draw does not own the active-Play touch handoff.
+          presented.captureOnly
+            ? { playback: presented.commentPlayback?.playback }
+            : presented.commentPlayback,
           presented.captureOnly ? undefined : presented.desktopCamera,
         );
       } else frameCapture.clearCameraSource();

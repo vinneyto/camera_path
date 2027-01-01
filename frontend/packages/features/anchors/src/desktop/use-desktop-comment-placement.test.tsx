@@ -344,12 +344,18 @@ it("admits Camera View taps only from one presented view and one clock contact",
   function draw(view: CommentSceneView, elapsed: number) {
     rayView = view;
     const playback = store.getState().playback;
-    capture.recordView(view, elapsed, undefined, playback, {
-      trajectory,
-      playback,
-      sourceEpoch,
-      isCurrent: () => store.getState().playback === playback,
-    });
+    capture.recordView(
+      view,
+      elapsed,
+      undefined,
+      { playback },
+      {
+        trajectory,
+        playback,
+        sourceEpoch,
+        isCurrent: () => store.getState().playback === playback,
+      },
+    );
   }
   const hit = { ...meshHit, sceneObjectId: "model", placementRevision: 5 };
   act(() => {
