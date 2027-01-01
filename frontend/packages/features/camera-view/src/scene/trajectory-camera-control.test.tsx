@@ -9,6 +9,7 @@ import { useLayoutEffect } from "react";
 import { Euler, PerspectiveCamera, Quaternion, Vector3 } from "three";
 import { afterEach, expect, it, vi } from "vitest";
 import { TrajectoryPoseProvider } from "@camera-path/scene-runtime/viewport/trajectory-pose-provider";
+import type { ViewportFrameCapture } from "@camera-path/scene-runtime/viewport/viewport-frame-capture";
 import type { SceneEvents } from "@camera-path/scene-runtime/viewport/scene-events";
 import {
   ViewportProvider,
@@ -29,22 +30,26 @@ const tick = vi.hoisted(() => ({
   canvas: null as HTMLCanvasElement | null,
   callbacks: new Map<number, () => void>(),
 }));
-vi.mock("@react-three/fiber", () => ({
-  useThree: (
-    select: (state: {
-      camera: PerspectiveCamera | null;
-      gl: { domElement: HTMLCanvasElement | null };
-    }) => unknown,
-  ) => select({ camera: tick.camera, gl: { domElement: tick.canvas } }),
-  useFrame: (frame: () => void, priority: number) => {
-    useLayoutEffect(() => {
-      tick.callbacks.set(priority, frame);
-      return () => {
-        tick.callbacks.delete(priority);
-      };
-    }, [frame, priority]);
-  },
-}));
+vi.mock("@react-three/fiber", () => {
+  const get = () => ({ camera: tick.camera });
+  return {
+    useThree: (
+      select: (state: {
+        camera: PerspectiveCamera | null;
+        gl: { domElement: HTMLCanvasElement | null };
+        get: typeof get;
+      }) => unknown,
+    ) => select({ camera: tick.camera, gl: { domElement: tick.canvas }, get }),
+    useFrame: (frame: () => void, priority: number) => {
+      useLayoutEffect(() => {
+        tick.callbacks.set(priority, frame);
+        return () => {
+          tick.callbacks.delete(priority);
+        };
+      }, [frame, priority]);
+    },
+  };
+});
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
@@ -89,11 +94,22 @@ function mountCamera(initial = route, allowDesktopLook = false) {
   };
   tick.canvas = canvas();
   let events: SceneEvents;
+  let capture: ViewportFrameCapture;
   function CaptureEvents() {
-    const { events: mountedEvents } = useViewportServices();
+    const { events: mountedEvents, frameCapture } = useViewportServices();
+    const mountedCanvas = tick.canvas!;
     useLayoutEffect(() => {
       events = mountedEvents;
-    }, [mountedEvents]);
+      capture = frameCapture;
+      return frameCapture.connect(
+        () => {},
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        mountedCanvas,
+      );
+    }, [mountedEvents, frameCapture, mountedCanvas]);
     return null;
   }
   const pose = () => ({
@@ -120,6 +136,7 @@ function mountCamera(initial = route, allowDesktopLook = false) {
       </EditorActionsProvider>
     </EditorStoreProvider>
   );
+  let committedTrajectory = initial;
   const mount = render(view(initial, true), { container });
   const frame = () => {
     tick.callbacks.get(-2)?.();
@@ -132,6 +149,33 @@ function mountCamera(initial = route, allowDesktopLook = false) {
     manual,
     pose,
     frame,
+    present: (
+      wrong = false,
+      source: NonNullable<
+        Parameters<ViewportFrameCapture["recordView"]>[2]
+      > | null = {
+        trajectory: committedTrajectory,
+        isCurrent: () => true,
+      },
+    ) =>
+      capture.recordView(
+        {
+          version: 1,
+          css_width: 800,
+          css_height: 400,
+          raster_width: 800,
+          raster_height: 400,
+          view_matrix: wrong
+            ? new Array(16).fill(0)
+            : camera.matrixWorldInverse.toArray(),
+          projection_matrix: camera.projectionMatrix.toArray(),
+          ndc_depth: "minus_one_to_one",
+        },
+        store.getState().playback.elapsed,
+        source ?? undefined,
+        store.getState().playback,
+      ),
+    createCommentPlacementFrame: () => capture.createCommentPlacementFrame(),
     overlay,
     surface,
     get events() {
@@ -147,11 +191,14 @@ function mountCamera(initial = route, allowDesktopLook = false) {
       const previous = tick.canvas!;
       tick.canvas = canvas();
       camera = tick.camera = new PerspectiveCamera();
+      committedTrajectory = next;
       mount.rerender(view(next, true));
       return previous;
     },
-    update: (trajectory: CompiledTrajectory, active = true) =>
-      mount.rerender(view(trajectory, active)),
+    update: (trajectory: CompiledTrajectory, active = true) => {
+      committedTrajectory = trajectory;
+      mount.rerender(view(trajectory, active));
+    },
     seek: (elapsed: number) => {
       store.setState((state) => ({ playback: { ...state.playback, elapsed } }));
       return frame();
@@ -791,6 +838,311 @@ it("keeps the looked-around heading while a modifier-owned desktop comment is co
   expect(frame().orientation).not.toEqual(looked.orientation);
 });
 
+it.each([route, nativeRoute])(
+  "flies from the visible pose, holds seconds, and returns exactly before playing ($timeline.camera_progress)",
+  async (trajectory) => {
+    const { actions, canvas, store, frame, seek, present } = mountCamera(
+      trajectory,
+      true,
+    );
+    const clock = getProjectClock(trajectory);
+    const now = vi.spyOn(performance, "now").mockReturnValue(0);
+    const authored = seek(2);
+    present();
+    drag(canvas);
+    const looked = frame();
+    const before = store.getState().playback;
+    fireEvent.keyDown(window, { key: "w" });
+    now.mockReturnValue(100);
+    const moved = frame();
+    const forward = new Vector3(0, 0, -0.2).applyQuaternion(
+      new Quaternion(...looked.orientation),
+    );
+    expect(
+      new Vector3(...moved.position).distanceTo(
+        new Vector3(...looked.position).add(forward),
+      ),
+    ).toBeLessThan(1e-7);
+    fireEvent.keyUp(window, { key: "w" });
+    now.mockReturnValue(200);
+    expect(frame()).toEqual(moved);
+    // Mouse look remains available; A strafes in the new visual basis.
+    drag(canvas);
+    const rotated = frame();
+    expect(rotated.orientation).not.toEqual(moved.orientation);
+    fireEvent.keyDown(window, { key: "a" });
+    now.mockReturnValue(300);
+    const strafed = frame();
+    expect(
+      new Vector3(...strafed.position).distanceTo(
+        new Vector3(...moved.position).add(
+          new Vector3(-0.2, 0, 0).applyQuaternion(
+            new Quaternion(...rotated.orientation),
+          ),
+        ),
+      ),
+    ).toBeLessThan(1e-7);
+    fireEvent.blur(window);
+    now.mockReturnValue(400);
+    expect(frame()).toEqual(strafed);
+    act(() => actions.setPlaybackFrame(clock.frameAt(3)));
+    expect(
+      actions.scrollTouchCamera(
+        actions.getTouchScrollEpoch(),
+        clock.frameAt(4),
+      ),
+    ).toBe(false);
+    expect(store.getState().playback).toBe(before);
+
+    act(() => actions.setPlaying(true));
+    expect(store.getState().playback).toBe(before);
+    expect(frame()).toEqual(strafed);
+    now.mockReturnValue(575);
+    const halfway = frame();
+    expect(
+      new Vector3(...halfway.position).distanceTo(
+        new Vector3(...strafed.position).lerp(
+          new Vector3(...authored.position),
+          0.5,
+        ),
+      ),
+    ).toBeLessThan(1e-7);
+    expect(
+      new Quaternion(...halfway.orientation).angleTo(
+        new Quaternion(...strafed.orientation).slerp(
+          new Quaternion(...authored.orientation),
+          0.5,
+        ),
+      ),
+    ).toBeLessThan(1e-6);
+    expect(store.getState().playback).toBe(before);
+
+    now.mockReturnValue(750);
+    const settled = frame();
+    expect(
+      new Vector3(...settled.position).distanceTo(
+        new Vector3(...authored.position),
+      ),
+    ).toBeLessThan(1e-7);
+    expect(
+      new Quaternion(...settled.orientation).angleTo(
+        new Quaternion(...authored.orientation),
+      ),
+    ).toBeLessThan(1e-6);
+    expect(store.getState().playback).toBe(before);
+    // A completed interpolation is not a submitted frame.
+    await act(async () => {});
+    expect(store.getState().playback.playing).toBe(false);
+    await act(async () => present(true));
+    expect(store.getState().playback.playing).toBe(false);
+    frame();
+    await act(async () => present());
+    expect(store.getState().playback.playing).toBe(true);
+    expect(store.getState().playback.elapsed).toBe(2);
+    act(() => actions.advancePlayback(0.1, clock.duration, clock.frameAt));
+    expect(frame().position).toEqual(
+      createProjectTimeline(trajectory).poseAt(2.1)!.position.toArray(),
+    );
+  },
+);
+
+it.each([
+  "camera replaced before commit",
+  "trajectory changed after the draw",
+  "After changed before the draw",
+  "different trajectory with the same pose",
+  "source-less fallback",
+  "a stale receipt followed by a newer draw of the wrong pose",
+] as const)("keeps flight return paused for %s", async (reason) => {
+  const { actions, canvas, store, frame, seek, present, camera } = mountCamera(
+    nativeRoute,
+    true,
+  );
+  const now = vi.spyOn(performance, "now").mockReturnValue(0);
+  const authored = seek(2);
+  present();
+  fireEvent.pointerMove(canvas, { ...mouse, buttons: 0 });
+  fireEvent.keyDown(window, { code: "KeyW", key: "w" });
+  now.mockReturnValue(100);
+  expect(frame().position).not.toEqual(authored.position);
+  const paused = store.getState().playback;
+  act(() => actions.setPlaying(true));
+  frame();
+  now.mockReturnValue(500);
+  expect(frame().position).toEqual(authored.position);
+  let sourceCurrent = true;
+  await act(async () => {
+    if (reason === "camera replaced before commit")
+      tick.camera = camera.clone();
+    if (reason === "After changed before the draw") sourceCurrent = false;
+    present(
+      false,
+      reason === "source-less fallback" ||
+        reason === "a stale receipt followed by a newer draw of the wrong pose"
+        ? null
+        : {
+            trajectory:
+              reason === "different trajectory with the same pose"
+                ? { ...nativeRoute }
+                : nativeRoute,
+            isCurrent: () => sourceCurrent,
+          },
+    );
+    if (reason === "trajectory changed after the draw") sourceCurrent = false;
+    if (reason === "a stale receipt followed by a newer draw of the wrong pose")
+      present(true);
+  });
+  expect(store.getState().playback).toBe(paused);
+
+  tick.camera = camera;
+  frame();
+  await act(async () => present());
+  expect(store.getState().playback.playing).toBe(true);
+  expect(store.getState().playback.elapsed).toBe(2);
+});
+
+it("ignores editable, modal, and competing-tool keys and retires held flight on mode exit", () => {
+  const { actions, canvas, surface, frame, seek } = mountCamera(route, true);
+  const now = vi.spyOn(performance, "now").mockReturnValue(0);
+  const authored = seek(2);
+  fireEvent.pointerMove(canvas, { ...mouse, buttons: 0 });
+  const input = document.createElement("textarea");
+  surface.append(input);
+  input.focus();
+  fireEvent.keyDown(input, { key: "w" });
+  now.mockReturnValue(100);
+  expect(frame()).toEqual(authored);
+  input.blur();
+  const modal = document.createElement("div");
+  modal.setAttribute("aria-modal", "true");
+  surface.append(modal);
+  fireEvent.keyDown(window, { key: "w" });
+  now.mockReturnValue(200);
+  expect(frame()).toEqual(authored);
+  modal.remove();
+  act(() =>
+    actions.setActiveTool("comment", { commentPlacementModifier: "Control" }),
+  );
+  fireEvent.keyDown(window, { key: "w" });
+  now.mockReturnValue(300);
+  expect(frame()).toEqual(authored);
+  act(() => actions.setActiveTool(null));
+  fireEvent.keyDown(window, { key: "w" });
+  now.mockReturnValue(400);
+  expect(frame().position).not.toEqual(authored.position);
+  input.focus();
+  const held = frame();
+  now.mockReturnValue(500);
+  expect(frame()).toEqual(held);
+  act(() => actions.setCameraMode("orbit"));
+  expect(frame()).toEqual(authored);
+  act(() => actions.setCameraMode("trajectory"));
+  input.blur();
+  now.mockReturnValue(600);
+  expect(frame()).toEqual(authored);
+  input.remove();
+});
+
+it.each([false, true])(
+  "returns from a legacy wheel override to the authored target; one Play handles end-of-timeline restart (restart=%s)",
+  async (restart) => {
+    const { actions, canvas, store, frame, seek, present } = mountCamera(
+      route,
+      true,
+    );
+    const clock = getProjectClock(route);
+    const time = restart ? clock.duration : 2;
+    const targetTime = restart ? 0 : time;
+    const target = createProjectTimeline(route).poseAt(targetTime)!;
+    const now = vi.spyOn(performance, "now").mockReturnValue(0);
+    seek(time);
+    expect(
+      actions.scrollTouchCamera(
+        actions.getTouchScrollEpoch(),
+        { elapsed: time, pathPosition: 0.25 },
+        {
+          projectId: route.project_id,
+          revision: route.revision,
+          progress: 0.25,
+        },
+      ),
+    ).toBe(true);
+    const manual = frame();
+    expect(manual.position).not.toEqual(target.position.toArray());
+    present();
+    fireEvent.pointerMove(canvas, { ...mouse, buttons: 0 });
+    fireEvent.keyDown(window, { code: "KeyW", key: "w" });
+    now.mockReturnValue(100);
+    const flown = frame();
+    fireEvent.keyUp(window, { code: "KeyW", key: "∑", altKey: true });
+    now.mockReturnValue(200);
+    expect(frame()).toEqual(flown);
+    act(() => actions.setPlaying(true, restart ? clock.frameAt(0) : undefined));
+    expect(frame()).toEqual(flown);
+    now.mockReturnValue(550);
+    const final = frame();
+    expect(final.position).toEqual(target.position.toArray());
+    expect(
+      new Quaternion(...final.orientation).angleTo(target.quaternion),
+    ).toBeLessThan(1e-7);
+    expect(store.getState().playback.elapsed).toBe(time);
+    expect(store.getState().playback.playing).toBe(false);
+    await act(async () => present());
+    expect(store.getState().playback.playing).toBe(true);
+    expect(store.getState().playback.elapsed).toBe(targetTime);
+    expect(frame().position).toEqual(final.position);
+  },
+);
+
+it("freezes an in-progress return under an opened comment and never starts the clock from its late frame", async () => {
+  const {
+    actions,
+    canvas,
+    store,
+    frame,
+    seek,
+    present,
+    createCommentPlacementFrame,
+  } = mountCamera(nativeRoute, true);
+  const now = vi.spyOn(performance, "now").mockReturnValue(0);
+  seek(2);
+  present();
+  fireEvent.pointerMove(canvas, { ...mouse, buttons: 0 });
+  fireEvent.keyDown(window, { code: "KeyW", key: "w" });
+  now.mockReturnValue(100);
+  frame();
+  act(() => actions.setPlaying(true));
+  frame();
+  now.mockReturnValue(200);
+  const halfway = frame();
+  act(() =>
+    actions.setActiveTool("comment", { commentPlacementModifier: "Control" }),
+  );
+  present();
+  const placementFrame = createCommentPlacementFrame();
+  expect(placementFrame?.elapsedSeconds).toBe(2);
+  const contact = actions.capturePausedCameraCommentContact(
+    placementFrame,
+    (frame) => frame === placementFrame,
+  );
+  expect(contact).toBeDefined();
+  act(() =>
+    actions.selectDesktopComment(
+      {
+        kind: "surface",
+        placementFrame,
+        hit: { position: [0, 0, 0], normal: null, sceneObjectId: "box" },
+      },
+      { contact },
+    ),
+  );
+  expect(store.getState().desktopCommentDraft).not.toBeNull();
+  now.mockReturnValue(1000);
+  expect(frame()).toEqual(halfway);
+  await act(async () => present());
+  expect(store.getState().playback.playing).toBe(false);
+  expect(store.getState().playback.elapsed).toBe(2);
+});
 it("does not reset or restart a wheel-return merely by pressing and releasing the placement modifier", () => {
   const { actions, canvas, frame, seek, events } = mountCamera(route, true);
   const now = vi.spyOn(performance, "now").mockReturnValue(0);

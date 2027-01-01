@@ -384,6 +384,7 @@ it.each([
   ["mesh bounds", "held-visibility", undefined],
   ["mesh bounds", "playing-visibility", undefined],
   ["default", "wheel-camera-split", undefined],
+  ["default", "saved-camera-replacement", undefined],
   ["mesh bounds", "desktop-old-mode", undefined],
   ["mesh bounds", "desktop-mode-round-trip", undefined],
   ["mesh bounds", "desktop-split-before-down", undefined],
@@ -629,6 +630,7 @@ it.each([
       (playing ||
         desktopContact ||
         ending === "wheel-camera-split" ||
+        ending === "saved-camera-replacement" ||
         ending.startsWith("held-")) &&
       ending !== "held-matrix-loading"
         ? putRoute(7, ending === "held-matrix-empty" ? 0 : 14)
@@ -656,6 +658,25 @@ it.each([
       expect(store.getState().pendingScenePreview?.presentation).toBe(preview);
       expect(preview.objects[0]?.download_url).toBe("/lease-old");
       expect(output.dataset.file).toBe("file");
+
+      if (ending === "saved-camera-replacement") {
+        const readCamera = () => captureInputs.mock.lastCall?.[0];
+        act(() => store.setState({ pendingScenePreview: null }));
+        await waitFor(() => expect(readCamera()?.after).toBeUndefined());
+        const old = readCamera()!;
+        expect(old.trajectory?.revision).toBe(7);
+        expect(old.isCameraSourceCurrent?.()).toBe(true);
+        act(() => {
+          putRoute(7, 14, 8);
+          expect(readCamera()).toBe(old);
+          expect(old.isCameraSourceCurrent?.()).toBe(false);
+        });
+        await waitFor(() =>
+          expect(readCamera()?.trajectory?.position_segments[0]?.p0[2]).toBe(8),
+        );
+        expect(readCamera()?.isCameraSourceCurrent?.()).toBe(true);
+        return;
+      }
 
       if (ending === "wheel-camera-split") {
         const readCamera = () => captureInputs.mock.lastCall?.[0];

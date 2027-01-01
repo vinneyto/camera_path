@@ -7,7 +7,7 @@ import {
   type CompiledTrajectory,
 } from "@camera-path/trajectory-math";
 import { useFrame } from "@react-three/fiber";
-import type { Quaternion } from "three";
+import type { Quaternion, Vector3 } from "three";
 import {
   createContext,
   useContext,
@@ -25,13 +25,15 @@ interface TrajectoryCameraDrive {
   elapsed: number;
   moving: { pose: TrajectoryPose; aimBasis: Quaternion } | null;
   localOrientation: CameraOrientation | null;
-  nativeRotation?: Quaternion | null;
+  nativeRotationAt?: (position: Vector3) => Quaternion | null;
   fov?: number | null;
 }
 interface TrajectoryCameraInput {
   isAllowed: () => boolean;
   canStartLook: () => boolean;
+  canStartFlight: () => boolean;
   hasDesktopCommentDraft: () => boolean;
+  hasOpenComment: () => boolean;
   observe: (
     listener: (
       next: PlaybackState,
@@ -72,10 +74,22 @@ export function TrajectoryPoseProvider({
       admitsLook(state) &&
       state.tool.activeTool === null &&
       !state.desktopCommentDraft;
+    const canStartFlight = (state: ReturnType<typeof store.getState>) =>
+      canStartLook(state) &&
+      !state.mobilePointSelection &&
+      state.sceneInteraction.selectedTarget?.kind !== "comment";
     return {
+      canStartFlight: () => canStartFlight(store.getState()),
+      hasDesktopCommentDraft: () => !!store.getState().desktopCommentDraft,
+      hasOpenComment: () => {
+        const state = store.getState();
+        return (
+          !!state.desktopCommentDraft ||
+          state.sceneInteraction.selectedTarget?.kind === "comment"
+        );
+      },
       isAllowed: () => admitsLook(store.getState()),
       canStartLook: () => canStartLook(store.getState()),
-      hasDesktopCommentDraft: () => !!store.getState().desktopCommentDraft,
       observe(listener) {
         const current = store.getState();
         listener(current.playback, current.playback, admitsLook(current));
@@ -85,7 +99,10 @@ export function TrajectoryPoseProvider({
             state.playback !== previous.playback ||
             allowed !== admitsLook(previous) ||
             canStartLook(state) !== canStartLook(previous) ||
-            state.desktopCommentDraft !== previous.desktopCommentDraft
+            canStartFlight(state) !== canStartFlight(previous) ||
+            state.desktopCommentDraft !== previous.desktopCommentDraft ||
+            state.sceneInteraction.selectedTarget?.kind !==
+              previous.sceneInteraction.selectedTarget?.kind
           )
             listener(state.playback, previous.playback, allowed);
         });
@@ -109,7 +126,7 @@ export function TrajectoryPoseProvider({
         : null,
     [trajectory],
   );
-  useFrame((state) => {
+  useFrame(() => {
     const { camera, playback } = store.getState();
     const {
       pose: value,
@@ -133,10 +150,10 @@ export function TrajectoryPoseProvider({
           ? { pose: pose.current, aimBasis: value.aimBasis }
           : null,
       localOrientation,
-      nativeRotation:
+      nativeRotationAt:
         value || !trajectory?.timeline?.camera_orientation
-          ? null
-          : timeline.nativeRotationAt(playback.elapsed, state.camera.position),
+          ? undefined
+          : (position) => timeline.nativeRotationAt(playback.elapsed, position),
       fov,
     };
   }, -2);
