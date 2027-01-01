@@ -224,6 +224,7 @@ def test_duplicate_project_menu_recovery_and_saved_playback(production_browser_s
                 }
             ],
             "visibility_tracks": [
+                hide("placement", left, 5.25),
                 hide("group", outer, 5.5),
                 hide("distance_measurement", distance["id"], 6),
             ],

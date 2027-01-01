@@ -306,6 +306,7 @@ try {
     await play.waitFor();
 
     const moved = await sample(label, "camera-slid", 5.1);
+    const placementHidden = await sample(label, "placement-hidden", 5.35);
     const groupHidden = await sample(label, "group-hidden", 5.75);
     const measurementHidden = await sample(label, "measurement-hidden", 6.25);
     assert.ok(
@@ -318,6 +319,15 @@ try {
         ({ count }) => count > 300,
       ),
       `${label}: both nested placements and their outer sibling must render before Hide`,
+    );
+    assert.ok(
+      placementHidden.pixels.left.count < 25 &&
+        [
+          placementHidden.pixels.right,
+          placementHidden.pixels.blue,
+          placementHidden.pixels.green,
+        ].every(({ count }) => count > 300),
+      `${label}: the direct placement key must hide only the left shared-file instance`,
     );
     for (const { pixels } of [groupHidden, measurementHidden]) {
       assert.ok(
@@ -373,15 +383,21 @@ try {
   await page.goto(origin, { waitUntil: "domcontentloaded" });
   // The create field is only visible after the app accepts the editor session.
   await page.getByRole("textbox", { name: "Project name" }).waitFor();
-  async function duplicateFromMenu() {
+  async function duplicateFromMenu(captureMenu = false) {
     await page
       .getByRole("link", { name: source.name, exact: true })
       .click({ button: "right" });
-    await page
-      .getByRole("menuitem", { name: "Duplicate project", exact: true })
-      .click();
+    const duplicate = page.getByRole("menuitem", {
+      name: "Duplicate project",
+      exact: true,
+    });
+    if (captureMenu) {
+      await duplicate.waitFor();
+      await page.screenshot({ path: join(artifacts, "duplicate-menu.png") });
+    }
+    await duplicate.click();
   }
-  await duplicateFromMenu();
+  await duplicateFromMenu(true);
   await page
     .getByRole("alert")
     .filter({ hasText: /Could not confirm the project copy/ })
@@ -402,7 +418,7 @@ try {
     assert.equal(a.badgeVisible, b.badgeVisible);
   }
   console.log(
-    "Editor menu and lost-response reload opened one copy; seven paused WebGL snapshots and authored Play matched.",
+    `Editor menu and lost-response reload opened one copy; ${Object.keys(evidence.samples.source).length} paused WebGL snapshots and authored Play matched.`,
   );
 } finally {
   await writeFile(
