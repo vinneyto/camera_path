@@ -6,13 +6,15 @@ import subprocess
 
 import pytest
 from conftest import ROOT
+from test_desktop_camera_view_comment_browser import seed_overlay_wheel_targets
 
 
 @pytest.mark.skipif(
     os.environ.get("CP_TEST_CAMERA_WHEEL_SETTINGS") != "1", reason="requires Chromium"
 )
-def test_camera_view_wheel_settings_browser(editor):
-    project = editor.project("Wheel preference fixture")
+@pytest.mark.parametrize("route", ["native", "legacy"])
+def test_camera_view_wheel_settings_browser(editor, route):
+    project = editor.project(f"Wheel preference fixture — {route}")
     object_id = project.mutate(
         "POST",
         "/scene-objects",
@@ -23,40 +25,59 @@ def test_camera_view_wheel_settings_browser(editor):
             "primitive": json.dumps({"type": "cube", "color": "#4ecd85"}),
         },
     ).json()["id"]
-    project.mutate(
-        "PATCH",
-        "/timeline",
-        json={
-            "duration_seconds": 4,
-            "camera_position": {
-                "kind": "camera_position",
-                "keys": [
-                    {
-                        "id": "start",
-                        "time_seconds": 0,
-                        "value": {"kind": "world", "position": [0, 1, 6]},
-                    },
-                    {
-                        "id": "end",
-                        "time_seconds": 4,
-                        "value": {"kind": "world", "position": [0, 1, 4]},
-                    },
-                ],
+    if route == "native":
+        project.mutate(
+            "PATCH",
+            "/timeline",
+            json={
+                "duration_seconds": 4,
+                "camera_position": {
+                    "kind": "camera_position",
+                    "keys": [
+                        {
+                            "id": "start",
+                            "time_seconds": 0,
+                            "value": {"kind": "world", "position": [0, 1, 6]},
+                        },
+                        {
+                            "id": "end",
+                            "time_seconds": 4,
+                            "value": {"kind": "world", "position": [0, 1, 4]},
+                        },
+                    ],
+                },
+                "camera_orientation": {
+                    "kind": "camera_orientation",
+                    "keys": [
+                        {
+                            "id": "front",
+                            "time_seconds": 0,
+                            "value": {"kind": "quaternion", "quaternion": [0, 0, 0, 1]},
+                        },
+                    ],
+                },
             },
-            "camera_orientation": {
-                "kind": "camera_orientation",
-                "keys": [
-                    {
-                        "id": "front",
-                        "time_seconds": 0,
-                        "value": {"kind": "quaternion", "quaternion": [0, 0, 0, 1]},
-                    },
-                ],
-            },
-        },
-    )
+        )
+    else:
+        # Two metres at 0.5 m/s, with a four-second legacy clock and follow-path aim.
+        ids = [
+            project.mutate(
+                "POST",
+                "/anchors",
+                201,
+                json={"label": str(z), "surface_position": [0, 1, z], "lift": 0},
+            ).json()["id"]
+            for z in (6, 4)
+        ]
+        project.mutate("POST", "/segments/spline", 201, json={"anchor_ids": ids})
+        project.mutate("PATCH", "/motion", json={"default_speed": 0.5})
+        project.mutate("PATCH", "/timeline", json={"duration_seconds": 4})
     compiled = project.get("/trajectory/compiled").json()
-    assert not compiled["position_segments"]
+    assert bool(compiled["position_segments"]) == (route == "legacy")
+    assert compiled["timeline"]["duration_seconds"] == 4
+    assert bool(compiled["timeline"].get("camera_position")) == (route == "native")
+    # Reuse #559's physical overlay and scroll-ownership setup for the native case.
+    wheel = seed_overlay_wheel_targets(project) if route == "native" else None
     revision = project.get().headers["etag"]
     subprocess.run(
         ["node", "scripts/camera-view-wheel-settings-browser.mjs"],
@@ -67,7 +88,13 @@ def test_camera_view_wheel_settings_browser(editor):
             **os.environ,
             "CP_CAMERA_WHEEL_TOKEN": editor.token,
             "CP_CAMERA_WHEEL_CONFIG": json.dumps(
-                {"backend": editor.url, "project": project.id, "id": object_id}
+                {
+                    "backend": editor.url,
+                    "project": project.id,
+                    "id": object_id,
+                    "route": route,
+                    "wheel": wheel,
+                }
             ),
         },
     )

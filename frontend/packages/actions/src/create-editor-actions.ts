@@ -492,6 +492,13 @@ export function createEditorActions(store: EditorStoreApi) {
         groupPath,
       });
     },
+    observeCameraMode: (observe: (mode: CameraMode) => void) => {
+      observe(store.getState().camera.cameraMode);
+      return store.subscribe((state, previous) => {
+        const mode = state.camera.cameraMode;
+        if (mode !== previous.camera.cameraMode) observe(mode);
+      });
+    },
     setCameraMode: (cameraMode: CameraMode) =>
       store.setState((state) => {
         if (state.sceneReview) return state;

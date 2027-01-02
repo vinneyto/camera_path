@@ -75,6 +75,7 @@ export class ViewportFrameCapture {
   };
   private connection?: {
     canvas?: HTMLCanvasElement;
+    readHtmlTarget?: () => HTMLElement | null;
     invalidate: () => void;
     readError?: () => string | undefined;
     readCommentScope?: (selection?: object) => CommentFrameScope | undefined;
@@ -173,11 +174,13 @@ export class ViewportFrameCapture {
     requiresTimelineCaptureGuard?: () => boolean,
     canvas?: HTMLCanvasElement,
     readCommentRayView?: () => CommentSceneView | undefined,
+    readHtmlTarget?: () => HTMLElement | null,
   ) {
     this.connection?.disconnect();
     this.failure = undefined;
     const connection = {
       canvas,
+      readHtmlTarget,
       invalidate,
       readError,
       readCommentScope,
@@ -202,6 +205,13 @@ export class ViewportFrameCapture {
 
   ownsRenderer(disconnect: () => void) {
     return this.connection?.disconnect === disconnect;
+  }
+
+  /** DOM ownership only; input still needs the exact presented-source check. */
+  readRendererInput() {
+    const canvas = this.connection?.canvas;
+    const htmlTarget = this.connection?.readHtmlTarget?.();
+    if (canvas && htmlTarget?.contains(canvas)) return { canvas, htmlTarget };
   }
 
   /** Check the mounted renderer even between presentation or loss events. */

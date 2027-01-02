@@ -6,6 +6,7 @@ import {
 import { getGetCompiledTrajectoryQueryKey } from "@camera-path/api/client/generated/client";
 import { AuthProvider } from "@camera-path/api/identity/auth-provider";
 import { editorSessionQueryKey } from "@camera-path/api/identity/editor-session-query-key";
+import { CameraViewScene } from "@camera-path/feature-camera-view/scene/scene";
 import {
   createEditorStore,
   EditorStoreProvider,
@@ -25,14 +26,75 @@ import type { CompiledTrajectory } from "@camera-path/types/trajectory";
 import type { MobilePointSelection } from "@camera-path/types/editor-state";
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { useLayoutEffect, useRef } from "react";
+import {
+  useEffect,
+  useImperativeHandle,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type Ref,
+} from "react";
+import { PerspectiveCamera } from "three";
+import { OrbitControls } from "three-stdlib";
 import { afterEach, expect, it, vi } from "vitest";
 import { TouchCameraSceneSurface } from "./touch-camera-scene-surface";
 
 let trajectory: CompiledTrajectory;
 let mobile: boolean;
+let mountedOrbit: OrbitControls;
 vi.mock("@camera-path/scene-runtime/viewport/use-mobile-scene", () => ({
   useMobileScene: () => mobile,
+}));
+vi.mock("@camera-path/scene-runtime/viewport/scene-services-provider", () => ({
+  useSceneServices: () => orbitServices,
+}));
+const orbitServices = { orbitTarget: [0, 0, 0], setOrbitTarget: () => {} };
+vi.mock("@camera-path/feature-camera-view/scene/camera-view-offset", () => ({
+  CameraViewOffset: () => null,
+}));
+vi.mock("@camera-path/feature-camera-view/scene/playback-camera", () => ({
+  PlaybackCamera: () => null,
+}));
+vi.mock(
+  "@camera-path/feature-camera-view/scene/trajectory-camera-control",
+  () => ({
+    TrajectoryCameraControl: () => null,
+  }),
+);
+vi.mock(
+  "@camera-path/feature-camera-view/scene/use-desktop-camera-look",
+  () => ({
+    useDesktopCameraLook: () => undefined,
+  }),
+);
+const seamCamera = new PerspectiveCamera();
+vi.mock("@react-three/fiber", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@react-three/fiber")>()),
+  useThree: (select: (state: { camera: PerspectiveCamera }) => unknown) =>
+    select({ camera: seamCamera }),
+}));
+vi.mock("@react-three/drei", () => ({
+  // No WebGL needed: use the same controls Drei connects to events.connected.
+  OrbitControls: ({
+    camera = seamCamera,
+    ref,
+  }: {
+    camera?: PerspectiveCamera;
+    ref: Ref<OrbitControls>;
+  }) => {
+    const marker = useRef<HTMLSpanElement>(null);
+    const [orbit] = useState(() => {
+      camera.position.z = 6;
+      return new OrbitControls(camera);
+    });
+    useImperativeHandle(ref, () => orbit, [orbit]);
+    useEffect(() => {
+      mountedOrbit = orbit;
+      orbit.connect(marker.current!.parentElement!);
+      return () => orbit.dispose();
+    }, [orbit]);
+    return <span ref={marker} hidden />;
+  },
 }));
 afterEach(cleanup);
 
@@ -104,6 +166,7 @@ function mount({
   source,
   recording,
   orbit = false,
+  withOrbitControls = false,
 }: {
   inverted?: boolean;
   wheelInverted?: boolean;
@@ -112,6 +175,7 @@ function mount({
   source?: CompiledTrajectory;
   recording?: boolean;
   orbit?: boolean;
+  withOrbitControls?: boolean;
 } = {}) {
   mobile = !desktop;
   trajectory = source ?? {
@@ -134,6 +198,7 @@ function mount({
   };
   const store = createEditorStore();
   const actions = createEditorActions(store);
+  if (withOrbitControls) vi.spyOn(actions, "observeCameraMode");
   if (!orbit) actions.setCameraMode("trajectory");
   const query = new QueryClient({
     defaultOptions: { queries: { enabled: false, staleTime: Infinity } },
@@ -157,6 +222,7 @@ function mount({
   let disconnectRenderer = () => {};
   const controlsChange = vi.fn();
   const wheelAccepted = vi.fn();
+  const markerActivated = vi.fn();
   function SceneCanvas() {
     const ref = useRef<HTMLCanvasElement>(null);
     useSceneEvent("controlsChange", controlsChange);
@@ -197,6 +263,8 @@ function mount({
           undefined,
           undefined,
           canvas,
+          undefined,
+          () => canvas.closest<HTMLElement>('[data-testid="renderer"]'),
         );
         presentCamera();
         return disconnectRenderer;
@@ -218,8 +286,39 @@ function mount({
                   wheelInverted={wheelInverted}
                   recording={recording}
                 >
-                  <SceneCanvas />
-                  <div data-testid="overlay">Scene overlay</div>
+                  <div data-testid="renderer">
+                    <div>
+                      <SceneCanvas />
+                    </div>
+                    {withOrbitControls && <CameraViewScene />}
+                    <div
+                      data-scene-text-label="note"
+                      style={{ overflowY: "auto" }}
+                    >
+                      <span data-testid="label-child">Scene text</span>
+                    </div>
+                    <span data-measurement-label>
+                      <span data-testid="measurement-child">5 m</span>
+                    </span>
+                    <button
+                      data-scene-marker
+                      onClick={markerActivated}
+                      type="button"
+                    >
+                      <svg>
+                        <path data-testid="marker-child" />
+                      </svg>
+                    </button>
+                    <div data-scene-text-label="long">
+                      <div style={{ overflowY: "auto" }}>
+                        <span data-testid="scroll-child">Long text</span>
+                      </div>
+                      <textarea data-testid="field" />
+                      <span data-testid="locally-owned">Local wheel</span>
+                    </div>
+                    <div data-testid="overlay">Unrelated renderer overlay</div>
+                  </div>
+                  <div data-scene-marker data-testid="foreign-marker" />
                 </TouchCameraSceneSurface>
               </ViewportProvider>
               <button data-testid="sibling">Timeline control</button>
@@ -229,7 +328,9 @@ function mount({
       </AuthProvider>
     </QueryClientProvider>
   );
-  const { getByTestId, rerender, unmount } = render(view());
+  const { getByTestId, rerender, unmount } = render(view(), {
+    reactStrictMode: withOrbitControls,
+  });
   const canvas = getByTestId("canvas");
   const overlay = getByTestId("overlay");
   const sibling = getByTestId("sibling");
@@ -267,6 +368,7 @@ function mount({
     store,
     canvas,
     overlay,
+    getByTestId,
     scroller,
     scroll,
     pan,
@@ -277,6 +379,7 @@ function mount({
     loseRouteDriver,
     controlsChange,
     wheelAccepted,
+    markerActivated,
     unmount,
     updateTrajectory,
     session,
@@ -671,6 +774,7 @@ it.each([
   const source = nativeTrajectory("world");
   const {
     canvas,
+    getByTestId,
     store,
     actions,
     controlsChange,
@@ -693,6 +797,9 @@ it.each([
     if (change === "renderer") disconnectRenderer();
     if (change === "tool") actions.setActiveTool("anchor-height");
     expect(fireEvent.wheel(canvas, { deltaY: 72 })).toBe(true);
+    expect(fireEvent.wheel(getByTestId("marker-child"), { deltaY: 72 })).toBe(
+      true,
+    );
     expect(store.getState().playback.elapsed).toBe(0);
   });
   expect(controlsChange).not.toHaveBeenCalled();
@@ -876,8 +983,186 @@ it("signals only a committed desktop wheel seek, with its exact canvas", () => {
   });
 });
 
+it.each(
+  ["label-child", "measurement-child", "marker-child"].flatMap((id) =>
+    [false, true].map((wheelInverted) => ({ id, wheelInverted })),
+  ),
+)(
+  "seeks exactly once from $id in both directions (inversion=$wheelInverted)",
+  ({ id, wheelInverted }) => {
+    const { getByTestId, canvas, store, wheelAccepted } = mount({
+      desktop: true,
+      source: nativeTrajectory("world"),
+      wheelInverted,
+    });
+    const target = getByTestId(id);
+    const direction = wheelInverted ? -1 : 1;
+    expect(fireEvent.wheel(target, { deltaY: direction * 72 })).toBe(false);
+    expect(store.getState().playback.elapsed).toBe(1);
+    expect(fireEvent.wheel(target, { deltaY: -direction * 36 })).toBe(false);
+    expect(store.getState().playback.elapsed).toBe(0.5);
+    const scroll = getByTestId("scroll-child");
+    Object.defineProperties(scroll.parentElement!, {
+      clientHeight: { value: 40 },
+      scrollHeight: { value: 100 },
+    });
+    for (const deltaY of [-72, 72])
+      expect(fireEvent.wheel(scroll, { deltaY })).toBe(true);
+    expect(store.getState().playback.elapsed).toBe(0.5);
+    expect(wheelAccepted.mock.calls).toEqual([[{ canvas }], [{ canvas }]]);
+  },
+);
+
+it("hands marker wheel from a still-connected Orbit to live Camera View", () => {
+  const {
+    actions,
+    canvas,
+    getByTestId,
+    markerActivated,
+    presentCamera,
+    scroller,
+    sibling,
+    store,
+    wheelAccepted,
+  } = mount({
+    desktop: true,
+    orbit: true,
+    withOrbitControls: true,
+    source: nativeTrajectory("world"),
+  });
+  const marker = getByTestId("marker-child");
+  const renderer = getByTestId("renderer");
+  expect(actions.observeCameraMode).toHaveBeenCalledTimes(2);
+  const orbit = mountedOrbit;
+  const position = () => orbit.object.position.toArray();
+  const before = position();
+  expect(fireEvent.wheel(marker, { deltaY: 72 })).toBe(false);
+  expect(position()).not.toEqual(before);
+  expect(store.getState().playback.elapsed).toBe(0);
+
+  const atOrbit = position();
+  act(() => {
+    actions.setCameraMode("trajectory");
+    expect(orbit.domElement).toBe(renderer);
+    expect(scroller.hasAttribute("data-desktop-camera-wheel")).toBe(false);
+    expect(fireEvent.wheel(marker, { deltaY: 72 })).toBe(false);
+    // Both must hold: one seek and no change to the retired Orbit camera.
+    expect({
+      elapsed: store.getState().playback.elapsed,
+      position: position(),
+    }).toEqual({ elapsed: 1, position: atOrbit });
+    expect(wheelAccepted).toHaveBeenCalledExactlyOnceWith({ canvas });
+    fireEvent.click(marker);
+    expect(markerActivated).toHaveBeenCalledOnce();
+
+    const zoom = new MouseEvent("wheel", {
+      bubbles: true,
+      cancelable: true,
+      ctrlKey: true,
+    });
+    Object.assign(zoom, { deltaMode: 0, deltaX: 0, deltaY: 72 });
+    expect(fireEvent(marker, zoom)).toBe(true);
+    const scrollChild = getByTestId("scroll-child");
+    Object.defineProperties(scrollChild.parentElement!, {
+      clientHeight: { value: 40 },
+      scrollHeight: { value: 100 },
+    });
+    const localStop = getByTestId("locally-owned");
+    const localCancel = getByTestId("label-child");
+    localStop.addEventListener("wheel", (event) => event.stopPropagation(), {
+      once: true,
+    });
+    localCancel.addEventListener("wheel", (event) => event.preventDefault(), {
+      once: true,
+    });
+    for (const target of [
+      scrollChild,
+      getByTestId("field"),
+      getByTestId("foreign-marker"),
+      localStop,
+      sibling,
+    ]) {
+      expect(fireEvent.wheel(target, { deltaY: 72 })).toBe(true);
+    }
+    expect(fireEvent.wheel(localCancel, { deltaY: 72 })).toBe(false);
+    // The marker is in the right DOM host, but an unpresented clock can't seek.
+    presentCamera(true);
+    expect(fireEvent.wheel(marker, { deltaY: 72 })).toBe(true);
+    presentCamera();
+    expect(store.getState().playback.elapsed).toBe(1);
+    expect(position()).toEqual(atOrbit);
+
+    actions.setCameraMode("orbit");
+    expect(orbit.domElement).toBe(renderer);
+    expect(fireEvent.wheel(marker, { deltaY: -72 })).toBe(false);
+    expect(position()).not.toEqual(atOrbit);
+    expect(store.getState().playback.elapsed).toBe(1);
+    expect(wheelAccepted).toHaveBeenCalledOnce();
+  });
+
+  // Exercise an actual teardown and remount as well as the same-turn reversal.
+  act(() => actions.setCameraMode("trajectory"));
+  expect(fireEvent.wheel(marker, { deltaY: -36 })).toBe(false);
+  act(() => actions.setCameraMode("orbit"));
+  expect(mountedOrbit).not.toBe(orbit);
+  expect(orbit.enableZoom).toBe(false);
+  const remounted = mountedOrbit.object.position.toArray();
+  expect(fireEvent.wheel(marker, { deltaY: 72 })).toBe(false);
+  expect(mountedOrbit.object.position.toArray()).not.toEqual(remounted);
+  expect(store.getState().playback.elapsed).toBe(0.5);
+  expect(wheelAccepted.mock.calls).toEqual([[{ canvas }], [{ canvas }]]);
+});
+
+it("leaves wheel with nested scroll, inputs, local listeners and other renderers", () => {
+  const { getByTestId, store, wheelAccepted, scroller } = mount({
+    desktop: true,
+    source: nativeTrajectory("world"),
+  });
+  const local = getByTestId("locally-owned");
+  local.addEventListener("wheel", (event) => event.stopPropagation());
+  Object.defineProperties(getByTestId("scroll-child").parentElement!, {
+    clientHeight: { value: 40 },
+    scrollHeight: { value: 100 },
+  });
+  const reached = vi.fn();
+  scroller.addEventListener("wheel", reached);
+  for (const id of [
+    "scroll-child",
+    "field",
+    "foreign-marker",
+    "locally-owned",
+  ]) {
+    expect(fireEvent.wheel(getByTestId(id), { deltaY: 72 })).toBe(true);
+  }
+  expect(reached).toHaveBeenCalledTimes(3);
+  expect(store.getState().playback.elapsed).toBe(0);
+  expect(wheelAccepted).not.toHaveBeenCalled();
+});
+
+it("keeps modified wheel and retired overlay listeners from owning travel", () => {
+  const { getByTestId, wheelAccepted, scroller, unmount } = mount({
+    desktop: true,
+    source: nativeTrajectory("world"),
+  });
+  const marker = getByTestId("marker-child");
+  const zoom = new MouseEvent("wheel", {
+    bubbles: true,
+    cancelable: true,
+    ctrlKey: true,
+  });
+  Object.assign(zoom, { deltaMode: 0, deltaX: 0, deltaY: 72 });
+  expect(fireEvent(marker, zoom)).toBe(true);
+  const remove = vi.spyOn(scroller, "removeEventListener");
+  unmount();
+  expect(remove.mock.calls.filter(([kind]) => kind === "wheel")).toEqual([
+    ["wheel", expect.any(Function), true],
+    ["wheel", expect.any(Function)],
+  ]);
+  expect(wheelAccepted).not.toHaveBeenCalled();
+});
+
 it("keeps the existing geometric override for a legacy desktop wheel seek", () => {
-  const { store, canvas } = mount({ desktop: true });
+  const { store, canvas, getByTestId } = mount({ desktop: true });
   fireEvent.wheel(canvas, { deltaY: 72 });
   expect(store.getState().playback).toMatchObject({
     elapsed: 9,
@@ -888,7 +1173,7 @@ it("keeps the existing geometric override for a legacy desktop wheel seek", () =
       progress: 0.9,
     },
   });
-  fireEvent.wheel(canvas, { deltaY: -72 });
+  fireEvent.wheel(getByTestId("marker-child"), { deltaY: -72 });
   expect(store.getState().playback.touchRoute?.progress).toBe(0.8);
 });
 
