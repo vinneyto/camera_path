@@ -23,7 +23,7 @@ from camera_path.repositories import ProjectNotFoundError, ProjectRepository
 from camera_path.repositories.exceptions import ReferenceConflictError
 from camera_path.services.api_keys import DESTRUCTIVE_PERMISSION_REQUIRED
 from camera_path.services.library_metadata import LibraryError
-from camera_path.services.revisions import require_project_revision
+from camera_path.services.revisions import WriteAuthorization, require_project_revision
 from camera_path.services.trajectory import TrajectoryService
 
 
@@ -41,6 +41,7 @@ class CommandAccess:
     allow_destructive: bool = False
     scene_read: bool = False
     scene_write: bool = False
+    mcp_key_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -124,6 +125,7 @@ class CommandExecutor:
         arguments: dict[str, Any],
         *,
         expected_revision: int | None = None,
+        authorize_write: WriteAuthorization | None = None,
     ) -> CommandResult:
         """Execute one project-scoped command without opening a chat turn."""
         command = self._authorize(access, CommandCaller.MCP, project_id, name)
@@ -136,7 +138,9 @@ class CommandExecutor:
         project, output = await self._dispatch(command, project, arguments)
         if is_write:
             # The existing persistence service performs an atomic revision check at commit.
-            project = await self.trajectory_service.save_project_draft(project, revision)
+            project = await self.trajectory_service.save_project_draft(
+                project, revision, authorize_write=authorize_write
+            )
         else:
             # The scene and trajectory are read separately. Refuse a mixed-revision snapshot.
             current = await self.repository.get_metadata(project_id)

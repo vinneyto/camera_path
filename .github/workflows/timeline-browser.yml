@@ -54,10 +54,18 @@ jobs:
         run: |
           python3 -c 'import sys, xml.etree.ElementTree as ET; cases = ET.parse(sys.argv[1]).findall(".//testcase"); sys.exit(0 if len(cases) == 7 and all(all(case.find(tag) is None for tag in ("skipped", "failure", "error")) for case in cases) else "Expected seven passing, unskipped browser cases")' \
             "$RUNNER_TEMP/timeline-browser/results.xml"
-      - name: Verify Ctrl and Cmd placement in the paused desktop Camera View
+      - name: Verify desktop Camera View placement and projected wheel input
         env:
           CP_TEST_DESKTOP_CAMERA_COMMENT: "1"
-        run: integration/.venv/bin/python -m pytest -c integration/pyproject.toml -vv -s integration/tests/test_desktop_camera_view_comment_browser.py
+          CP_CAMERA_WHEEL_EVIDENCE: ${{ runner.temp }}/timeline-browser
+        shell: bash
+        run: |
+          integration/.venv/bin/python -m pytest -c integration/pyproject.toml -vv -s \
+            integration/tests/test_desktop_camera_view_comment_browser.py \
+            --junitxml="$RUNNER_TEMP/timeline-browser/desktop-camera.xml" \
+            2>&1 | tee "$RUNNER_TEMP/timeline-browser/desktop-camera.log"
+          python3 -c 'import sys, xml.etree.ElementTree as ET; cases = ET.parse(sys.argv[1]).findall(".//testcase"); expected = {"test_camera_view_desktop_comment[linux]", "test_camera_view_desktop_comment[mac]", "test_camera_view_projected_wheel_webgl"}; sys.exit(0 if len(cases) == len(expected) and {case.attrib["name"] for case in cases} == expected and all(all(case.find(tag) is None for tag in ("skipped", "failure", "error")) for case in cases) else "Expected the three named desktop cases to pass without skips")' \
+            "$RUNNER_TEMP/timeline-browser/desktop-camera.xml"
       - name: Verify native annotation and mesh fades in WebGL and WebGPU
         working-directory: frontend
         shell: bash
@@ -66,6 +74,10 @@ jobs:
         env:
           CP_TEST_CAMERA_VIEW_COMMENT: "1"
         run: integration/.venv/bin/python -m pytest -c integration/pyproject.toml -vv -s integration/tests/test_camera_view_comment_browser.py
+      - name: Verify independent desktop Camera View wheel settings
+        env:
+          CP_TEST_CAMERA_WHEEL_SETTINGS: "1"
+        run: integration/.venv/bin/python -m pytest -c integration/pyproject.toml -vv -s integration/tests/test_camera_wheel_settings_browser.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -97,8 +97,8 @@ def _server(executor: CommandExecutor, scene: McpSceneTools) -> Server[dict[str,
                 return _error("tool_unavailable", "This tool is not available to this MCP key.")
             try:
                 return await scene.execute(access(), name, arguments)
-            except CommandPermissionError:
-                return _error("forbidden", "Command grant is for a different project.")
+            except CommandPermissionError as error:
+                return _error("forbidden", str(error))
             except ProjectNotFoundError:
                 return _error("project_not_found", "Project not found.")
             except RevisionConflictError as error:
@@ -128,7 +128,14 @@ def _server(executor: CommandExecutor, scene: McpSceneTools) -> Server[dict[str,
                 )
         try:
             result = await executor.execute(
-                access(), project_id, name, inputs, expected_revision=expected_revision
+                access(),
+                project_id,
+                name,
+                inputs,
+                expected_revision=expected_revision,
+                authorize_write=partial(
+                    McpCredentials.require_write_grant, access=access(), grant="can_write"
+                ),
             )
         except CommandPermissionError as error:
             return _error("forbidden", str(error))

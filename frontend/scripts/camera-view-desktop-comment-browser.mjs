@@ -4,9 +4,10 @@ import { fileURLToPath } from "node:url";
 import tailwind from "@tailwindcss/postcss";
 import { chromium } from "playwright";
 import { createServer } from "vite";
+import { verifyOverlayWheel } from "./scene-review-fixture/verify-overlay-wheel.mjs";
 
 assert.equal(process.env.CP_TEST_DESKTOP_CAMERA_COMMENT, "1");
-const { backend, project, id, platform } = JSON.parse(
+const { backend, project, id, platform, wheel } = JSON.parse(
   process.env.CP_CAMERA_COMMENT_CONFIG,
 );
 assert.equal(new URL(backend).hostname, "127.0.0.1");
@@ -48,6 +49,7 @@ const server = await createServer({
 });
 const writes = [];
 const errors = [];
+let send = false;
 let browser;
 try {
   await server.listen();
@@ -65,7 +67,6 @@ try {
   });
   page.setDefaultTimeout(15000);
   page.on("pageerror", (error) => errors.push(error.message));
-  let send = false;
   await page.route(`${origin}/api/v1/**`, async (route) => {
     const request = route.request();
     const { pathname, search } = new URL(request.url());
@@ -98,7 +99,7 @@ try {
     return route.fulfill({ response });
   });
   await page.goto(
-    `${origin}/scripts/scene-review-fixture/http.html?${new URLSearchParams({ project, model: id, placement: "1", trajectory: "1" })}`,
+    `${origin}/scripts/scene-review-fixture/http.html?${new URLSearchParams({ project, model: id, placement: "1", trajectory: "1", ...(wheel && { wheel: "1", renderer: "webgl" }) })}`,
     { waitUntil: "domcontentloaded", timeout: 45000 },
   );
   await page.waitForFunction(
@@ -112,6 +113,19 @@ try {
   await page.waitForFunction(
     () => window.readReviewFrame().cameraMode === "trajectory",
   );
+  if (wheel) {
+    await verifyOverlayWheel(page, wheel, "webgl");
+    assert.deepEqual(writes, []);
+    assert.deepEqual(errors, []);
+  } else {
+    await verifyDesktopPlacement(page);
+  }
+} finally {
+  await browser?.close();
+  await server.close();
+}
+
+async function verifyDesktopPlacement(page) {
   const frame = () => page.evaluate(() => window.readReviewFrame());
   const draft = () => page.evaluate(() => window.readPlacementDraft());
   const close = page.getByRole("button", {
@@ -357,7 +371,4 @@ try {
   assert.equal(writes.length, 1);
   assert.deepEqual(errors, []);
   console.log("Camera View desktop comment passed", platform);
-} finally {
-  await browser?.close();
-  await server.close();
 }

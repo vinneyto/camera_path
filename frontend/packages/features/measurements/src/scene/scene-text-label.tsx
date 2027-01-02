@@ -33,7 +33,17 @@ export function SceneTextLabel({ label }: { label: SavedLabel }) {
     if (!scroll || !element) return;
     // Drei portals into the viewport. Stop native bubbling before scene
     // controls receive it, but don't cancel the browser's wheel/touch scroll.
-    const isolate = (event: Event) => event.stopPropagation();
+    const isolate = (event: Event) => {
+      // Height-capped labels can still fit. Give Camera View the wheel only
+      // when there is no scroll range. Keep Orbit and touch isolation as-is.
+      if (
+        event.type === "wheel" &&
+        element.scrollHeight <= element.clientHeight &&
+        element.closest("[data-desktop-camera-wheel]")
+      )
+        return;
+      event.stopPropagation();
+    };
     for (const type of SCENE_EVENTS)
       element.addEventListener(type, isolate, { passive: true });
     return () => {

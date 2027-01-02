@@ -957,7 +957,10 @@ and submit the previous value. A `revision_conflict` requires a fresh read befor
 
 The object tools are separately opt-in. Existing keys retain exactly their previous permissions;
 `--write` does not grant object editing, and `--scene-write` does not grant baseline-speed writes.
-Issue keys locally and revoke them independently:
+Issue keys locally and revoke them independently. Both write tools recheck the exact key's
+project and write grant inside the same database transaction as the revision and data change.
+Revocation committed before writer admission rejects the queued write without changing the
+project revision; a write already holding the writer lock finishes before revocation commits.
 
 ```bash
 uv run camera-path-mcp issue --project-id PROJECT_ID --name object-reader --scene-read

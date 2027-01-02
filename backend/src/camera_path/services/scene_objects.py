@@ -14,7 +14,7 @@ from camera_path.repositories.scene_object import SceneObjectRepository
 from camera_path.services.comment_events import CommentEvent, CommentEventHub
 from camera_path.services.io import blocking_io
 from camera_path.services.library_storage import LibraryStorage, LibraryStorageError
-from camera_path.services.revisions import advance_project_revision
+from camera_path.services.revisions import WriteAuthorization, advance_project_revision
 from camera_path.services.scene_lights import SceneLight
 from camera_path.services.scene_primitives import PrimitiveJson, ScenePrimitive
 from camera_path.services.scene_transforms import (
@@ -201,10 +201,13 @@ async def persist_scene_object_update(
     *,
     resolve_replacement=None,
     on_commit=None,
+    authorize_write: WriteAuthorization | None = None,
 ) -> tuple[SceneObjectRecord, int]:
     """Shared atomic revision and field update for REST and narrowly scoped callers."""
     async with repository.sessions.begin() as session:
         revision = await advance_project_revision(session, project_id, expected)
+        if authorize_write is not None:
+            await authorize_write(session)
         replacement = None
         if data.library_asset_id is not None:
             if resolve_replacement is None:

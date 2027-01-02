@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from functools import partial
 from typing import Any
 
 from jsonschema import validate
@@ -11,6 +12,7 @@ from sqlalchemy import case, func, select, true
 
 from camera_path.agent.command_executor import CommandAccess, CommandPermissionError
 from camera_path.agent.command_registry import CommandCaller
+from camera_path.mcp_credentials import McpCredentials
 from camera_path.persistence.records import ProjectRecord, SceneObjectRecord
 from camera_path.repositories.exceptions import ProjectNotFoundError
 from camera_path.repositories.scene_object import SceneObjectRepository
@@ -128,7 +130,7 @@ class McpSceneTools:
             )
         if name == "update_scene_object":
             return await self.update(
-                access.project_id,
+                access,
                 args["id"],
                 args["expected_revision"],
                 args["changes"],
@@ -202,13 +204,14 @@ class McpSceneTools:
 
     async def update(
         self,
-        project_id: str,
+        access: CommandAccess,
         object_id: str,
         expected: int,
         changes: dict[str, Any],
     ) -> dict[str, Any]:
         if type(expected) is not int:
             raise ValueError("Expected revision must be an integer")
+        project_id = access.project_id
         data = SceneObjectUpdate.model_validate(changes)
         record, revision = await persist_scene_object_update(
             self.repository,
@@ -216,6 +219,9 @@ class McpSceneTools:
             object_id,
             data,
             expected,
+            authorize_write=partial(
+                McpCredentials.require_write_grant, access=access, grant="scene_write"
+            ),
         )
         axes = {"position": "xyz", "quaternion": "xyzw", "scale": "xyz"}
         changed = {

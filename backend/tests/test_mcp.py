@@ -21,6 +21,7 @@ from camera_path.config import Settings
 from camera_path.mcp_credentials import McpCredentials
 from camera_path.mcp_server import create_mcp_app
 from camera_path.persistence.records import McpKeyRecord
+from camera_path.services import base, scene_objects
 
 
 @pytest.fixture
@@ -235,9 +236,76 @@ async def test_mcp_authorizes_calls_and_revokes_keys_independently(project_with_
         ] == 1
 
 
+@pytest.mark.parametrize("scene_write", [True, False], ids=["scene-object", "legacy-speed"])
+async def test_mcp_revocation_before_writer_admission_is_atomic(
+    project_with_mcp, monkeypatch, scene_write
+):
+    rest, database_url, keys, project, _, primitive = project_with_mcp
+    grant = {"scene_write": True} if scene_write else {"can_write": True}
+    revoked = await keys.issue(project, "revoked", **grant)
+    survivor = await keys.issue(project, "still authorized", **grant)
+    private = create_mcp_app(database_url)
+    transport = httpx.ASGITransport(app=private)
+    scene_url = f"/api/v1/projects/{project}/scene-objects"
+    motion_url = f"/api/v1/projects/{project}/motion"
+    before_scene, before_motion = await rest.get(scene_url), await rest.get(motion_url)
+    revision = int(before_scene.headers["etag"].strip('"'))
+    args = {"project_id": project, "expected_revision": revision}
+    if scene_write:
+        name = "update_scene_object"
+        args.update(id=primitive, changes={"visible": False})
+        service = scene_objects
+    else:
+        name = "set_default_speed"
+        args.update(speed=2.5)
+        service = base
+
+    waiting, resume = asyncio.Event(), asyncio.Event()
+    advance = service.advance_project_revision
+
+    async def wait_for_revocation(session, project_id, expected):
+        # Enter only after authentication, validation and transaction setup,
+        # but before the first write acquires SQLite's writer lock.
+        waiting.set()
+        await asyncio.wait_for(resume.wait(), timeout=10)
+        return await advance(session, project_id, expected)
+
+    monkeypatch.setattr(service, "advance_project_revision", wait_for_revocation)
+    async with private.router.lifespan_context(private):
+        async with mcp_client(transport, revoked.token) as (client, http):
+            pending = asyncio.create_task(client.call_tool(name, args))
+            try:
+                await asyncio.wait_for(waiting.wait(), timeout=10)
+                await keys.revoke(revoked.id)
+            finally:
+                resume.set()
+                result = await asyncio.wait_for(pending, timeout=10)
+            assert result.isError and result.structuredContent["code"] == "forbidden", result
+            assert (await http.get("/mcp")).status_code == 401
+
+        for url, before in ((scene_url, before_scene), (motion_url, before_motion)):
+            after = await rest.get(url)
+            assert after.status_code == 200
+            assert after.json() == before.json()
+            assert after.headers["etag"] == before.headers["etag"]
+
+        # A different key with the same permission must not authorize the revoked
+        # request, but it must still be able to make its own subsequent edit.
+        async with mcp_client(transport, survivor.token) as (client, _):
+            accepted = await client.call_tool(name, args)
+            assert not accepted.isError, accepted
+            assert accepted.structuredContent["revision"] == revision + 1
+        after = await rest.get(scene_url if scene_write else motion_url)
+        assert after.headers["etag"] == f'"{revision + 1}"'
+        if scene_write:
+            assert next(obj for obj in after.json() if obj["id"] == primitive)["visible"] is False
+        else:
+            assert after.json()["default_speed"] == 2.5
+
+
 @pytest.mark.skipif(os.name != "posix", reason="the private listener uses POSIX Unix sockets")
 async def test_mcp_cli_serves_the_standard_client_over_a_private_socket(tmp_path, project_with_mcp):
-    _, database_url, _, project, _, _ = project_with_mcp
+    rest, database_url, _, project, _, primitive = project_with_mcp
     environment = {
         "PATH": os.environ["PATH"],
         "CAMERA_PATH_DATABASE_URL": database_url,
@@ -259,6 +327,22 @@ async def test_mcp_cli_serves_the_standard_client_over_a_private_socket(tmp_path
     stdout, stderr = await asyncio.wait_for(issue.communicate(), timeout=10)
     assert issue.returncode == 0, stderr.decode()
     issued = json.loads(stdout)
+    issue_scene = await asyncio.create_subprocess_exec(
+        *cli,
+        "issue",
+        "--project-id",
+        project,
+        "--name",
+        "scene-editor",
+        "--scene-write",
+        cwd=tmp_path,
+        env=environment,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+    )
+    stdout, stderr = await asyncio.wait_for(issue_scene.communicate(), timeout=10)
+    assert issue_scene.returncode == 0, stderr.decode()
+    scene_key = json.loads(stdout)
 
     with TemporaryDirectory(prefix="cp-mcp-") as directory:
         path = Path(directory) / "mcp.sock"
@@ -303,6 +387,55 @@ async def test_mcp_cli_serves_the_standard_client_over_a_private_socket(tmp_path
                         *cli,
                         "revoke",
                         issued["id"],
+                        cwd=tmp_path,
+                        env=environment,
+                        stderr=asyncio.subprocess.PIPE,
+                    )
+                    _, stderr = await asyncio.wait_for(revoke.communicate(), timeout=10)
+                    assert revoke.returncode == 0, stderr.decode()
+                    assert (await http.get("/mcp")).status_code == 401
+
+                scene_url = f"/api/v1/projects/{project}/scene-objects"
+                before = await rest.get(scene_url)
+                async with mcp_client(
+                    httpx.AsyncHTTPTransport(uds=str(path)), scene_key["token"]
+                ) as (client, http):
+                    assert {item.name for item in (await client.list_tools()).tools} == {
+                        "get_project_state",
+                        "find_scene_objects",
+                        "update_scene_object",
+                    }
+                    found = await client.call_tool(
+                        "find_scene_objects",
+                        {"project_id": project, "name": "Target %", "limit": 1},
+                    )
+                    assert not found.isError, found
+                    result = found.structuredContent
+                    assert result["objects"][0]["id"] == primitive
+                    assert before.headers["etag"] == f'"{result["revision"]}"'
+                    updated = await client.call_tool(
+                        "update_scene_object",
+                        {
+                            "project_id": project,
+                            "id": result["objects"][0]["id"],
+                            "expected_revision": result["revision"],
+                            "changes": {"position": [4, 5, 6], "visible": False},
+                        },
+                    )
+                    assert not updated.isError, updated
+                    assert updated.structuredContent["revision"] == result["revision"] + 1
+                    after = await rest.get(scene_url)
+                    assert after.headers["etag"] == f'"{result["revision"] + 1}"'
+                    changed = next(obj for obj in after.json() if obj["id"] == primitive)
+                    assert changed["position"] == [4, 5, 6]
+                    assert changed["visible"] is False
+                    assert [obj for obj in after.json() if obj["id"] != primitive] == [
+                        obj for obj in before.json() if obj["id"] != primitive
+                    ]
+                    revoke = await asyncio.create_subprocess_exec(
+                        *cli,
+                        "revoke",
+                        scene_key["id"],
                         cwd=tmp_path,
                         env=environment,
                         stderr=asyncio.subprocess.PIPE,

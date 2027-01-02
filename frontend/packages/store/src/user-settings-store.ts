@@ -7,6 +7,7 @@ export interface UserSettingsState {
     desktopChatVisible: boolean;
     alwaysReframeDesktopComments: boolean;
     invertTouchCameraScroll: boolean;
+    invertWheelCameraScroll: boolean;
     accentColor: string;
     webGpuTileRenderer: boolean;
     pendingBootstrapRenderer?: boolean;
@@ -28,6 +29,7 @@ export function createUserSettingsStore(): UserSettingsStoreApi {
       desktopChatVisible: true,
       alwaysReframeDesktopComments: false,
       invertTouchCameraScroll: false,
+      invertWheelCameraScroll: false,
       accentColor: DEFAULT_ACCENT_COLOR,
       webGpuTileRenderer: false,
       showGrid: true,

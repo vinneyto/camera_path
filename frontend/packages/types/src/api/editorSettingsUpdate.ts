@@ -12,6 +12,7 @@ export interface EditorSettingsUpdate {
   accent_color?: string;
   gaussian_dpr?: EditorSettingsUpdateGaussianDpr;
   invert_touch_camera_scroll?: boolean;
+  invert_wheel_camera_scroll?: boolean;
   show_grid?: boolean;
   webgpu_tile_renderer?: boolean;
 }

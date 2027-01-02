@@ -51,11 +51,13 @@ class EditorSettings(BaseModel):
     gaussian_dpr: Literal["1x", "system"] | None = None
     accent_color: AccentColor | None = None
     invert_touch_camera_scroll: bool | None = None
+    invert_wheel_camera_scroll: bool | None = None
 
 
 class EditorSettingsUpdate(UserSettingsUpdate):
     accent_color: AccentColor = "#c57642"
     invert_touch_camera_scroll: StrictBool = False
+    invert_wheel_camera_scroll: StrictBool = False
 
 
 class EditorSettingsService:

@@ -1,9 +1,13 @@
+from collections.abc import Awaitable, Callable
+
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from camera_path.persistence.records import ProjectRecord
 from camera_path.repositories.exceptions import ProjectNotFoundError, RevisionConflictError
 from camera_path.services.undo_manager import current_undo_manager
+
+WriteAuthorization = Callable[[AsyncSession], Awaitable[None]]
 
 
 async def lock_project_revision(session: AsyncSession, project_id: str) -> int | None:

@@ -50,6 +50,7 @@ it("keeps scene, timeline, settings and header contributions in host order", () 
   ).toEqual([
     "DesktopCommentReframeSettings",
     "TouchCameraScrollSettings",
+    "WheelCameraScrollSettings",
     "GridSettings",
   ]);
   expect(
