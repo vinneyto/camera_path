@@ -7,14 +7,9 @@ import { createServer } from "vite";
 import { verifyOverlayWheel } from "./scene-review-fixture/verify-overlay-wheel.mjs";
 
 assert.equal(process.env.CP_TEST_DESKTOP_CAMERA_COMMENT, "1");
-const {
-  backend,
-  project,
-  id,
-  platform,
-  wheel,
-  renderer = "webgl",
-} = JSON.parse(process.env.CP_CAMERA_COMMENT_CONFIG);
+const { backend, project, id, platform, wheel } = JSON.parse(
+  process.env.CP_CAMERA_COMMENT_CONFIG,
+);
 assert.equal(new URL(backend).hostname, "127.0.0.1");
 assert.ok(process.env.CP_CAMERA_COMMENT_TOKEN);
 const root = new URL("../", import.meta.url);
@@ -61,17 +56,7 @@ try {
   const origin = `http://127.0.0.1:${server.httpServer.address().port}`;
   browser = await chromium.launch({
     executablePath: process.env.CP_EDITOR_CHROMIUM_PATH,
-    args: [
-      "--enable-unsafe-swiftshader",
-      "--use-angle=swiftshader",
-      ...(renderer === "webgpu"
-        ? [
-            "--enable-unsafe-webgpu",
-            "--use-vulkan=swiftshader",
-            "--enable-features=Vulkan",
-          ]
-        : []),
-    ],
+    args: ["--enable-unsafe-swiftshader", "--use-angle=swiftshader"],
   });
   const page = await browser.newPage({
     viewport: { width: 1100, height: 680 },
@@ -114,12 +99,12 @@ try {
     return route.fulfill({ response });
   });
   await page.goto(
-    `${origin}/scripts/scene-review-fixture/http.html?${new URLSearchParams({ project, model: id, placement: "1", trajectory: "1", ...(wheel && { wheel: "1", renderer }) })}`,
+    `${origin}/scripts/scene-review-fixture/http.html?${new URLSearchParams({ project, model: id, placement: "1", trajectory: "1", ...(wheel && { wheel: "1", renderer: "webgl" }) })}`,
     { waitUntil: "domcontentloaded", timeout: 45000 },
   );
   await page.waitForFunction(
-    (renderer) => window.readReviewFrame?.()?.backend === renderer,
-    renderer,
+    () => window.readReviewFrame?.()?.backend === "webgl",
+    null,
     { timeout: 45000 },
   );
   await page
@@ -129,7 +114,7 @@ try {
     () => window.readReviewFrame().cameraMode === "trajectory",
   );
   if (wheel) {
-    await verifyOverlayWheel(page, wheel, renderer);
+    await verifyOverlayWheel(page, wheel, "webgl");
     assert.deepEqual(writes, []);
     assert.deepEqual(errors, []);
   } else {

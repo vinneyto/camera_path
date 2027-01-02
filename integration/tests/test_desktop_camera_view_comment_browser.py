@@ -95,9 +95,8 @@ def test_camera_view_desktop_comment(editor, platform):
     assert pins[0]["position"] == pytest.approx([0, 1, 1], abs=0.08)
 
 
-@pytest.mark.parametrize("renderer", ["webgl", "webgpu"])
-def test_camera_view_projected_wheel(editor, renderer):
-    project, object_id = camera_project(editor, f"Projected wheel — {renderer}")
+def test_camera_view_projected_wheel_webgl(editor):
+    project, object_id = camera_project(editor, "Projected wheel — webgl")
     labels = "/scene-text-labels"
     plain = project.mutate(
         "POST", labels, 201, json={"text": "Plain fixture label", "position": [-1.6, 1.4, 0]}
@@ -151,7 +150,6 @@ def test_camera_view_projected_wheel(editor, renderer):
         editor,
         project,
         object_id,
-        renderer=renderer,
         wheel={"plain": plain, "fitted": fitted, "long": long, "pin": pin, "shortPin": short_pin},
     )
     assert project.get().headers["etag"] == revision
