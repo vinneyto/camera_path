@@ -5233,6 +5233,17 @@
             ],
             "title": "Invert Touch Camera Scroll"
           },
+          "invert_wheel_camera_scroll": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Invert Wheel Camera Scroll"
+          },
           "show_grid": {
             "anyOf": [
               {
@@ -5280,6 +5291,11 @@
           "invert_touch_camera_scroll": {
             "default": false,
             "title": "Invert Touch Camera Scroll",
+            "type": "boolean"
+          },
+          "invert_wheel_camera_scroll": {
+            "default": false,
+            "title": "Invert Wheel Camera Scroll",
             "type": "boolean"
           },
           "show_grid": {

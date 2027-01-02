@@ -20,6 +20,7 @@ export function SceneViewportFrame({
   renderScene,
   recording,
   invertTouchCameraScroll,
+  invertWheelCameraScroll,
   unavailableMessage = "This renderer is unavailable in this browser",
   editorRenderer,
   onScenePointerLeave,
@@ -48,6 +49,7 @@ export function SceneViewportFrame({
           <InputSurface
             recording={recording}
             inverted={invertTouchCameraScroll}
+            wheelInverted={invertWheelCameraScroll}
           >
             {renderScene({
               background: dark ? DARK_BACKGROUND : LIGHT_BACKGROUND,

@@ -10,6 +10,7 @@ export function validateEditorSettings(value: unknown): EditorSettingsUpdate {
     gaussian_dpr,
     accent_color,
     invert_touch_camera_scroll,
+    invert_wheel_camera_scroll,
   } = value as Record<string, unknown>;
   return {
     ...(typeof webgpu_tile_renderer === "boolean"
@@ -17,6 +18,9 @@ export function validateEditorSettings(value: unknown): EditorSettingsUpdate {
       : {}),
     ...(typeof invert_touch_camera_scroll === "boolean"
       ? { invert_touch_camera_scroll }
+      : {}),
+    ...(typeof invert_wheel_camera_scroll === "boolean"
+      ? { invert_wheel_camera_scroll }
       : {}),
     ...(typeof show_grid === "boolean" ? { show_grid } : {}),
     ...(gaussian_dpr === "1x" || gaussian_dpr === "system"

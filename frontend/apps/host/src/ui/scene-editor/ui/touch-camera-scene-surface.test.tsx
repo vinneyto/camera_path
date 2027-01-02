@@ -98,6 +98,7 @@ function nativeTrajectory(kind: "route" | "world"): CompiledTrajectory {
 
 function mount({
   inverted = false,
+  wheelInverted = false,
   held = false,
   desktop = false,
   source,
@@ -105,6 +106,7 @@ function mount({
   orbit = false,
 }: {
   inverted?: boolean;
+  wheelInverted?: boolean;
   held?: boolean;
   desktop?: boolean;
   source?: CompiledTrajectory;
@@ -213,6 +215,7 @@ function mount({
               <ViewportProvider>
                 <TouchCameraSceneSurface
                   inverted={inverted}
+                  wheelInverted={wheelInverted}
                   recording={recording}
                 >
                   <SceneCanvas />
@@ -280,6 +283,10 @@ function mount({
     disconnectRenderer: () => disconnectRenderer(),
     presentCamera: (withheld?: boolean) => presentCamera(withheld),
     connectRenderer: (element: HTMLCanvasElement) => connectRenderer(element),
+    setWheelInverted(value: boolean) {
+      wheelInverted = value;
+      rerender(view());
+    },
     replaceTrajectory(next: CompiledTrajectory) {
       trajectory = next;
       updateTrajectory(next);
@@ -1007,7 +1014,10 @@ it.each([false, true])(
 );
 
 it("uses authored progress for the scroll thumb and reverses the manual travel when inverted", () => {
-  const { actions, store, pan, scroll, scroller } = mount({ inverted: true });
+  const { actions, store, pan, scroll, scroller } = mount({
+    inverted: true,
+    wheelInverted: true,
+  });
   expect(scroller.scrollTop).toBeCloseTo(144);
   act(() => actions.setPlaybackFrame(getProjectClock(trajectory).frameAt(5)));
   expect(scroller.scrollTop).toBeCloseTo(360);
@@ -1146,4 +1156,53 @@ it("retires look-around when route progress disappears but the timeline remains"
   loseRouteDriver();
   expect(store.getState().touchCameraLook).toBeNull();
   expect(store.getState().camera.cameraMode).toBe("trajectory");
+});
+
+it("reverses native desktop travel live, preserving clamps, takeover and touch independence", () => {
+  const source = nativeTrajectory("world");
+  const { actions, canvas, store, setWheelInverted } = mount({
+    desktop: true,
+    source,
+    inverted: true,
+  });
+  const clock = getProjectClock(source);
+  act(() => actions.setPlaybackFrame(clock.frameAt(9)));
+  fireEvent.wheel(canvas, { deltaY: 72 });
+  expect(store.getState().playback.elapsed).toBe(10);
+  setWheelInverted(true);
+  act(() => actions.setPlaying(true));
+  expect(fireEvent.wheel(canvas, { deltaY: 72 })).toBe(false);
+  expect(store.getState().playback).toMatchObject({
+    elapsed: 9,
+    playing: false,
+  });
+  expect(createProjectTimeline(source).poseAt(9)?.position.x).toBe(9);
+  fireEvent.wheel(canvas, { deltaY: -72 });
+  expect(store.getState().playback.elapsed).toBe(10);
+  fireEvent.wheel(canvas, { deltaY: 10_000 });
+  expect(store.getState().playback.elapsed).toBe(0);
+  expect(fireEvent.wheel(canvas, { deltaY: 72 })).toBe(true);
+  fireEvent.wheel(canvas, { deltaY: -10_000 });
+  expect(store.getState().playback.elapsed).toBe(44);
+  setWheelInverted(false);
+  fireEvent.wheel(canvas, { deltaY: -72 });
+  expect(store.getState().playback.elapsed).toBe(43);
+});
+
+it("reverses legacy desktop manual progress and clamps to the opposite endpoint", () => {
+  const { canvas, store } = mount({ desktop: true, wheelInverted: true });
+  fireEvent.wheel(canvas, { deltaY: 72 });
+  expect(store.getState().playback.touchRoute?.progress).toBeCloseTo(0.7);
+  fireEvent.wheel(canvas, { deltaY: -72 });
+  expect(store.getState().playback.touchRoute?.progress).toBeCloseTo(0.8);
+  fireEvent.wheel(canvas, { deltaY: 10_000 });
+  expect(store.getState().playback.touchRoute?.progress).toBe(0);
+});
+
+it("does not invert ordinary mobile scrolling when only wheel inversion is enabled", () => {
+  const { pan, scroll, scroller, store } = mount({ wheelInverted: true });
+  expect(scroller.scrollTop).toBeCloseTo(576);
+  pan();
+  scroll(648);
+  expect(store.getState().playback.touchRoute?.progress).toBeCloseTo(0.9);
 });

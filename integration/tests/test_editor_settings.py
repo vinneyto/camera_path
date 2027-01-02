@@ -94,3 +94,27 @@ def test_editor_settings_are_sparse_and_owned_by_the_authenticated_profile(edito
         a["user_id"]: (0, None, "#c57642"),
         b["user_id"]: (None, "1x", None),
     }
+
+
+def test_camera_scroll_directions_are_independent_sparse_preferences(editor):
+    session = editor.request("GET", SESSION).json()
+    headers = {BINDING: session["session_id"]}
+    assert editor.request("GET", SETTINGS, headers=headers).json() == {}
+    touch = {"invert_touch_camera_scroll": True}
+    wheel = {"invert_wheel_camera_scroll": True}
+    assert editor.request("PATCH", SETTINGS, headers=headers, json=touch).json() == touch
+    assert editor.request("PATCH", SETTINGS, headers=headers, json=wheel).json() == {
+        **touch,
+        **wheel,
+    }
+    wheel = {"invert_wheel_camera_scroll": False}
+    assert editor.request("PATCH", SETTINGS, headers=headers, json=wheel).json() == {
+        **touch,
+        **wheel,
+    }
+    editor.request(
+        "PATCH", SETTINGS, 422, headers=headers, json={"invert_wheel_camera_scroll": "true"}
+    )
+    editor.login()
+    bound = {BINDING: editor.request("GET", SESSION).json()["session_id"]}
+    assert editor.request("GET", SETTINGS, headers=bound).json() == {**touch, **wheel}

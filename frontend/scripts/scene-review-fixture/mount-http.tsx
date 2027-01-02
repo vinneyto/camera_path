@@ -68,6 +68,7 @@ import { useEditorStoreApi } from "@camera-path/store/store-provider";
 import { createUserSettingsStore } from "@camera-path/store/user-settings-store";
 import { UserSettingsStoreProvider } from "@camera-path/store/user-settings-store-provider";
 import { ThemeProvider } from "@camera-path/ui-kit/theme/theme-provider";
+import { UserSettingsProvider } from "@host/providers/user-settings-provider";
 import { ProjectProviders } from "@host/providers/project-providers";
 import { ProjectScene } from "@host/ui/project-workspace/ui/project-scene";
 import { ProjectWorkspace } from "@host/ui/project-workspace/ui/project-workspace";
@@ -84,6 +85,7 @@ const modelCache = params.has("modelCache");
 const traceHandoff = params.has("handoff") || modelCache;
 const traceStructural = params.has("structural") || modelCache;
 const trajectoryReview = params.has("trajectory");
+const wheelSettings = params.has("wheelSettings");
 const screenshotReview = params.has("screenshot");
 const screenshotPerf = params.has("screenshotPerf");
 const timelineReview = params.has("timelines");
@@ -869,11 +871,14 @@ function Fixture() {
   useLayoutEffect(() => {
     Object.assign(window, { switchReviewProject: setProject });
   }, []);
+  const SettingsProvider = wheelSettings
+    ? UserSettingsProvider
+    : UserSettingsStoreProvider;
   return (
     <QueryClientProvider client={client}>
       <AuthProvider>
         <ThemeProvider>
-          <UserSettingsStoreProvider store={settings}>
+          <SettingsProvider store={settings}>
             <ProjectProviders key={activeProject} projectId={activeProject}>
               <SlotProvider
                 features={[
@@ -904,6 +909,11 @@ function Fixture() {
                   },
                 ]}
               >
+                {wheelSettings && (
+                  <div className="absolute right-3 top-16 z-50 bg-white text-black p-2">
+                    <Slot name="settings.editor" />
+                  </div>
+                )}
                 {workspaceLidarFailure ? (
                   <ProjectWorkspace
                     projectId={activeProject}
@@ -916,7 +926,7 @@ function Fixture() {
                 )}
               </SlotProvider>
             </ProjectProviders>
-          </UserSettingsStoreProvider>
+          </SettingsProvider>
         </ThemeProvider>
       </AuthProvider>
     </QueryClientProvider>

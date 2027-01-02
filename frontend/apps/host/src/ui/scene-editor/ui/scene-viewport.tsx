@@ -16,6 +16,7 @@ export function SceneViewport(props: SceneViewportProps) {
       onScenePointerLeave={props.onScenePointerLeave}
       recording={props.recording}
       invertTouchCameraScroll={props.invertTouchCameraScroll}
+      invertWheelCameraScroll={props.invertWheelCameraScroll}
       unavailableMessage="This renderer is unavailable in this browser"
       renderScene={(context) => (
         <Canvas
