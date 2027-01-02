@@ -1,4 +1,5 @@
 "use client";
+import { useEditorActions } from "@camera-path/actions";
 import { useDisplayedTrajectory } from "@camera-path/api/resources";
 import { useEditorTool, usePlaybackState } from "@camera-path/store";
 import {
@@ -10,7 +11,8 @@ import { useSceneServices } from "@camera-path/scene-runtime/viewport/scene-serv
 import { useSceneEvent } from "@camera-path/scene-runtime/viewport/use-scene-event";
 import { useViewportServices } from "@camera-path/scene-runtime/viewport/viewport-provider";
 import { OrbitControls } from "@react-three/drei";
-import { useEffect, useRef } from "react";
+import { useThree } from "@react-three/fiber";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import type { OrbitControls as OrbitControlsImpl } from "three-stdlib";
 import { stopOrbitControlsInertia } from "../lib/stop-orbit-controls-inertia";
 import { useCameraMode } from "../ports/use-camera-mode";
@@ -26,8 +28,26 @@ export function CameraViewScene() {
   const tool = useEditorTool().activeTool;
   const canOrbit = tool === null || tool === "comment";
   const { cameraMode, setCameraMode } = useCameraMode();
+  const orbitMode = cameraMode === "orbit";
   const services = useSceneServices();
+  const camera = useThree((state) => state.camera);
   const controls = useRef<OrbitControlsImpl>(null);
+  const { observeCameraMode } = useEditorActions();
+  useLayoutEffect(() => {
+    // Drei replaces controls for a new camera. Fiber updates the object ref
+    // before layout; a callback ref could run for both fibers on replacement.
+    const orbit = controls.current;
+    if (!orbitMode || !orbit || orbit.object !== camera) return;
+    // Disable native zoom on the live mode change, before React unmounts Orbit
+    // and before the renderer's DOM listener can cancel the marker wheel.
+    const unsubscribe = observeCameraMode((mode) => {
+      orbit.enableZoom = mode === "orbit";
+    });
+    return () => {
+      unsubscribe();
+      orbit.enableZoom = false;
+    };
+  }, [camera, observeCameraMode, orbitMode]);
   const viewport = useViewportServices();
   useEditorOrbitCamera(
     controls,
@@ -77,7 +97,7 @@ export function CameraViewScene() {
   return (
     <>
       <CameraViewOffset bottomInset={services.bottomInset} />
-      {cameraMode === "orbit" ? (
+      {orbitMode ? (
         <>
           {moving && trajectory && (
             <PlaybackCamera
@@ -86,6 +106,7 @@ export function CameraViewScene() {
             />
           )}
           <OrbitControls
+            camera={camera}
             enabled={canOrbit}
             makeDefault
             maxDistance={Infinity}

@@ -396,6 +396,9 @@ export function SceneFrameCapture({
           // A resize or unsupported lens can retire the ray before another draw.
         }
       },
+      // The scene badges use Drei Html without a custom portal. Both Canvas
+      // adapters use Fiber's connected DOM event target as their portal host.
+      () => get().events.connected ?? canvas.parentElement,
     );
     releaseOrdinaryPhoto.current = releasePhoto;
     const stopWatchingSurface = observeOrdinaryPhotoSurface?.(() => {

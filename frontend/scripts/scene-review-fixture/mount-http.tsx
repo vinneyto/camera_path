@@ -40,6 +40,7 @@ import {
   type listSceneObjectsResponse,
 } from "@camera-path/api/client/generated/client";
 import { slots as anchors } from "@camera-path/feature-anchors";
+import { slots as measurements } from "@camera-path/feature-measurements";
 import { slots as playback } from "@camera-path/feature-playback";
 import { CameraViewScene } from "@camera-path/feature-camera-view/scene/scene";
 import { slots as cameraView } from "@camera-path/feature-camera-view";
@@ -879,6 +880,7 @@ function Fixture() {
                 features={[
                   anchors,
                   playback,
+                  ...(params.has("wheel") ? [measurements] : []),
                   ...(placement ||
                   groupComments ||
                   trajectoryReview ||

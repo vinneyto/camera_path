@@ -17,6 +17,7 @@ import {
 import { getProjectClock } from "@camera-path/trajectory-math";
 import { useEffectEvent, useLayoutEffect, type ReactNode } from "react";
 import { hasNativeCameraMotion } from "./has-native-camera-motion";
+import { isSceneOverlayWheelTarget } from "./is-scene-overlay-wheel-target";
 import { SceneInputSurface } from "./scene-input-surface";
 import { useCameraWheelAuthority } from "./use-camera-wheel-authority";
 import { useTouchCameraGestures } from "./use-touch-camera-gestures";
@@ -35,7 +36,7 @@ export function TouchCameraSceneSurface({
   inverted?: boolean;
 }) {
   const mobile = useMobileScene();
-  const { events } = useViewportServices();
+  const { events, frameCapture } = useViewportServices();
   const { cameraMode } = useCameraState();
   const { activeTool } = useEditorTool();
   const mobilePoint = usePresentedMobilePoint();
@@ -119,13 +120,13 @@ export function TouchCameraSceneSurface({
 
   const wheel = useEffectEvent((event: WheelEvent, surface: HTMLDivElement) => {
     const mode = event.deltaMode;
-    const canvas = event.target;
+    const target = event.target;
     if (
       !canTravel ||
       mobile ||
-      !(canvas instanceof HTMLCanvasElement) ||
+      !(target instanceof Element) ||
       !surface.isConnected ||
-      !surface.contains(canvas) ||
+      !surface.contains(target) ||
       !event.cancelable ||
       event.defaultPrevented ||
       event.ctrlKey ||
@@ -136,6 +137,19 @@ export function TouchCameraSceneSurface({
       Math.abs(event.deltaY) <= Math.abs(event.deltaX)
     )
       return;
+    let canvas: HTMLCanvasElement;
+    if (target instanceof HTMLCanvasElement) {
+      canvas = target;
+    } else {
+      const input = frameCapture.readRendererInput();
+      if (
+        !input ||
+        !surface.contains(input.htmlTarget) ||
+        !isSceneOverlayWheelTarget(target, input.htmlTarget)
+      )
+        return;
+      canvas = input.canvas;
+    }
     const pixels =
       event.deltaY *
       (mode === WheelEvent.DOM_DELTA_LINE
@@ -169,14 +183,24 @@ export function TouchCameraSceneSurface({
   useLayoutEffect(() => {
     const surface = scroller.current;
     if (!surface || mobile || !canTravel) return;
-    // React's delegated wheel listener is passive. Only a native non-passive
-    // listener can consume canvas travel without also scrolling the page.
-    const handle = (event: WheelEvent) => wheel(event, surface);
-    surface.addEventListener("wheel", handle, {
+    // Intercept the canvas before stale OrbitControls can see it. Let HTML
+    // descendants handle their native wheel first (e.g. a scrollable label).
+    // These disjoint paths consume the original event, never relay one.
+    const onCanvas = (event: WheelEvent) => {
+      if (event.target instanceof HTMLCanvasElement) wheel(event, surface);
+    };
+    const onOverlay = (event: WheelEvent) => {
+      if (!(event.target instanceof HTMLCanvasElement)) wheel(event, surface);
+    };
+    surface.addEventListener("wheel", onCanvas, {
       capture: true,
       passive: false,
     });
-    return () => surface.removeEventListener("wheel", handle, true);
+    surface.addEventListener("wheel", onOverlay, { passive: false });
+    return () => {
+      surface.removeEventListener("wheel", onCanvas, true);
+      surface.removeEventListener("wheel", onOverlay);
+    };
   }, [scroller, mobile, canTravel]);
 
   useTouchCameraGestures({
@@ -203,6 +227,7 @@ export function TouchCameraSceneSurface({
   return (
     <div
       {...scroll}
+      data-desktop-camera-wheel={(eligible && !mobile) || undefined}
       data-touch-camera-look={looking || undefined}
       data-touch-camera-scroll={enabled || undefined}
       className={
