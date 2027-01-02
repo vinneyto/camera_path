@@ -42,9 +42,34 @@ async def project_with_mcp(tmp_path):
             headers={"If-Match": created.headers["etag"]},
         )
         assert primitive.status_code == 201
+        scene_url = f"/api/v1/projects/{project_id}/scene-objects"
+        renamed = await rest.patch(
+            f"{scene_url}/{primitive.json()['id']}",
+            json={"name": "Target %"},
+            headers={"If-Match": primitive.headers["etag"]},
+        )
+        assert renamed.status_code == 200
+        second = await rest.post(
+            scene_url,
+            json={"primitive": '{"type":"cube"}'},
+            headers={"If-Match": renamed.headers["etag"]},
+        )
+        assert second.status_code == 201
+        duplicate = await rest.patch(
+            f"{scene_url}/{second.json()['id']}",
+            json={"name": "Target %"},
+            headers={"If-Match": second.headers["etag"]},
+        )
+        assert duplicate.status_code == 200
         await public.state.chat_service.save_user_message(project_id, "message", "Private message")
         other = await rest.post("/api/v1/projects", json={"name": "Other project"})
         assert other.status_code == 201
+        other_primitive = await rest.post(
+            f"/api/v1/projects/{other.json()['id']}/scene-objects",
+            json={"primitive": '{"type":"cube"}'},
+            headers={"If-Match": other.headers["etag"]},
+        )
+        assert other_primitive.status_code == 201
         public.dependency_overrides.clear()
         keys = McpCredentials(repository.session_factory)
         try:
@@ -295,3 +320,160 @@ async def test_mcp_cli_serves_the_standard_client_over_a_private_socket(tmp_path
                         await server.wait()
                         raise
         assert not path.exists()
+
+
+async def test_scene_grants_compact_lookup_and_revision_checked_update(project_with_mcp):
+    rest, database_url, keys, project, other, primitive = project_with_mcp
+    private = create_mcp_app(database_url)
+    transport = httpx.ASGITransport(app=private)
+    searcher = await keys.issue(project, "searcher", scene_read=True)
+    writer = await keys.issue(project, "scene writer", scene_write=True)
+    legacy = await keys.issue(project, "legacy writer", can_write=True)
+    url = f"/api/v1/projects/{project}/scene-objects"
+    other_url = f"/api/v1/projects/{other}/scene-objects"
+    before, other_before = await rest.get(url), await rest.get(other_url)
+    foreign_id = other_before.json()[0]["id"]
+    request = {"project_id": project, "name": "target %", "limit": 1}
+    async with private.router.lifespan_context(private):
+        async with mcp_client(transport, writer.token) as (client, http):
+            assert {t.name for t in (await client.list_tools()).tools} == {
+                "get_project_state",
+                "find_scene_objects",
+                "update_scene_object",
+            }
+            first = await client.call_tool("find_scene_objects", request)
+            assert not first.isError, first
+            result = first.structuredContent
+            assert result["objects"] == [
+                {"id": primitive, "name": "Target %", "parent_id": None, "type": "primitive"}
+            ]
+            assert before.headers["etag"] == f'"{result["revision"]}"'
+            cursor = result["next_cursor"]
+            assert cursor is not None
+            second = await client.call_tool("find_scene_objects", {**request, "cursor": cursor})
+            assert not second.isError, second
+            assert len(second.structuredContent["objects"]) == 1
+            assert second.structuredContent["objects"][0]["id"] != primitive
+            assert second.structuredContent["next_cursor"] is None
+
+            literal = await client.call_tool("find_scene_objects", {**request, "name": "_"})
+            assert literal.structuredContent["objects"] == []
+            for invalid in ({**request, "limit": 51}, {**request, "limit": True}):
+                rejected = await client.call_tool("find_scene_objects", invalid)
+                assert rejected.isError
+            result = first.structuredContent
+            edit = {
+                "project_id": project,
+                "id": result["objects"][0]["id"],
+                "expected_revision": result["revision"],
+                "changes": {"position": [4, 5, 6], "visible": False},
+            }
+            for invalid, code in (
+                ({**edit, "project_id": other}, "forbidden"),
+                ({**edit, "id": foreign_id}, "not_found"),
+                ({**edit, "changes": {"parent_id": foreign_id}}, "not_found"),
+                ({**edit, "changes": {"library_asset_id": "not-scoped"}}, "invalid_arguments"),
+                ({**edit, "changes": {}}, "invalid_arguments"),
+                ({**edit, "expected_revision": True}, "invalid_arguments"),
+                ({**edit, "changes": {"scale": [0, 1, 1]}}, "invalid_arguments"),
+            ):
+                denied = await client.call_tool("update_scene_object", invalid)
+                assert denied.isError and denied.structuredContent["code"] == code, denied
+            for name in (
+                "delete_scene_object",
+                "submit_job",
+                "list_library_assets",
+                "update_profile",
+                "issue_api_key",
+                "worker_claim",
+            ):
+                denied = await client.call_tool(name, edit)
+                assert denied.isError and denied.structuredContent["code"] == "tool_unavailable"
+            denied = await client.call_tool("find_scene_objects", {**request, "project_id": other})
+            assert denied.isError and denied.structuredContent["code"] == "forbidden"
+            denied = await client.call_tool(
+                "set_default_speed",
+                {"project_id": project, "expected_revision": result["revision"], "speed": 2},
+            )
+            assert denied.isError and denied.structuredContent["code"] == "forbidden"
+            unchanged = await rest.get(url)
+            assert unchanged.json() == before.json()
+            assert unchanged.headers["etag"] == before.headers["etag"]
+
+            changed = await client.call_tool("update_scene_object", edit)
+            assert not changed.isError, changed
+            assert changed.structuredContent == {
+                "project_id": project,
+                "id": primitive,
+                "revision": result["revision"] + 1,
+                "changes": {"position": [4, 5, 6], "visible": False},
+            }
+            after = await rest.get(url)
+            assert after.headers["etag"] == f'"{changed.structuredContent["revision"]}"'
+            assert after.json()[0]["position"] == [4, 5, 6]
+            assert after.json()[0]["visible"] is False
+            assert after.json()[1] == before.json()[1]
+            for name, arguments in (
+                ("update_scene_object", edit),
+                ("find_scene_objects", {**request, "cursor": cursor}),
+            ):
+                stale = await client.call_tool(name, arguments)
+                assert stale.isError and stale.structuredContent["code"] == "revision_conflict"
+
+            await keys.revoke(writer.id)
+            assert (await http.get("/mcp")).status_code == 401
+
+        for key, expected in (
+            (searcher, {"get_project_state", "find_scene_objects"}),
+            (legacy, {"get_project_state", "set_default_speed"}),
+        ):
+            async with mcp_client(transport, key.token) as (client, _):
+                assert {t.name for t in (await client.list_tools()).tools} == expected
+                denied = await client.call_tool(
+                    "update_scene_object",
+                    {
+                        **edit,
+                        "expected_revision": changed.structuredContent["revision"],
+                    },
+                )
+                assert denied.isError and denied.structuredContent["code"] == "tool_unavailable"
+                found = await client.call_tool("find_scene_objects", request)
+                assert found.isError == ("find_scene_objects" not in expected)
+
+    final = await rest.get(url)
+    assert final.json() == after.json()
+    assert final.headers["etag"] == after.headers["etag"]
+    other_after = await rest.get(other_url)
+    assert other_after.json() == other_before.json()
+    assert other_after.headers["etag"] == other_before.headers["etag"]
+
+
+async def test_mcp_cli_issues_explicit_scene_grants(tmp_path, project_with_mcp):
+    _, database_url, keys, project, _, _ = project_with_mcp
+    process = await asyncio.create_subprocess_exec(
+        sys.executable,
+        "-m",
+        "camera_path.mcp_cli",
+        "issue",
+        "--project-id",
+        project,
+        "--name",
+        "fixture-scene",
+        "--scene-write",
+        cwd=tmp_path,
+        env={
+            "PATH": os.environ["PATH"],
+            "CAMERA_PATH_DATABASE_URL": database_url,
+            "CAMERA_PATH_AUTH_SECOND_FACTOR": "off",
+        },
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+    )
+    stdout, stderr = await asyncio.wait_for(process.communicate(), timeout=10)
+    assert process.returncode == 0, stderr.decode()
+    issued = json.loads(stdout)
+    assert issued["scene_read"] and issued["scene_write"] and not issued["can_write"]
+    access = await keys.authenticate(issued["token"])
+    assert access is not None and access.scene_read and access.scene_write and not access.can_write
+    await keys.revoke(issued["id"])
+    assert await keys.authenticate(issued["token"]) is None

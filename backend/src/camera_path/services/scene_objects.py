@@ -192,6 +192,36 @@ class SceneObjectGroupCreate(BaseModel):
     name: Annotated[SceneName, AfterValidator(_scene_name)] = "Group"
 
 
+async def persist_scene_object_update(
+    repository: SceneObjectRepository,
+    project_id: str,
+    object_id: str,
+    data: SceneObjectUpdate,
+    expected: int,
+    *,
+    resolve_replacement=None,
+    on_commit=None,
+) -> tuple[SceneObjectRecord, int]:
+    """Shared atomic revision and field update for REST and narrowly scoped callers."""
+    async with repository.sessions.begin() as session:
+        revision = await advance_project_revision(session, project_id, expected)
+        replacement = None
+        if data.library_asset_id is not None:
+            if resolve_replacement is None:
+                raise ValueError("Library asset replacement is unavailable")
+            replacement = (data.library_asset_id, await resolve_replacement(session))
+        record = await repository.update(
+            session,
+            project_id,
+            object_id,
+            data.model_dump(mode="json", exclude_unset=True, exclude={"library_asset_id"}),
+            replacement=replacement,
+        )
+        if on_commit is not None:
+            await on_commit(session, record)
+    return record, revision
+
+
 class SceneObjectService:
     def __init__(
         self,
@@ -376,22 +406,20 @@ class SceneObjectService:
                     if not current.is_skybox:
                         raise ValueError("Only skyboxes can replace their Library asset")
                 validated = await self._validate_skybox(asset_id)
-            async with self.repository.sessions.begin() as session:
-                revision = await advance_project_revision(session, project_id, expected)
-                replacement = (
-                    (asset_id, await self._recheck_skybox(session, asset_id, validated))
-                    if validated is not None
-                    else None
-                )
-                record = await self.repository.update(
-                    session,
-                    project_id,
-                    object_id,
-                    data.model_dump(mode="json", exclude_unset=True, exclude={"library_asset_id"}),
-                    replacement=replacement,
-                )
-                if on_commit is not None:
-                    await on_commit(session, record)
+
+            async def resolve_replacement(session):
+                assert validated is not None and asset_id is not None
+                return await self._recheck_skybox(session, asset_id, validated)
+
+            record, revision = await persist_scene_object_update(
+                self.repository,
+                project_id,
+                object_id,
+                data,
+                expected,
+                resolve_replacement=resolve_replacement,
+                on_commit=on_commit,
+            )
         except KeyError as error:
             raise HTTPException(404, str(error)) from error
         except ValueError as error:

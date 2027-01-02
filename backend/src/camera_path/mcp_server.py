@@ -27,6 +27,7 @@ from camera_path.agent.command_executor import (
 from camera_path.agent.command_registry import COMMANDS, CommandDefinition, CommandEffect
 from camera_path.agent.scene_tools import read_scene_state
 from camera_path.mcp_credentials import McpCredentials
+from camera_path.mcp_scene_tools import SCENE_TOOLS, McpSceneTools
 from camera_path.repositories import ProjectNotFoundError, ProjectRepository, RevisionConflictError
 from camera_path.repositories.scene_object import SceneObjectRepository
 from camera_path.services.trajectory import TrajectoryService
@@ -66,7 +67,7 @@ def _error(code: str, detail: str) -> types.CallToolResult:
     )
 
 
-def _server(executor: CommandExecutor) -> Server[dict[str, Any], Request]:
+def _server(executor: CommandExecutor, scene: McpSceneTools) -> Server[dict[str, Any], Request]:
     server: Server[dict[str, Any], Request] = Server("Camera Path")
 
     def access() -> CommandAccess:
@@ -82,6 +83,7 @@ def _server(executor: CommandExecutor) -> Server[dict[str, Any], Request]:
                 for command in executor.available(access())
                 if command.name in ALLOWED_TOOLS
             ]
+            + [tool for name, tool in SCENE_TOOLS.items() if scene.allowed(access(), name)]
         )
 
     # Project grants are request-local. The SDK tool cache is shared, so authorization
@@ -90,6 +92,26 @@ def _server(executor: CommandExecutor) -> Server[dict[str, Any], Request]:
     async def call_tool(
         name: str, arguments: dict[str, Any]
     ) -> dict[str, Any] | types.CallToolResult:
+        if name in SCENE_TOOLS:
+            if not scene.allowed(access(), name):
+                return _error("tool_unavailable", "This tool is not available to this MCP key.")
+            try:
+                return await scene.execute(access(), name, arguments)
+            except CommandPermissionError:
+                return _error("forbidden", "Command grant is for a different project.")
+            except ProjectNotFoundError:
+                return _error("project_not_found", "Project not found.")
+            except RevisionConflictError as error:
+                return _error("revision_conflict", str(error))
+            except KeyError:
+                return _error("not_found", "Scene object or parent not found in this project.")
+            except (ValidationError, ValueError, TypeError):
+                return _error(
+                    "invalid_arguments", "Arguments do not match the tool schema or scene."
+                )
+            except Exception:
+                logger.exception("MCP scene command failed")
+                return _error("internal_error", "The command could not be completed.")
         if name not in ALLOWED_TOOLS:
             return _error("tool_unavailable", "This tool is not available through Camera Path MCP.")
         inputs = arguments.copy()
@@ -160,13 +182,14 @@ class McpEndpoint:
 
 def create_mcp_app(database_url: str, compile_tolerance: float = 1e-3) -> Starlette:
     repository = ProjectRepository(database_url)
+    scene_repository = SceneObjectRepository(repository.session_factory)
     executor = CommandExecutor(
         repository,
         TrajectoryService(repository, compile_tolerance),
-        read_scene=partial(read_scene_state, SceneObjectRepository(repository.session_factory)),
+        read_scene=partial(read_scene_state, scene_repository),
     )
     transport = StreamableHTTPSessionManager(
-        _server(executor),
+        _server(executor, McpSceneTools(scene_repository)),
         json_response=True,
         stateless=True,
         max_request_body_size=64 * 1024,

@@ -39,6 +39,8 @@ class CommandAccess:
     project_id: str
     can_write: bool
     allow_destructive: bool = False
+    scene_read: bool = False
+    scene_write: bool = False
 
 
 @dataclass(frozen=True)
