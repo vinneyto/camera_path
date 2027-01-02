@@ -1,4 +1,5 @@
 "use client";
+import { useEditorActions } from "@camera-path/actions";
 import { useDisplayedTrajectory } from "@camera-path/api/resources";
 import { useEditorTool, usePlaybackState } from "@camera-path/store";
 import {
@@ -10,7 +11,7 @@ import { useSceneServices } from "@camera-path/scene-runtime/viewport/scene-serv
 import { useSceneEvent } from "@camera-path/scene-runtime/viewport/use-scene-event";
 import { useViewportServices } from "@camera-path/scene-runtime/viewport/viewport-provider";
 import { OrbitControls } from "@react-three/drei";
-import { useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import type { OrbitControls as OrbitControlsImpl } from "three-stdlib";
 import { stopOrbitControlsInertia } from "../lib/stop-orbit-controls-inertia";
 import { useCameraMode } from "../ports/use-camera-mode";
@@ -28,6 +29,25 @@ export function CameraViewScene() {
   const { cameraMode, setCameraMode } = useCameraMode();
   const services = useSceneServices();
   const controls = useRef<OrbitControlsImpl>(null);
+  const { observeCameraMode } = useEditorActions();
+  // Keep the ref stable so the subscription follows the actual controls instance.
+  const bindOrbitControls = useCallback(
+    (orbit: OrbitControlsImpl | null) => {
+      if (!orbit) return;
+      controls.current = orbit;
+      // Fiber's native wheel listener can outlive the live mode and would
+      // cancel HTML wheel events before they reach the Camera View surface.
+      const unsubscribe = observeCameraMode((mode) => {
+        orbit.enableZoom = mode === "orbit";
+      });
+      return () => {
+        unsubscribe();
+        orbit.enableZoom = false;
+        controls.current = null;
+      };
+    },
+    [observeCameraMode],
+  );
   const viewport = useViewportServices();
   useEditorOrbitCamera(
     controls,
@@ -90,7 +110,7 @@ export function CameraViewScene() {
             makeDefault
             maxDistance={Infinity}
             minDistance={0.001}
-            ref={controls}
+            ref={bindOrbitControls}
             target={services.orbitTarget}
             onChange={() => viewport.events.emit("controlsChange", undefined)}
             onStart={() => viewport.events.emit("controlsStart", undefined)}
