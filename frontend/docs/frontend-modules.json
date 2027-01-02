@@ -13851,7 +13851,7 @@
             {
               "name": "CameraViewScene",
               "file": "packages/features/camera-view/src/scene/scene.tsx",
-              "line": 24,
+              "line": 25,
               "column": 1
             }
           ],
@@ -13902,14 +13902,14 @@
           "usages": [
             {
               "file": "packages/features/camera-view/src/scene/scene.tsx",
-              "line": 40,
-              "column": 27,
+              "line": 43,
+              "column": 25,
               "expression": "observeCameraMode"
             },
             {
               "file": "packages/features/camera-view/src/scene/scene.tsx",
-              "line": 49,
-              "column": 6,
+              "line": 50,
+              "column": 15,
               "expression": "observeCameraMode"
             }
           ]
@@ -14040,7 +14040,7 @@
             },
             {
               "file": "packages/features/camera-view/src/scene/scene.tsx",
-              "line": 32,
+              "line": 35,
               "column": 33,
               "expression": "useEditorActions"
             },
@@ -14114,7 +14114,7 @@
           "usages": [
             {
               "file": "packages/features/camera-view/src/scene/scene.tsx",
-              "line": 25,
+              "line": 26,
               "column": 36,
               "expression": "useDisplayedTrajectory()"
             },
@@ -14158,7 +14158,7 @@
           "usages": [
             {
               "file": "packages/features/camera-view/src/scene/scene.tsx",
-              "line": 27,
+              "line": 28,
               "column": 16,
               "expression": "useEditorTool()"
             }
@@ -14177,7 +14177,7 @@
           "usages": [
             {
               "file": "packages/features/camera-view/src/scene/scene.tsx",
-              "line": 26,
+              "line": 27,
               "column": 20,
               "expression": "usePlaybackState()"
             }

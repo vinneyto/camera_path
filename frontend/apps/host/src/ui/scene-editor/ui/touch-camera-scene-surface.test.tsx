@@ -67,12 +67,23 @@ vi.mock(
     useDesktopCameraLook: () => undefined,
   }),
 );
+const seamCamera = new PerspectiveCamera();
+vi.mock("@react-three/fiber", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@react-three/fiber")>()),
+  useThree: (select: (state: { camera: PerspectiveCamera }) => unknown) =>
+    select({ camera: seamCamera }),
+}));
 vi.mock("@react-three/drei", () => ({
   // No WebGL needed: use the same controls Drei connects to events.connected.
-  OrbitControls: ({ ref }: { ref: Ref<OrbitControls> }) => {
+  OrbitControls: ({
+    camera = seamCamera,
+    ref,
+  }: {
+    camera?: PerspectiveCamera;
+    ref: Ref<OrbitControls>;
+  }) => {
     const marker = useRef<HTMLSpanElement>(null);
     const [orbit] = useState(() => {
-      const camera = new PerspectiveCamera();
       camera.position.z = 6;
       return new OrbitControls(camera);
     });
@@ -185,6 +196,7 @@ function mount({
   };
   const store = createEditorStore();
   const actions = createEditorActions(store);
+  if (withOrbitControls) vi.spyOn(actions, "observeCameraMode");
   if (!orbit) actions.setCameraMode("trajectory");
   const query = new QueryClient({
     defaultOptions: { queries: { enabled: false, staleTime: Infinity } },
@@ -313,7 +325,9 @@ function mount({
       </AuthProvider>
     </QueryClientProvider>
   );
-  const { getByTestId, rerender, unmount } = render(view());
+  const { getByTestId, rerender, unmount } = render(view(), {
+    reactStrictMode: withOrbitControls,
+  });
   const canvas = getByTestId("canvas");
   const overlay = getByTestId("overlay");
   const sibling = getByTestId("sibling");
@@ -997,6 +1011,7 @@ it("hands marker wheel from a still-connected Orbit to live Camera View", () => 
   });
   const marker = getByTestId("marker-child");
   const renderer = getByTestId("renderer");
+  expect(actions.observeCameraMode).toHaveBeenCalledTimes(2);
   const orbit = mountedOrbit;
   const position = () => orbit.object.position.toArray();
   const before = position();
