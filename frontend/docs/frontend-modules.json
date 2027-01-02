@@ -21286,7 +21286,7 @@
             },
             {
               "file": "packages/scene-runtime/src/viewport/trajectory-pose-provider.tsx",
-              "line": 59,
+              "line": 60,
               "column": 17,
               "expression": "useEditorStoreApi()"
             }
@@ -21388,85 +21388,85 @@
             },
             {
               "file": "packages/scene-runtime/src/viewport/trajectory-pose-provider.tsx",
-              "line": 86,
+              "line": 88,
               "column": 44,
               "expression": "store.getState()"
             },
             {
               "file": "packages/scene-runtime/src/viewport/trajectory-pose-provider.tsx",
-              "line": 87,
+              "line": 89,
               "column": 39,
               "expression": "store.getState().desktopCommentDraft"
             },
             {
               "file": "packages/scene-runtime/src/viewport/trajectory-pose-provider.tsx",
-              "line": 91,
+              "line": 93,
               "column": 13,
               "expression": "state.desktopCommentDraft"
             },
             {
               "file": "packages/scene-runtime/src/viewport/trajectory-pose-provider.tsx",
-              "line": 92,
+              "line": 94,
               "column": 11,
               "expression": "state.sceneInteraction.selectedTarget?.kind"
             },
             {
               "file": "packages/scene-runtime/src/viewport/trajectory-pose-provider.tsx",
-              "line": 95,
+              "line": 97,
               "column": 35,
               "expression": "store.getState()"
             },
             {
               "file": "packages/scene-runtime/src/viewport/trajectory-pose-provider.tsx",
-              "line": 96,
+              "line": 98,
               "column": 40,
               "expression": "store.getState()"
             },
             {
               "file": "packages/scene-runtime/src/viewport/trajectory-pose-provider.tsx",
-              "line": 99,
+              "line": 101,
               "column": 18,
               "expression": "current.playback"
             },
             {
               "file": "packages/scene-runtime/src/viewport/trajectory-pose-provider.tsx",
-              "line": 99,
+              "line": 101,
               "column": 36,
               "expression": "current.playback"
             },
             {
               "file": "packages/scene-runtime/src/viewport/trajectory-pose-provider.tsx",
-              "line": 99,
+              "line": 101,
               "column": 65,
               "expression": "current"
             },
             {
               "file": "packages/scene-runtime/src/viewport/trajectory-pose-provider.tsx",
-              "line": 140,
+              "line": 162,
               "column": 7,
               "expression": "playback.elapsed"
             },
             {
               "file": "packages/scene-runtime/src/viewport/trajectory-pose-provider.tsx",
-              "line": 141,
+              "line": 163,
               "column": 7,
               "expression": "camera.cameraMode"
             },
             {
               "file": "packages/scene-runtime/src/viewport/trajectory-pose-provider.tsx",
-              "line": 141,
+              "line": 163,
               "column": 44,
               "expression": "playback.touchRoute"
             },
             {
               "file": "packages/scene-runtime/src/viewport/trajectory-pose-provider.tsx",
-              "line": 151,
+              "line": 173,
               "column": 16,
               "expression": "playback.elapsed"
             },
             {
               "file": "packages/scene-runtime/src/viewport/trajectory-pose-provider.tsx",
-              "line": 160,
+              "line": 182,
               "column": 53,
               "expression": "playback.elapsed"
             }
