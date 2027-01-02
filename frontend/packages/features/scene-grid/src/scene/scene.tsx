@@ -2,7 +2,7 @@
 import {
   useCameraState,
   useEditorTool,
-  usePlaybackState,
+  usePlaying,
   useSceneInteraction,
   useUserSettings,
 } from "@camera-path/store";
@@ -19,7 +19,7 @@ export function SceneGrid() {
   const mobile = useMobileScene();
   const { cameraMode } = useCameraState();
   const { groupPath } = useSceneInteraction();
-  const { playing } = usePlaybackState();
+  const playing = usePlaying();
   const mobilePlacement =
     mobile && services.canEdit && !playing && activeTool === null;
   const commentPlacement = activeTool === "comment" || mobilePlacement;

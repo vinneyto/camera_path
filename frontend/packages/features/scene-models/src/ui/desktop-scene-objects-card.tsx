@@ -10,7 +10,7 @@ import { useSceneModels } from "@camera-path/api/resources";
 import {
   useCameraState,
   useEditorTool,
-  usePlaybackState,
+  usePlaying,
   useSceneInteraction,
   useSceneReviewActive,
 } from "@camera-path/store";
@@ -31,7 +31,7 @@ export function DesktopSceneObjectsCard({ menuName }: { menuName: string }) {
   const { selectObject, toggleSceneObjectSelection, enterSceneGroup } =
     useEditorActions();
   const { activeTool } = useEditorTool();
-  const { playing } = usePlaybackState();
+  const playing = usePlaying();
   const { cameraMode } = useCameraState();
   const review = useSceneReviewActive();
   const canFocus = !review && !activeTool && !playing && cameraMode === "orbit";

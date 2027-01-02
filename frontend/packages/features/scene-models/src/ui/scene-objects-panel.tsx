@@ -5,7 +5,7 @@ import { useSceneModels } from "@camera-path/api/resources";
 import {
   useCameraState,
   useEditorTool,
-  usePlaybackState,
+  usePlaying,
   useSceneInteraction,
   useSceneReviewActive,
 } from "@camera-path/store";
@@ -34,7 +34,7 @@ export function SceneObjectsPanel({
   const review = useSceneReviewActive();
   const { activeTool } = useEditorTool();
   const { cameraMode } = useCameraState();
-  const { playing } = usePlaybackState();
+  const playing = usePlaying();
   const models = useSceneModels();
   const groupMutation = useSceneGroupMutation(models.data);
   const objects = models.data?.data ?? [];

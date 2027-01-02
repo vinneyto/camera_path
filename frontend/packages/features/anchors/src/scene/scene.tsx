@@ -10,11 +10,7 @@ import { useCommentPins } from "@camera-path/api/resources/use-comment-pins";
 import { SceneObject } from "@camera-path/scene-runtime/interaction/scene-object";
 import { useSceneServices } from "@camera-path/scene-runtime/viewport/scene-services-provider";
 import { useViewportServices } from "@camera-path/scene-runtime/viewport/viewport-provider";
-import {
-  useCameraState,
-  useEditorTool,
-  usePlaybackState,
-} from "@camera-path/store";
+import { useCameraState, useEditorTool, usePlaying } from "@camera-path/store";
 import { anchorObjectId } from "@camera-path/types/anchor-object-id";
 import type { Anchor } from "@camera-path/types/project";
 import { useEffect } from "react";
@@ -32,7 +28,7 @@ const EMPTY: Anchor[] = [];
 export function AnchorsScene() {
   const query = useAnchors();
   const { cameraMode } = useCameraState();
-  const { playing } = usePlaybackState();
+  const playing = usePlaying();
   const services = useSceneServices();
   const orbit = cameraMode === "orbit";
   const pins = useCommentPins(orbit && !playing).data;

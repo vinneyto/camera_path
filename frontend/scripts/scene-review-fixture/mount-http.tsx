@@ -637,6 +637,7 @@ function FrameProbe() {
         camera: [...camera.position.toArray(), ...camera.quaternion.toArray()],
         ...(trajectoryReview && {
           frameKind: frameKind.current,
+          drawFrame: gl.info.render.frame,
           poseZ: pose.current?.position[2],
           trajectoryRevision: drawnTrajectory?.revision,
           forward: camera.getWorldDirection(new Vector3()).toArray(),

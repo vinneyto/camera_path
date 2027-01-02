@@ -29,6 +29,7 @@ const tick = vi.hoisted(() => ({
   camera: null as PerspectiveCamera | null,
   canvas: null as HTMLCanvasElement | null,
   callbacks: new Map<number, () => void>(),
+  invalidate: vi.fn(),
 }));
 vi.mock("@react-three/fiber", () => {
   const get = () => ({ camera: tick.camera });
@@ -38,8 +39,15 @@ vi.mock("@react-three/fiber", () => {
         camera: PerspectiveCamera | null;
         gl: { domElement: HTMLCanvasElement | null };
         get: typeof get;
+        invalidate: typeof tick.invalidate;
       }) => unknown,
-    ) => select({ camera: tick.camera, gl: { domElement: tick.canvas }, get }),
+    ) =>
+      select({
+        camera: tick.camera,
+        gl: { domElement: tick.canvas },
+        get,
+        invalidate: tick.invalidate,
+      }),
     useFrame: (frame: () => void, priority: number) => {
       useLayoutEffect(() => {
         tick.callbacks.set(priority, frame);
@@ -52,6 +60,7 @@ vi.mock("@react-three/fiber", () => {
 });
 afterEach(() => {
   cleanup();
+  tick.invalidate.mockReset();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
@@ -220,6 +229,49 @@ const route: CompiledTrajectory = {
     depth_of_field: "legacy",
   },
 };
+
+it("requests the owning viewport draw for paused seeks and play ticks without React cursor subscriptions", () => {
+  let pending = false;
+  tick.invalidate.mockImplementation(() => {
+    pending = true;
+  });
+  const { actions, store, frame, pose } = mountCamera();
+  const clock = getProjectClock(route);
+  const timeline = createProjectTimeline(route);
+  function drawExpected(seconds: number) {
+    expect(pending).toBe(true);
+    pending = false;
+    frame();
+    const expected = timeline.cameraAt(seconds).pose!;
+    pose().position.forEach((value, i) =>
+      expect(value).toBeCloseTo(expected.position.toArray()[i], 6),
+    );
+  }
+  drawExpected(0);
+  tick.invalidate.mockClear();
+  act(() => {
+    actions.setPlaybackFrame(clock.frameAt(1));
+    actions.setPlaybackFrame(clock.frameAt(2));
+  });
+  drawExpected(2); // One pending draw consumes the latest, not the first seek.
+  expect(tick.invalidate).toHaveBeenCalledTimes(2);
+
+  act(() => actions.setPlaybackFrame(clock.frameAt(1.5)));
+  drawExpected(1.5); // Keyboard/paused seek.
+  act(() => actions.setPlaying(true));
+  drawExpected(1.5);
+  act(() => actions.advancePlayback(0.5, clock.duration, clock.frameAt));
+  drawExpected(2);
+  act(() => actions.setPlaying(false));
+  drawExpected(2);
+  tick.invalidate.mockClear();
+  act(() => store.setState((state) => ({ tool: { ...state.tool } })));
+  expect(tick.invalidate).not.toHaveBeenCalled();
+  cleanup();
+  tick.invalidate.mockClear();
+  actions.setPlaybackFrame(clock.frameAt(3));
+  expect(tick.invalidate).not.toHaveBeenCalled();
+});
 
 it.each(["legacy", "authored"] as const)(
   "keeps the exact pitched/rolled mixed-aim pose when motion with %s orientation stops",

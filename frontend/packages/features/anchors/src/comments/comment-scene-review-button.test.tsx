@@ -28,7 +28,7 @@ vi.mock("@camera-path/store", () => ({
       [selection.id, { state, revision: 1, reason: "Model no longer exists." }],
     ]),
   }),
-  usePlaybackState: () => ({ playing: false }),
+  usePlaying: () => false,
   useSceneApplyHandoff: () => (holding ? { held: presentation } : null),
   useSceneReviewNotice: () => null,
 }));

@@ -6,11 +6,12 @@ import {
   createProjectTimeline,
   type CompiledTrajectory,
 } from "@camera-path/trajectory-math";
-import { useFrame } from "@react-three/fiber";
+import { useFrame, useThree } from "@react-three/fiber";
 import type { Quaternion, Vector3 } from "three";
 import {
   createContext,
   useContext,
+  useEffect,
   useMemo,
   useRef,
   type ReactNode,
@@ -57,9 +58,14 @@ export function TrajectoryPoseProvider({
   children: ReactNode;
 }) {
   const store = useEditorStoreApi();
+  const invalidate = useThree((state) => state.invalidate);
   const pose = useRef<TrajectoryPose | null>(null);
   const drive = useRef<TrajectoryCameraDrive | null>(null);
-  const timeline = createProjectTimeline(trajectory);
+  // Compile once per immutable displayed trajectory, not on incidental React updates.
+  const timeline = useMemo(
+    () => createProjectTimeline(trajectory),
+    [trajectory],
+  );
   // Keep the native contact subscription stable. A competing tool or mode
   // can take over and release ownership before React commits either state.
   const cameraInput = useMemo<TrajectoryCameraInput>(() => {
@@ -126,6 +132,26 @@ export function TrajectoryPoseProvider({
         : null,
     [trajectory],
   );
+  // The requested cursor no longer reconciles scene components. Its owning
+  // Canvas must still draw in demand mode. R3F coalesces multiple invalidations
+  // before the frame; the sampler below always reads the latest committed state.
+  useEffect(() => {
+    const unsubscribe = store.subscribe((next, previous) => {
+      const a = next.playback;
+      const b = previous.playback;
+      if (
+        a.elapsed !== b.elapsed ||
+        a.pathPosition !== b.pathPosition ||
+        a.playing !== b.playing ||
+        a.touchRoute !== b.touchRoute ||
+        next.camera.cameraMode !== previous.camera.cameraMode
+      )
+        invalidate();
+    });
+    // Cover a new displayed trajectory and any cursor write before subscription.
+    invalidate();
+    return unsubscribe;
+  }, [store, invalidate, timeline]);
   useFrame(() => {
     const { camera, playback } = store.getState();
     const {

@@ -9,7 +9,7 @@ import {
   useMobilePointSelection,
   usePresentedMobilePoint,
   usePendingScenePreview,
-  usePlaybackState,
+  usePlaying,
 } from "@camera-path/store";
 import { useMobileScene } from "@camera-path/scene-runtime/viewport/use-mobile-scene";
 import { useSceneEvent } from "@camera-path/scene-runtime/viewport/use-scene-event";
@@ -27,7 +27,7 @@ export function MobilePointOverlay() {
   const orbit = useCameraState().cameraMode === "orbit";
   const { canEdit, userId } = useAuth();
   const owner = canEdit ? userId : null;
-  const { playing } = usePlaybackState();
+  const playing = usePlaying();
   const idle = useEditorTool().activeTool === null;
   const retainedSelection = useMobilePointSelection();
   const selection = usePresentedMobilePoint();

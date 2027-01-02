@@ -494,33 +494,43 @@ export async function verifyTimelineReview({ browser, origin, token, config }) {
     const time = await page.evaluate(() =>
       window.secondsAtReviewRouteProgress(0.75),
     );
+    const beforeSeek = (await frame()).drawFrame;
     await scrub.fill(String(Number(time.toFixed(9))));
     const direction = side === "before" ? [-1, 0, 0] : [0, 0, -1];
-    await page.waitForFunction((direction) => {
-      const f = window.readReviewFrame?.();
-      return (
-        f?.cameraMode === "trajectory" &&
-        Math.abs(f.playback.pathPosition - 0.75) < 1e-6 &&
-        f.camera
-          .slice(0, 3)
-          .every((v, i) => Math.abs(v - [1.5, 1, 0][i]) < 0.03) &&
-        f.forward.every((v, i) => Math.abs(v - direction[i]) < 0.02)
-      );
-    }, direction);
+    await page.waitForFunction(
+      ({ direction, beforeSeek }) => {
+        const f = window.readReviewFrame?.();
+        return (
+          f?.cameraMode === "trajectory" &&
+          f.drawFrame > beforeSeek &&
+          Math.abs(f.playback.pathPosition - 0.75) < 1e-6 &&
+          f.camera
+            .slice(0, 3)
+            .every((v, i) => Math.abs(v - [1.5, 1, 0][i]) < 0.03) &&
+          f.forward.every((v, i) => Math.abs(v - direction[i]) < 0.02)
+        );
+      },
+      { direction, beforeSeek },
+    );
     if (side !== "reloaded") await captureFrame(`${side}-camera`);
     // The expanded track panel scrubs by one percent of elapsed duration.
     const expected =
       (await frame()).playback.elapsed -
       Number(await scrub.getAttribute("max")) / 100;
+    const beforeArrow = (await frame()).drawFrame;
     await stack.press("ArrowLeft");
-    await page.waitForFunction((elapsed) => {
-      const f = window.readReviewFrame?.();
-      return (
-        f.playback.elapsed === elapsed &&
-        f.playback.pathPosition < 0.75 &&
-        f.camera[0] < 1.5
-      );
-    }, expected);
+    await page.waitForFunction(
+      ({ elapsed, beforeArrow }) => {
+        const f = window.readReviewFrame?.();
+        return (
+          f.playback.elapsed === elapsed &&
+          f.drawFrame > beforeArrow &&
+          f.playback.pathPosition < 0.75 &&
+          f.camera[0] < 1.5
+        );
+      },
+      { elapsed: expected, beforeArrow },
+    );
   }
   try {
     await page.addInitScript(() =>
@@ -608,15 +618,17 @@ export async function verifyTimelineReview({ browser, origin, token, config }) {
     await pressed("After").waitFor();
     await checkLanes("after");
     await verifyScrub("after");
+    const beforePlay = (await frame()).drawFrame;
     await button("Play").click();
-    await page.waitForFunction(() => {
+    await page.waitForFunction((beforePlay) => {
       const f = window.readReviewFrame?.();
       return (
         f?.playback.playing &&
+        f.drawFrame > beforePlay &&
         f.playback.pathPosition > 0.78 &&
         f.camera[0] > 1.65
       );
-    });
+    }, beforePlay);
     await button("Pause").click();
     assert.equal(
       await originalCanvas.evaluate(

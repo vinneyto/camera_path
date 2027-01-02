@@ -14,7 +14,7 @@ import {
   useCameraState,
   useDesktopCommentSelection,
   useEditorTool,
-  usePlaybackState,
+  usePlaying,
 } from "@camera-path/store";
 import { MobilePointMarker } from "../mobile/mobile-point-marker";
 import type { useMarkerDrag } from "../scene/use-marker-drag";
@@ -34,7 +34,7 @@ export function DesktopCommentsScene({
   const mobile = useMobileScene();
   const { canEdit } = useAuth();
   const { cameraMode } = useCameraState();
-  const { playing } = usePlaybackState();
+  const playing = usePlaying();
   const { activeTool } = useEditorTool();
   const selection = useDesktopCommentSelection();
   const offsets = useGroupPresentationOffsets();

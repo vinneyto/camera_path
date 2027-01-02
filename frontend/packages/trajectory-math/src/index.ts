@@ -2,6 +2,7 @@ export { createPlaybackTable } from "@camera-path/trajectory-math/lib/create-pla
 export { composeTimelinePresentation } from "./lib/compose-timeline-presentation";
 export { createProjectTimeline } from "./lib/create-project-timeline";
 export { createTimelineFrameRuntime } from "./lib/create-timeline-frame-runtime";
+export { Timeline } from "./lib/timeline";
 export type { TimelinePresentationEvaluators } from "./lib/create-timeline-frame-runtime";
 export { getProjectClock } from "./lib/get-project-clock";
 export { getTimelineTrackPresence } from "./lib/get-timeline-track-presence";
@@ -22,3 +23,4 @@ export type {
   CompiledTrajectory,
   ResolvedDepthOfFieldFocus,
 } from "@camera-path/types/trajectory";
+export { Trajectory } from "./lib/trajectory";

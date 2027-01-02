@@ -11,6 +11,8 @@ export * from "./use-desktop-comment-panel-side";
 export * from "./read-desktop-comment-selection";
 export * from "./read-selected-object-id";
 export * from "./use-playback-state";
+export * from "./use-playing";
+export * from "./use-touch-camera-playback";
 export * from "./use-scene-interaction";
 export { useTrajectorySelection } from "./use-trajectory-selection";
 export * from "./user-settings-store";
