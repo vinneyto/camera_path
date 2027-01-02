@@ -95,8 +95,7 @@ def test_camera_view_desktop_comment(editor, platform):
     assert pins[0]["position"] == pytest.approx([0, 1, 1], abs=0.08)
 
 
-def test_camera_view_projected_wheel_webgl(editor):
-    project, object_id = camera_project(editor, "Projected wheel — webgl")
+def seed_overlay_wheel_targets(project):
     labels = "/scene-text-labels"
     plain = project.mutate(
         "POST", labels, 201, json={"text": "Plain fixture label", "position": [-1.6, 1.4, 0]}
@@ -145,11 +144,12 @@ def test_camera_view_projected_wheel_webgl(editor):
     short_pin = project.mutate(
         "POST", CREATE, 201, json=note("Short fixture comment", position=[0.6, 2.0, 0])
     ).json()["pin"]["id"]
+    return {"plain": plain, "fitted": fitted, "long": long, "pin": pin, "shortPin": short_pin}
+
+
+def test_camera_view_projected_wheel_webgl(editor):
+    project, object_id = camera_project(editor, "Projected wheel — webgl")
+    wheel = seed_overlay_wheel_targets(project)
     revision = project.get().headers["etag"]
-    run_browser(
-        editor,
-        project,
-        object_id,
-        wheel={"plain": plain, "fitted": fitted, "long": long, "pin": pin, "shortPin": short_pin},
-    )
+    run_browser(editor, project, object_id, wheel=wheel)
     assert project.get().headers["etag"] == revision

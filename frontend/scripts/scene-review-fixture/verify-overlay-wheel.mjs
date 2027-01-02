@@ -1,7 +1,13 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
 
-export async function verifyOverlayWheel(page, ids, renderer) {
+export async function verifyOverlayWheel(
+  page,
+  ids,
+  renderer,
+  { inverted = false } = {},
+) {
+  const direction = inverted ? -1 : 1;
   const canvas = "[data-scene-input-surface] canvas";
   const plain = `[data-scene-text-label="${ids.plain}"]`;
   const fitted = `[data-scene-text-label="${ids.fitted}"]`;
@@ -45,7 +51,7 @@ export async function verifyOverlayWheel(page, ids, renderer) {
     if (xy) await page.mouse.move(...xy);
     else await aim(page.locator(selector), hit);
     const before = await frame();
-    const expected = before.playback.elapsed + delta / 72;
+    const expected = before.playback.elapsed + (direction * delta) / 72;
     await page.mouse.wheel(0, delta);
     try {
       await page.waitForFunction(
@@ -86,7 +92,7 @@ export async function verifyOverlayWheel(page, ids, renderer) {
   );
   await present();
   // Start away from either clamp so every direction proves an actual seek.
-  await seek(canvas, 72, "canvas", "canvas setup", bare);
+  await seek(canvas, direction * 72, "canvas", "canvas setup", bare);
   assert.ok(
     await page
       .locator(fitted)

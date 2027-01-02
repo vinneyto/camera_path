@@ -358,3 +358,50 @@ it("applies optimistic preferences even if the personal save fails", async () =>
   });
   expect(cache()).toEqual({ gaussian_dpr: "system" });
 });
+
+it("stores wheel and touch direction independently, including account switches and reload", async () => {
+  actions.restore();
+  await actions.setAuth({ kind: "editor", userId: "A", sessionId: A });
+  expect(settings()).toMatchObject({
+    invertTouchCameraScroll: false,
+    invertWheelCameraScroll: false,
+  });
+  await actions.save({ invert_wheel_camera_scroll: true });
+  expect(settings()).toMatchObject({
+    invertTouchCameraScroll: false,
+    invertWheelCameraScroll: true,
+  });
+  expect(updateEditorSettings).toHaveBeenLastCalledWith(
+    { invert_wheel_camera_scroll: true },
+    options(A),
+  );
+  await actions.save({ invert_touch_camera_scroll: true });
+  await actions.save({ invert_touch_camera_scroll: false });
+  expect(settings()).toMatchObject({
+    invertTouchCameraScroll: false,
+    invertWheelCameraScroll: true,
+  });
+  await actions.setAuth({ kind: "editor", userId: "B", sessionId: B });
+  expect(settings()).toMatchObject({
+    invertTouchCameraScroll: false,
+    invertWheelCameraScroll: false,
+  });
+  await actions.save({ invert_touch_camera_scroll: true });
+  store = createUserSettingsStore();
+  actions = createUserSettingsActions(store);
+  actions.restore();
+  await actions.setAuth({
+    kind: "editor",
+    userId: "A",
+    sessionId: "rotated-a",
+  });
+  expect(settings()).toMatchObject({
+    invertTouchCameraScroll: false,
+    invertWheelCameraScroll: true,
+  });
+  await actions.setAuth({ kind: "editor", userId: "B", sessionId: B });
+  expect(settings()).toMatchObject({
+    invertTouchCameraScroll: true,
+    invertWheelCameraScroll: false,
+  });
+});

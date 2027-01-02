@@ -30,10 +30,12 @@ export function TouchCameraSceneSurface({
   children,
   recording,
   inverted = false,
+  wheelInverted = false,
 }: {
   children: ReactNode;
   recording?: boolean;
   inverted?: boolean;
+  wheelInverted?: boolean;
 }) {
   const mobile = useMobileScene();
   const { events, frameCapture } = useViewportServices();
@@ -151,7 +153,7 @@ export function TouchCameraSceneSurface({
       canvas = input.canvas;
     }
     const pixels =
-      event.deltaY *
+      (wheelInverted ? -event.deltaY : event.deltaY) *
       (mode === WheelEvent.DOM_DELTA_LINE
         ? WHEEL_LINE_PIXELS
         : mode === WheelEvent.DOM_DELTA_PAGE

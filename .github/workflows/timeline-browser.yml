@@ -74,6 +74,10 @@ jobs:
         env:
           CP_TEST_CAMERA_VIEW_COMMENT: "1"
         run: integration/.venv/bin/python -m pytest -c integration/pyproject.toml -vv -s integration/tests/test_camera_view_comment_browser.py
+      - name: Verify independent desktop Camera View wheel settings
+        env:
+          CP_TEST_CAMERA_WHEEL_SETTINGS: "1"
+        run: integration/.venv/bin/python -m pytest -c integration/pyproject.toml -vv -s integration/tests/test_camera_wheel_settings_browser.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:

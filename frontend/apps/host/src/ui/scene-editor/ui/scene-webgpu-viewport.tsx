@@ -15,6 +15,7 @@ export function SceneWebGpuViewport(props: SceneViewportProps) {
       onScenePointerLeave={props.onScenePointerLeave}
       recording={props.recording}
       invertTouchCameraScroll={props.invertTouchCameraScroll}
+      invertWheelCameraScroll={props.invertWheelCameraScroll}
       unavailableMessage="WebGPU is unavailable in this browser"
       renderScene={(context) => (
         <RenderPipelineCanvas

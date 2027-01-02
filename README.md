@@ -44,6 +44,17 @@ docker compose -f compose.images.yml up -d
 For a new database, create the first editor with
 `docker compose -f compose.images.yml run --rm --no-deps backend editor-create EMAIL`.
 For an existing deployment, stop the backend before applying migrations to its SQLite database.
+
+**Camera View wheel preference rollout (#562):** when frontend and backend are deployed separately
+(e.g. Vercel and a VPS), first stop the old backend, back up SQLite, apply
+`20270102_0092_wheel_scroll` (or a compatible later head), and start the corresponding API.
+Only then promote the new frontend. The previous API rejects the new
+`invert_wheel_camera_scroll` field with HTTP 422, even though the optimistic local checkbox
+appears to work. After deployment, sign in, change the wheel preference, confirm the settings
+PATCH succeeds, and confirm the value from a fresh authenticated browser context with no local
+cache. Do not promote the new frontend if this check fails. To roll back, retire the new
+frontend before the matching API/schema.
+
 The Compose file connects the frontend to the backend over its service network and exposes the
 frontend on `127.0.0.1:3000`. Set `CAMERA_PATH_FRONTEND_BIND` to use a different host address and
 port. `CAMERA_PATH_BACKEND_URL` can point the frontend to a separately hosted backend at runtime.

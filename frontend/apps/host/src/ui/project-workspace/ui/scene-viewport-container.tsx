@@ -12,7 +12,8 @@ export function SceneViewportContainer({
   recording?: boolean;
 }) {
   const actions = useEditorActions();
-  const { invertTouchCameraScroll } = useUserSettings();
+  const { invertTouchCameraScroll, invertWheelCameraScroll } =
+    useUserSettings();
   const Viewport =
     rendererBackend === "webgpu" ? SceneWebGpuViewport : SceneViewport;
   return (
@@ -20,6 +21,7 @@ export function SceneViewportContainer({
       bottomOverlayHeight={bottomOverlayHeight}
       recording={recording}
       invertTouchCameraScroll={invertTouchCameraScroll ?? false}
+      invertWheelCameraScroll={invertWheelCameraScroll ?? false}
       onScenePointerLeave={() => actions.hoverObject({ id: null })}
     />
   );

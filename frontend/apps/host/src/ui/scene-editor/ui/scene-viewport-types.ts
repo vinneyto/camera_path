@@ -5,6 +5,7 @@ export interface SceneViewportProps {
   bottomOverlayHeight?: number;
   recording?: boolean;
   invertTouchCameraScroll?: boolean;
+  invertWheelCameraScroll?: boolean;
   onScenePointerLeave?: () => void;
 }
 export interface SceneViewportRenderContext {
@@ -14,6 +15,7 @@ export interface SceneViewportRenderContext {
 export interface SceneViewportFrameProps {
   recording?: boolean;
   invertTouchCameraScroll?: boolean;
+  invertWheelCameraScroll?: boolean;
   onScenePointerLeave?: () => void;
   available: boolean | null | undefined;
   unavailableMessage?: string;

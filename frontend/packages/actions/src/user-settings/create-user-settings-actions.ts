@@ -17,6 +17,7 @@ import { validateEditorSettings } from "./validate-editor-settings";
 const CHAT_VISIBILITY_KEY = "camera-path-desktop-chat-visible";
 const REFRAME_COMMENTS_KEY = "camera-path-always-reframe-desktop-comments";
 const TOUCH_SCROLL_KEY = "camera-path-invert-touch-camera-scroll";
+const WHEEL_SCROLL_KEY = "camera-path-invert-wheel-camera-scroll";
 type Field = keyof EditorSettingsUpdate;
 interface SessionScope {
   auth: EditorSettingsAuth;
@@ -36,14 +37,14 @@ export function createUserSettingsActions(store: UserSettingsStoreApi) {
   let reloading = false;
   const cachedInversion = new Map<string, boolean>();
 
-  function inversionKey(auth: EditorSettingsAuth) {
+  function inversionKey(auth: EditorSettingsAuth, preference: string) {
     return auth.kind === "editor"
-      ? `${TOUCH_SCROLL_KEY}:${auth.userId ?? auth.sessionId}`
-      : TOUCH_SCROLL_KEY;
+      ? `${preference}:${auth.userId ?? auth.sessionId}`
+      : preference;
   }
 
-  function readInversion(auth: EditorSettingsAuth) {
-    const key = inversionKey(auth);
+  function readInversion(auth: EditorSettingsAuth, preference: string) {
+    const key = inversionKey(auth, preference);
     const current = cachedInversion.get(key);
     if (current !== undefined) return current;
     try {
@@ -53,8 +54,12 @@ export function createUserSettingsActions(store: UserSettingsStoreApi) {
     }
   }
 
-  function cacheInversion(auth: EditorSettingsAuth, value: boolean) {
-    const key = inversionKey(auth);
+  function cacheInversion(
+    auth: EditorSettingsAuth,
+    preference: string,
+    value: boolean,
+  ) {
+    const key = inversionKey(auth, preference);
     cachedInversion.set(key, value);
     try {
       localStorage.setItem(key, String(value));
@@ -86,6 +91,7 @@ export function createUserSettingsActions(store: UserSettingsStoreApi) {
       gaussian_dpr,
       accent_color,
       invert_touch_camera_scroll,
+      invert_wheel_camera_scroll,
     } = value;
     patch({
       ...(webgpu_tile_renderer !== undefined
@@ -94,15 +100,25 @@ export function createUserSettingsActions(store: UserSettingsStoreApi) {
       ...(invert_touch_camera_scroll !== undefined
         ? { invertTouchCameraScroll: invert_touch_camera_scroll }
         : {}),
+      ...(invert_wheel_camera_scroll !== undefined
+        ? { invertWheelCameraScroll: invert_wheel_camera_scroll }
+        : {}),
       ...(show_grid !== undefined ? { showGrid: show_grid } : {}),
       ...(gaussian_dpr !== undefined ? { gaussianDpr: gaussian_dpr } : {}),
       ...(accent_color !== undefined ? { accentColor: accent_color } : {}),
     });
   }
   function cache(value: EditorSettingsUpdate) {
-    const { accent_color, invert_touch_camera_scroll, ...editor } = value;
+    const {
+      accent_color,
+      invert_touch_camera_scroll,
+      invert_wheel_camera_scroll,
+      ...editor
+    } = value;
     if (invert_touch_camera_scroll !== undefined)
-      cacheInversion(scope.auth, invert_touch_camera_scroll);
+      cacheInversion(scope.auth, TOUCH_SCROLL_KEY, invert_touch_camera_scroll);
+    if (invert_wheel_camera_scroll !== undefined)
+      cacheInversion(scope.auth, WHEEL_SCROLL_KEY, invert_wheel_camera_scroll);
     if (Object.keys(editor).length) {
       try {
         const serialized = JSON.stringify({
@@ -258,7 +274,8 @@ export function createUserSettingsActions(store: UserSettingsStoreApi) {
       if (store.getState().userSettings.ready) return;
       apply({
         ...readEditorSettings(),
-        invert_touch_camera_scroll: readInversion(scope.auth),
+        invert_touch_camera_scroll: readInversion(scope.auth, TOUCH_SCROLL_KEY),
+        invert_wheel_camera_scroll: readInversion(scope.auth, WHEEL_SCROLL_KEY),
       });
       try {
         apply(
@@ -342,8 +359,17 @@ export function createUserSettingsActions(store: UserSettingsStoreApi) {
         previous.auth.attempt === auth.attempt;
       const adopted = matchesBootstrap ? previous.bootstrapEdits : {};
       const inversion = adopted.invert_touch_camera_scroll;
-      if (inversion !== undefined) cacheInversion(auth, inversion);
-      patch({ invertTouchCameraScroll: inversion ?? readInversion(auth) });
+      if (inversion !== undefined)
+        cacheInversion(auth, TOUCH_SCROLL_KEY, inversion);
+      const wheelInversion = adopted.invert_wheel_camera_scroll;
+      if (wheelInversion !== undefined)
+        cacheInversion(auth, WHEEL_SCROLL_KEY, wheelInversion);
+      patch({
+        invertTouchCameraScroll:
+          inversion ?? readInversion(auth, TOUCH_SCROLL_KEY),
+        invertWheelCameraScroll:
+          wheelInversion ?? readInversion(auth, WHEEL_SCROLL_KEY),
+      });
       if (owner !== scope) return;
       if (auth.kind !== "editor") {
         // A confirmed guest or a matching failed check may now switch locally.
