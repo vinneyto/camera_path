@@ -183,9 +183,9 @@ async def test_concurrent_commands_reject_stale_writes_without_replaying(
     ready_to_commit = asyncio.Barrier(2)
     save = state.trajectory_service.save_project_draft
 
-    async def save_after_both_commands_pass_validation(draft, revision):
+    async def save_after_both_commands_pass_validation(draft, revision, **kwargs):
         await asyncio.wait_for(ready_to_commit.wait(), timeout=5)
-        return await save(draft, revision)
+        return await save(draft, revision, **kwargs)
 
     monkeypatch.setattr(
         state.trajectory_service, "save_project_draft", save_after_both_commands_pass_validation

@@ -52,7 +52,13 @@ async def _manage_key(args: argparse.Namespace) -> None:
         await repository.initialize()
         keys = McpCredentials(repository.session_factory)
         if args.action == "issue":
-            key = await keys.issue(args.project_id, args.name, can_write=args.write)
+            key = await keys.issue(
+                args.project_id,
+                args.name,
+                can_write=args.write,
+                scene_read=args.scene_read,
+                scene_write=args.scene_write,
+            )
             print(json.dumps(asdict(key)))
         else:
             await keys.revoke(str(args.key_id))
@@ -69,6 +75,10 @@ def run() -> None:
     issue.add_argument("--project-id", required=True)
     issue.add_argument("--name", required=True)
     issue.add_argument("--write", action="store_true", help="Allow the reversible speed change")
+    issue.add_argument("--scene-read", action="store_true", help="Allow compact object lookup")
+    issue.add_argument(
+        "--scene-write", action="store_true", help="Allow scene object edits and lookup"
+    )
     revoke = actions.add_parser("revoke", help="Revoke one key immediately")
     revoke.add_argument("key_id", type=UUID)
     args = parser.parse_args()

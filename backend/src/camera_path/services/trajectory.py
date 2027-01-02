@@ -44,7 +44,7 @@ from camera_path.repositories.speed_timeline import SpeedTimelineRepository
 from camera_path.repositories.trajectory import TrajectoryRepository
 from camera_path.services.api_keys import require_destructive_permission
 from camera_path.services.base import ServiceBase
-from camera_path.services.revisions import advance_project_revision
+from camera_path.services.revisions import WriteAuthorization, advance_project_revision
 from camera_path.services.timeline_removals import (
     CAMERA_TRACK_FIELDS,
     removes_camera_track_content,
@@ -267,14 +267,26 @@ class TrajectoryService(ServiceBase):
         """Commit the resources changed by a multi-command agent turn atomically."""
         return await self._save_draft(draft, expected, include_chat=True, on_commit=on_commit)
 
-    async def save_project_draft(self, draft: Project, expected: int) -> Project:
+    async def save_project_draft(
+        self, draft: Project, expected: int, *, authorize_write: WriteAuthorization | None = None
+    ) -> Project:
         """Commit a project edit independently of the conversation."""
-        return await self._save_draft(draft, expected, include_chat=False)
+        return await self._save_draft(
+            draft, expected, include_chat=False, authorize_write=authorize_write
+        )
 
     async def _save_draft(
-        self, draft: Project, expected: int, *, include_chat: bool, on_commit=None
+        self,
+        draft: Project,
+        expected: int,
+        *,
+        include_chat: bool,
+        on_commit=None,
+        authorize_write: WriteAuthorization | None = None,
     ) -> Project:
         async with self._transaction(draft, expected) as session:
+            if authorize_write is not None:
+                await authorize_write(session)
             before = await self.repository._load(session, draft.id, include_chat=include_chat)
             if before.anchors != draft.anchors:
                 await AnchorRepository(session).replace(

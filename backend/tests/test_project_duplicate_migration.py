@@ -67,11 +67,13 @@ def test_duplicate_receipts_upgrade_rollback_and_cascade(tmp_path, monkeypatch):
         db.execute("DELETE FROM projects WHERE id='copy'")
         assert db.execute("SELECT copy_id FROM project_duplicate_receipts").fetchall() == [(None,)]
         assert not db.execute("PRAGMA foreign_key_check").fetchall()
+    # Later revisions downgrade independently. Test the duplication revision's
+    # refusal from its own stamp, after checking metadata at the current head.
+    command.downgrade(config, DUPLICATE)
     with pytest.raises(RuntimeError, match="Cannot downgrade.*receipts"):
         command.downgrade(config, PREDECESSOR)
     with closing(sqlite3.connect(path)) as db, db:
         db.execute("PRAGMA foreign_keys=ON")
-        # Newer revisions may already have downgraded before this migration refuses.
         assert db.execute("SELECT version_num FROM alembic_version").fetchall() == [(DUPLICATE,)]
         assert db.execute("SELECT copy_id FROM project_duplicate_receipts").fetchall() == [(None,)]
         db.execute("DELETE FROM projects WHERE id='source'")

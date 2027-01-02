@@ -955,6 +955,43 @@ the returned revision as `expected_revision`, and the new `speed` in metres per 
 The result includes the new revision. To restore the previous speed, read the current revision
 and submit the previous value. A `revision_conflict` requires a fresh read before another edit.
 
+The object tools are separately opt-in. Existing keys retain exactly their previous permissions;
+`--write` does not grant object editing, and `--scene-write` does not grant baseline-speed writes.
+Issue keys locally and revoke them independently. Both write tools recheck the exact key's
+project and write grant inside the same database transaction as the revision and data change.
+Revocation committed before writer admission rejects the queued write without changing the
+project revision; a write already holding the writer lock finishes before revocation commits.
+
+```bash
+uv run camera-path-mcp issue --project-id PROJECT_ID --name object-reader --scene-read
+uv run camera-path-mcp issue --project-id PROJECT_ID --name object-editor --scene-write
+```
+
+| Tool | Grant | Existing domain operation |
+| --- | --- | --- |
+| `get_project_state` | Valid project key | Existing project snapshot |
+| `set_default_speed` | `--write` | Existing revision-checked trajectory draft save |
+| `find_scene_objects` | `--scene-read` or `--scene-write` | Read a bounded project scene-object page |
+| `update_scene_object` | `--scene-write` | Same validated atomic object update as REST PATCH |
+
+Example lookup: `{"project_id":"PROJECT_ID","name":"Cube","limit":20}`. Literal substring
+matching is case-insensitive for ASCII under SQLite. Results contain object IDs, names, types,
+parent IDs and a project revision. Multiple matches are returned rather than guessed. Pass
+`next_cursor` as `cursor` on the next call with the same project, name and limit. The cursor is
+revision-bound; restart lookup if a concurrent edit invalidates it.
+
+Example edit: `{"project_id":"PROJECT_ID","id":"OBJECT_ID","expected_revision":12,"changes":{"visible":false}}`.
+The supported changes are name, parent, order, visibility, position, quaternion, scale, local
+matrix and existing light parameters. Read the resulting revision and changed fields from the
+response. An edit requires the same project revision, and invalid objects or parents do not
+advance that revision. Set `parent_id` to null to detach to the root.
+
+This is the initial scene-only increment for #563. Creation, grouping, destructive scene actions,
+Library grants/uploads, Jobs grants/lifecycle, labels, measurements and additional timeline
+operations are not exposed yet. Profile, authentication, key administration, arbitrary REST
+forwarding, chat and worker operations are not part of the MCP allowlist. No public endpoint
+is added. Before downgrading the scene-grant migration, revoke expanded keys.
+
 ## Email second factor (M3-10)
 
 The editor signs in with an email address and password, then confirms a six-digit

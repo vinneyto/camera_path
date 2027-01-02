@@ -166,6 +166,12 @@ class McpKeyRecord(Base):
     name: Mapped[str] = mapped_column(Text, nullable=False)
     digest: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
     can_write: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    scene_read: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=false()
+    )
+    scene_write: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=false()
+    )
 
 
 class LibraryAssetRecord(Base):
