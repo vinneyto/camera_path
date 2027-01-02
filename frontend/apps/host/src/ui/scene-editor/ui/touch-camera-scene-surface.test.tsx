@@ -195,6 +195,8 @@ function mount({
           undefined,
           undefined,
           canvas,
+          undefined,
+          () => canvas.closest<HTMLElement>('[data-testid="renderer"]'),
         );
         presentCamera();
         return disconnectRenderer;
@@ -215,8 +217,32 @@ function mount({
                   inverted={inverted}
                   recording={recording}
                 >
-                  <SceneCanvas />
-                  <div data-testid="overlay">Scene overlay</div>
+                  <div data-testid="renderer">
+                    <SceneCanvas />
+                    <div
+                      data-scene-text-label="note"
+                      style={{ overflowY: "auto" }}
+                    >
+                      <span data-testid="label-child">Scene text</span>
+                    </div>
+                    <span data-measurement-label>
+                      <span data-testid="measurement-child">5 m</span>
+                    </span>
+                    <button data-scene-marker type="button">
+                      <svg>
+                        <path data-testid="marker-child" />
+                      </svg>
+                    </button>
+                    <div data-scene-text-label="long">
+                      <div style={{ overflowY: "auto" }}>
+                        <span data-testid="scroll-child">Long text</span>
+                      </div>
+                      <textarea data-testid="field" />
+                      <span data-testid="locally-owned">Local wheel</span>
+                    </div>
+                    <div data-testid="overlay">Unrelated renderer overlay</div>
+                  </div>
+                  <div data-scene-marker data-testid="foreign-marker" />
                 </TouchCameraSceneSurface>
               </ViewportProvider>
               <button data-testid="sibling">Timeline control</button>
@@ -264,6 +290,7 @@ function mount({
     store,
     canvas,
     overlay,
+    getByTestId,
     scroller,
     scroll,
     pan,
@@ -664,6 +691,7 @@ it.each([
   const source = nativeTrajectory("world");
   const {
     canvas,
+    getByTestId,
     store,
     actions,
     controlsChange,
@@ -686,6 +714,9 @@ it.each([
     if (change === "renderer") disconnectRenderer();
     if (change === "tool") actions.setActiveTool("anchor-height");
     expect(fireEvent.wheel(canvas, { deltaY: 72 })).toBe(true);
+    expect(fireEvent.wheel(getByTestId("marker-child"), { deltaY: 72 })).toBe(
+      true,
+    );
     expect(store.getState().playback.elapsed).toBe(0);
   });
   expect(controlsChange).not.toHaveBeenCalled();
@@ -869,8 +900,72 @@ it("signals only a committed desktop wheel seek, with its exact canvas", () => {
   });
 });
 
+it.each(["label-child", "measurement-child", "marker-child"])(
+  "seeks exactly once from a projected %s in both directions",
+  (id) => {
+    const { getByTestId, canvas, store, wheelAccepted } = mount({
+      desktop: true,
+      source: nativeTrajectory("world"),
+    });
+    const target = getByTestId(id);
+    expect(fireEvent.wheel(target, { deltaY: 72 })).toBe(false);
+    expect(store.getState().playback.elapsed).toBe(1);
+    expect(fireEvent.wheel(target, { deltaY: -36 })).toBe(false);
+    expect(store.getState().playback.elapsed).toBe(0.5);
+    expect(wheelAccepted.mock.calls).toEqual([[{ canvas }], [{ canvas }]]);
+  },
+);
+
+it("leaves wheel with nested scroll, inputs, local listeners and other renderers", () => {
+  const { getByTestId, store, wheelAccepted, scroller } = mount({
+    desktop: true,
+    source: nativeTrajectory("world"),
+  });
+  const local = getByTestId("locally-owned");
+  local.addEventListener("wheel", (event) => event.stopPropagation());
+  Object.defineProperties(getByTestId("scroll-child").parentElement!, {
+    clientHeight: { value: 40 },
+    scrollHeight: { value: 100 },
+  });
+  const reached = vi.fn();
+  scroller.addEventListener("wheel", reached);
+  for (const id of [
+    "scroll-child",
+    "field",
+    "foreign-marker",
+    "locally-owned",
+  ]) {
+    expect(fireEvent.wheel(getByTestId(id), { deltaY: 72 })).toBe(true);
+  }
+  expect(reached).toHaveBeenCalledTimes(3);
+  expect(store.getState().playback.elapsed).toBe(0);
+  expect(wheelAccepted).not.toHaveBeenCalled();
+});
+
+it("keeps modified wheel and retired overlay listeners from owning travel", () => {
+  const { getByTestId, wheelAccepted, scroller, unmount } = mount({
+    desktop: true,
+    source: nativeTrajectory("world"),
+  });
+  const marker = getByTestId("marker-child");
+  const zoom = new MouseEvent("wheel", {
+    bubbles: true,
+    cancelable: true,
+    ctrlKey: true,
+  });
+  Object.assign(zoom, { deltaMode: 0, deltaX: 0, deltaY: 72 });
+  expect(fireEvent(marker, zoom)).toBe(true);
+  const remove = vi.spyOn(scroller, "removeEventListener");
+  unmount();
+  expect(remove.mock.calls.filter(([kind]) => kind === "wheel")).toEqual([
+    ["wheel", expect.any(Function), true],
+    ["wheel", expect.any(Function)],
+  ]);
+  expect(wheelAccepted).not.toHaveBeenCalled();
+});
+
 it("keeps the existing geometric override for a legacy desktop wheel seek", () => {
-  const { store, canvas } = mount({ desktop: true });
+  const { store, canvas, getByTestId } = mount({ desktop: true });
   fireEvent.wheel(canvas, { deltaY: 72 });
   expect(store.getState().playback).toMatchObject({
     elapsed: 9,
@@ -881,7 +976,7 @@ it("keeps the existing geometric override for a legacy desktop wheel seek", () =
       progress: 0.9,
     },
   });
-  fireEvent.wheel(canvas, { deltaY: -72 });
+  fireEvent.wheel(getByTestId("marker-child"), { deltaY: -72 });
   expect(store.getState().playback.touchRoute?.progress).toBe(0.8);
 });
 

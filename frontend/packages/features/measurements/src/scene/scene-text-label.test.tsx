@@ -77,35 +77,50 @@ it("consumes scroll-label gestures without cancelling native scrolling or siblin
   const capped: SavedLabel = {
     ...label,
     line_mode: "multiline",
+    format: "markdown",
+    text: "**Fixture label**",
     max_height_px: 64,
   };
-  const view = (value: SavedLabel) => (
-    <>
+  const view = (value: SavedLabel, allowCameraWheel = true) => (
+    <div data-desktop-camera-wheel={allowCameraWheel || undefined}>
       <SceneTextLabel label={value} />
       <canvas />
-    </>
+    </div>
   );
   const { container, rerender } = render(view(capped));
   const badge = screen.getByRole("group", {
     name: "Scrollable scene text label",
   });
   expect(badge.style.maxHeight).toBe("64px");
+  let scrollHeight = 120;
+  Object.defineProperties(badge, {
+    clientHeight: { value: 64 },
+    scrollHeight: { get: () => scrollHeight },
+  });
+  const child = badge.querySelector("strong")!;
   const received = vi.fn();
   for (const event of ["wheel", "pointerdown", "touchmove"])
     container.addEventListener(event, received);
   for (const type of ["wheel", "pointerdown", "touchmove"]) {
     const event = new Event(type, { bubbles: true, cancelable: true });
-    badge.dispatchEvent(event);
+    child.dispatchEvent(event);
     expect(event.defaultPrevented).toBe(false);
   }
   expect(received).not.toHaveBeenCalled();
+  scrollHeight = 64;
+  child.dispatchEvent(new Event("wheel", { bubbles: true }));
+  child.dispatchEvent(new Event("touchmove", { bubbles: true }));
+  expect(received).toHaveBeenCalledOnce();
+  rerender(view(capped, false));
+  child.dispatchEvent(new Event("wheel", { bubbles: true }));
+  expect(received).toHaveBeenCalledOnce();
   container
     .querySelector("canvas")!
     .dispatchEvent(new Event("wheel", { bubbles: true }));
-  expect(received).toHaveBeenCalledOnce();
+  expect(received).toHaveBeenCalledTimes(2);
   rerender(view({ ...capped, line_mode: "single-line" }));
   expect(badge.style.maxHeight).toBe("");
   expect(badge.hasAttribute("tabindex")).toBe(false);
   badge.dispatchEvent(new Event("wheel", { bubbles: true }));
-  expect(received).toHaveBeenCalledTimes(2);
+  expect(received).toHaveBeenCalledTimes(3);
 });
