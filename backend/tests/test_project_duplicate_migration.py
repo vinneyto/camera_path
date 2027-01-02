@@ -71,7 +71,8 @@ def test_duplicate_receipts_upgrade_rollback_and_cascade(tmp_path, monkeypatch):
         command.downgrade(config, PREDECESSOR)
     with closing(sqlite3.connect(path)) as db, db:
         db.execute("PRAGMA foreign_keys=ON")
-        assert db.execute("SELECT version_num FROM alembic_version").fetchall() == [(head,)]
+        # Newer revisions may already have downgraded before this migration refuses.
+        assert db.execute("SELECT version_num FROM alembic_version").fetchall() == [(DUPLICATE,)]
         assert db.execute("SELECT copy_id FROM project_duplicate_receipts").fetchall() == [(None,)]
         db.execute("DELETE FROM projects WHERE id='source'")
         assert not db.execute("SELECT 1 FROM project_duplicate_receipts").fetchall()
