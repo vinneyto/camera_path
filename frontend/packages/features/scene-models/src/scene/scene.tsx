@@ -5,7 +5,7 @@ import { useSceneModels } from "@camera-path/api/resources";
 import {
   useCameraState,
   useEditorTool,
-  usePlaybackState,
+  usePlaying,
   useProjectId,
   useSceneInteraction,
   useSceneReviewActive,
@@ -124,7 +124,7 @@ export function SceneModels() {
   const mode = useCameraState().cameraMode;
   const tool = useEditorTool();
   const mobile = useMobileScene();
-  const { playing } = usePlaybackState();
+  const playing = usePlaying();
   const canPickMobilePoint =
     mobile &&
     canEdit &&

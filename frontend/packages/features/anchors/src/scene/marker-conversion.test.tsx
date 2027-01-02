@@ -55,7 +55,7 @@ vi.mock("@camera-path/actions", () => ({
 }));
 vi.mock("@camera-path/store", () => ({
   useCameraState: () => ({ cameraMode: "orbit" }),
-  usePlaybackState: () => ({ playing: false }),
+  usePlaying: () => false,
   useEditorTool: () => ({ activeTool: null }),
   useDesktopCommentSelection: () => null,
   usePresentedMobilePoint: () => null,

@@ -10,7 +10,7 @@ import {
   useEditorStoreApi,
   useEditorTool,
   usePresentedMobilePoint,
-  usePlaybackState,
+  useTouchCameraPlayback,
   useSceneReviewActive,
   useTouchCameraLook,
 } from "@camera-path/store";
@@ -41,7 +41,7 @@ export function TouchCameraSceneSurface({
   const mobilePoint = usePresentedMobilePoint();
   const review = useSceneReviewActive();
   const { trajectory } = useDisplayedTrajectory();
-  const { elapsed, touchRoute } = usePlaybackState();
+  const { elapsed, touchRoute } = useTouchCameraPlayback(mobile);
   const store = useEditorStoreApi();
   const looking = useTouchCameraLook() !== null;
   const {

@@ -12,7 +12,7 @@ import {
   useCameraState,
   useEditorTool,
   usePresentedMobilePoint,
-  usePlaybackState,
+  usePlaying,
 } from "@camera-path/store";
 import { MobilePointMarker } from "./mobile-point-marker";
 import type { useMarkerDrag } from "../scene/use-marker-drag";
@@ -36,7 +36,7 @@ export function MobilePointsScene({
   const selection = usePresentedMobilePoint();
   const dropOffsets = useTimelineCommentOffsets();
   const { selectMobilePoint } = useEditorActions();
-  const { playing } = usePlaybackState();
+  const playing = usePlaying();
   const show = mobile;
   const placing = show && orbit && !playing;
   const query = useCommentPins(show);

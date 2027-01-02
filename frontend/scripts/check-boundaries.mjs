@@ -55,6 +55,7 @@ export function inspectSource(
         "useTouchCameraLook",
         "useUserSettings",
         "usePlaybackState",
+        "usePlaying",
         "useEditorTool",
         "useMobilePointSelection",
         "usePresentedMobilePoint",

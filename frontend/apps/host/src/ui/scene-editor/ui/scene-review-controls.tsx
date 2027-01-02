@@ -8,7 +8,7 @@ import {
   useMobilePointSelection,
   useProjectId,
   useCameraState,
-  usePlaybackState,
+  usePlaying,
   useEditorTool,
   useHasPendingSceneProposal,
 } from "@camera-path/store";
@@ -44,7 +44,7 @@ export function SceneReviewControls({
   const preview = usePendingScenePreview();
   const notice = useSceneReviewNotice();
   const handoff = useSceneApplyHandoff();
-  const { playing } = usePlaybackState();
+  const playing = usePlaying();
   const { cameraMode } = useCameraState();
   const { activeTool } = useEditorTool();
   const editorReview = canEdit ? review : null;

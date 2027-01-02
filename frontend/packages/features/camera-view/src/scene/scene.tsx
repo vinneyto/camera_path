@@ -1,6 +1,6 @@
 "use client";
 import { useDisplayedTrajectory } from "@camera-path/api/resources";
-import { useEditorTool, usePlaybackState } from "@camera-path/store";
+import { useEditorTool, usePlaying } from "@camera-path/store";
 import {
   getProjectClock,
   hasProjectCameraView,
@@ -22,7 +22,7 @@ import { useEditorOrbitCamera } from "./use-editor-orbit-camera";
 import { useStopOrbitControlsInertia } from "./use-stop-orbit-controls-inertia";
 export function CameraViewScene() {
   const { trajectory, readOnly } = useDisplayedTrajectory();
-  const playback = usePlaybackState();
+  const playing = usePlaying();
   const tool = useEditorTool().activeTool;
   const canOrbit = tool === null || tool === "comment";
   const { cameraMode, setCameraMode } = useCameraMode();
@@ -51,12 +51,7 @@ export function CameraViewScene() {
   }, [cameraMode, viewport]);
   useStopOrbitControlsInertia(controls, cameraMode === "orbit" && !canOrbit);
   useSceneEvent("stopOrbitInertia", () => {
-    if (
-      cameraMode === "orbit" &&
-      canOrbit &&
-      !playback.playing &&
-      controls.current
-    )
+    if (cameraMode === "orbit" && canOrbit && !playing && controls.current)
       stopOrbitControlsInertia(controls.current);
   });
   useEffect(() => {
@@ -79,12 +74,7 @@ export function CameraViewScene() {
       <CameraViewOffset bottomInset={services.bottomInset} />
       {cameraMode === "orbit" ? (
         <>
-          {moving && trajectory && (
-            <PlaybackCamera
-              trajectory={trajectory}
-              elapsed={playback.elapsed}
-            />
-          )}
+          {moving && trajectory && <PlaybackCamera />}
           <OrbitControls
             enabled={canOrbit}
             makeDefault

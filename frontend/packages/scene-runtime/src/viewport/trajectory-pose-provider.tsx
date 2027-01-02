@@ -59,7 +59,11 @@ export function TrajectoryPoseProvider({
   const store = useEditorStoreApi();
   const pose = useRef<TrajectoryPose | null>(null);
   const drive = useRef<TrajectoryCameraDrive | null>(null);
-  const timeline = createProjectTimeline(trajectory);
+  // Compile once per immutable displayed trajectory, not on incidental React updates.
+  const timeline = useMemo(
+    () => createProjectTimeline(trajectory),
+    [trajectory],
+  );
   // Keep the native contact subscription stable. A competing tool or mode
   // can take over and release ownership before React commits either state.
   const cameraInput = useMemo<TrajectoryCameraInput>(() => {

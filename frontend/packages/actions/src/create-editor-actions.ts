@@ -200,6 +200,29 @@ export function createEditorActions(store: EditorStoreApi) {
       release,
     };
   }
+  function setPlaybackFrame(
+    { pathPosition, elapsed }: { pathPosition: number; elapsed: number },
+    source: "seek" | "sync" = "seek",
+  ) {
+    store.setState((state) => {
+      if (
+        state.sceneReview ||
+        (state.camera.cameraMode === "trajectory" &&
+          (desktopFlight?.isActive() ||
+            state.desktopCommentDraft ||
+            (state.mobilePointSelection &&
+              state.mobilePointPresentedInCameraView))) ||
+        (source === "sync" &&
+          (state.playback.touchRoute || state.touchCameraLook))
+      )
+        return state;
+      touchScrollEpoch++;
+      return {
+        touchCameraLook: null,
+        playback: { playing: state.playback.playing, pathPosition, elapsed },
+      };
+    });
+  }
   return {
     ...createSceneReviewActions(store),
     connectDesktopCameraFlight: (owner: NonNullable<typeof desktopFlight>) => {
@@ -932,28 +955,10 @@ export function createEditorActions(store: EditorStoreApi) {
         playback: { elapsed: 0, pathPosition: 0, playing: false },
       });
     },
-    setPlaybackFrame: (
-      { pathPosition, elapsed }: { pathPosition: number; elapsed: number },
-      source: "seek" | "sync" = "seek",
-    ) =>
-      store.setState((state) => {
-        if (
-          state.sceneReview ||
-          (state.camera.cameraMode === "trajectory" &&
-            (desktopFlight?.isActive() ||
-              state.desktopCommentDraft ||
-              (state.mobilePointSelection &&
-                state.mobilePointPresentedInCameraView))) ||
-          (source === "sync" &&
-            (state.playback.touchRoute || state.touchCameraLook))
-        )
-          return state;
-        touchScrollEpoch++;
-        return {
-          touchCameraLook: null,
-          playback: { playing: state.playback.playing, pathPosition, elapsed },
-        };
-      }),
+    setPlaybackFrame,
+    syncPlaybackClock: (
+      frameAt: (seconds: number) => { pathPosition: number; elapsed: number },
+    ) => setPlaybackFrame(frameAt(store.getState().playback.elapsed), "sync"),
     getTouchScrollEpoch: () => touchScrollEpoch,
     scrollTouchCamera: (
       epoch: number,

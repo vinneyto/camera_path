@@ -4,7 +4,7 @@ import {
   useCameraState,
   useEditorTool,
   usePendingScenePreview,
-  usePlaybackState,
+  usePlaying,
   useSceneApplyHandoff,
   useSceneReviewNotice,
 } from "@camera-path/store";
@@ -33,7 +33,7 @@ export function CommentSceneReviewButton({
   const handoff = useSceneApplyHandoff();
   const { confirm } = useCommentSceneReview();
   const { cameraMode } = useCameraState();
-  const { playing } = usePlaybackState();
+  const playing = usePlaying();
   const { activeTool } = useEditorTool();
   const status = preview?.status.get(selection.id);
   const stamp = preview?.presentation;
